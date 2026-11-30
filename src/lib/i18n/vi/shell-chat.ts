@@ -66,6 +66,9 @@ export const shellChatVietnamese: Record<string, string> = {
     'limit_usage.unit_minute': 'p',
     'message_list.send_amessage_to':
         'Nhắn tin để làm việc với AI trong dự án này.',
+    'chat_panel.starter_set_up': 'Chuẩn bị dự án {project}',
+    'chat_panel.starter_next_steps': 'Gợi ý các bước tiếp theo cho {project}',
+    'chat_panel.starter_instructions': 'Cải thiện hướng dẫn cho agent',
     'model_menu.choose_ai_and_model': 'Chọn AI và model',
     'project_row.bypass_action': 'Dùng Bỏ qua quyền',
     'project_row.bypass_description':

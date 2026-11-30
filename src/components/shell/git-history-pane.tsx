@@ -1,4 +1,4 @@
-import { X } from 'lucide-react';
+import { GitBranch, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Field } from '@/components/form';
 import {
@@ -14,6 +14,7 @@ import {
     CommitRow,
     isProfileAuthor,
     ROW_HEIGHT,
+    WORKSPACE_ROW_HEIGHT,
     parseGithubAuthor,
 } from '@/components/shell/git-history-commit-row';
 import { Button } from '@/components/ui/button';
@@ -34,12 +35,15 @@ export function GitHistoryPane({
     root,
     filePath,
     onClearFile,
+    fullWorkspace = false,
 }: {
     /** Folder of the open project. */
     root: string | undefined;
     /** The file the history is limited to (null: the whole branch). */
     filePath: string | null;
     onClearFile: () => void;
+    /** Shows commits beside the selected commit's files and diff. */
+    fullWorkspace?: boolean;
 }) {
     const [branches, setBranches] = useState<GitBranchesInfo | null>(
         () => (root === undefined ? null : branchesCache.get(root)) ?? null,
@@ -55,6 +59,10 @@ export function GitHistoryPane({
     const [filterInput, setFilterInput] = useState('');
     const [filter, setFilter] = useState('');
     const [expanded, setExpanded] = useState<string | null>(null);
+    const [selectedCommit, setSelectedCommit] = useState<{
+        root: string;
+        hash: string;
+    } | null>(null);
     // * Height of what the open commit shows under its row, measured; the list keeps it to place the rows below.
     const [expandedExtra, setExpandedExtra] = useState(0);
     const [scrollTop, setScrollTop] = useState(0);
@@ -271,6 +279,17 @@ export function GitHistoryPane({
                           .includes(needle),
               );
     }, [commits, filter]);
+    const currentSelectedCommitHash =
+        selectedCommit !== null && selectedCommit.root === root
+            ? selectedCommit.hash
+            : null;
+    const displayedCommit = fullWorkspace
+        ? (visibleCommits.find(
+              (commit) => commit.hash === currentSelectedCommitHash,
+          ) ??
+          visibleCommits[0] ??
+          null)
+        : null;
 
     const toggleCommit = useCallback(
         (hash: string) =>
@@ -336,179 +355,279 @@ export function GitHistoryPane({
 
     const notRepository = error === NOT_REPOSITORY;
 
-    // * Windowing: rows are ROW_HEIGHT tall, except that the open commit also shows its files and diff (`expandedExtra`) under its row.
+    // * Windowing: workspace rows are taller to show author and time under the subject; inline rows can expand to show their files and diff.
+    const rowHeight = fullWorkspace ? WORKSPACE_ROW_HEIGHT : ROW_HEIGHT;
     const openIndex =
         expanded === null
             ? -1
             : visibleCommits.findIndex((commit) => commit.hash === expanded);
     const extra = openIndex >= 0 ? expandedExtra : 0;
     const offsetOf = (index: number) =>
-        index * ROW_HEIGHT + (openIndex >= 0 && index > openIndex ? extra : 0);
+        index * rowHeight + (openIndex >= 0 && index > openIndex ? extra : 0);
     const indexAt = (position: number) => {
         const y = Math.max(0, position);
 
-        if (openIndex < 0 || y < (openIndex + 1) * ROW_HEIGHT) {
-            return Math.floor(y / ROW_HEIGHT);
+        if (openIndex < 0 || y < (openIndex + 1) * rowHeight) {
+            return Math.floor(y / rowHeight);
         }
 
-        if (y < (openIndex + 1) * ROW_HEIGHT + extra) {
+        if (y < (openIndex + 1) * rowHeight + extra) {
             return openIndex;
         }
 
         return (
             openIndex +
             1 +
-            Math.floor((y - (openIndex + 1) * ROW_HEIGHT - extra) / ROW_HEIGHT)
+            Math.floor((y - (openIndex + 1) * rowHeight - extra) / rowHeight)
         );
     };
-    const first = Math.max(0, indexAt(scrollTop - OVERSCAN_ROWS * ROW_HEIGHT));
+    const first = Math.max(0, indexAt(scrollTop - OVERSCAN_ROWS * rowHeight));
     const last = Math.min(
         visibleCommits.length,
-        indexAt(scrollTop + viewportHeight + OVERSCAN_ROWS * ROW_HEIGHT) + 1,
+        indexAt(scrollTop + viewportHeight + OVERSCAN_ROWS * rowHeight) + 1,
     );
     const totalHeight = offsetOf(visibleCommits.length);
 
     return (
-        <div className="flex h-full min-h-0 flex-col text-xs">
-            <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-2 py-1">
-                {filePath === null && branchOptions.length > 0 && (
-                    <>
-                        <InputSelect
-                            options={branchOptions}
-                            value={branch ?? currentBranch}
-                            placeholder={t('history.branch')}
-                            className="h-7 w-44"
-                            onChange={(value) =>
-                                setBranch(
-                                    value === currentBranch ? null : value,
-                                )
+        <div
+            className={
+                fullWorkspace
+                    ? 'flex h-full min-h-0 min-w-0 flex-1 text-xs max-[900px]:flex-col'
+                    : 'flex h-full min-h-0 flex-col text-xs'
+            }
+        >
+            <div
+                className={
+                    fullWorkspace
+                        ? 'flex h-full min-h-0 min-w-0 w-[34%] max-w-[480px] shrink-0 flex-col border-r border-border max-[900px]:h-[42%] max-[900px]:w-full max-[900px]:max-w-none max-[900px]:border-r-0 max-[900px]:border-b'
+                        : 'flex h-full min-h-0 flex-col'
+                }
+            >
+                <div className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-sidebar/40 px-2 py-1">
+                    {filePath === null && branchOptions.length > 0 && (
+                        <>
+                            <InputSelect
+                                options={branchOptions}
+                                value={branch ?? currentBranch}
+                                placeholder={t('history.branch')}
+                                className={
+                                    fullWorkspace
+                                        ? 'h-7 min-h-0 w-[260px] px-2 py-0 text-xs'
+                                        : 'h-7 w-44'
+                                }
+                                onChange={(value) =>
+                                    setBranch(
+                                        value === currentBranch ? null : value,
+                                    )
+                                }
+                            />
+                            {compare !== null && (
+                                <span
+                                    title={t('history.ahead_behind', {
+                                        ahead: compare.ahead,
+                                        behind: compare.behind,
+                                    })}
+                                    className="text-muted-foreground tabular-nums"
+                                >
+                                    ↑{compare.ahead} ↓{compare.behind}
+                                </span>
+                            )}
+                        </>
+                    )}
+                    {filePath !== null && (
+                        <span className="flex max-w-full min-w-0 items-center gap-1 rounded-full bg-muted py-0.5 pr-1 pl-2">
+                            <span className="truncate">
+                                {t('history.file_chip', { path: filePath })}
+                            </span>
+                            <button
+                                type="button"
+                                aria-label={t('history.clear_file')}
+                                title={t('history.clear_file')}
+                                onClick={onClearFile}
+                                className="rounded-full p-0.5 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                            >
+                                <X aria-hidden="true" className="size-3" />
+                            </button>
+                        </span>
+                    )}
+                    {!fullWorkspace && (
+                        <Field
+                            name="history-filter"
+                            className="ml-auto w-56 min-w-0"
+                            value={filterInput}
+                            placeholder={t('history.filter')}
+                            aria-label={t('history.filter')}
+                            autoComplete="off"
+                            onChange={(event) =>
+                                setFilterInput(event.target.value)
                             }
                         />
-                        {compare !== null && (
-                            <span
-                                title={t('history.ahead_behind', {
-                                    ahead: compare.ahead,
-                                    behind: compare.behind,
-                                })}
-                                className="text-muted-foreground tabular-nums"
-                            >
-                                ↑{compare.ahead} ↓{compare.behind}
-                            </span>
-                        )}
-                    </>
-                )}
-                {filePath !== null && (
-                    <span className="flex max-w-full min-w-0 items-center gap-1 rounded-full bg-zinc-200 py-0.5 pr-1 pl-2 dark:bg-zinc-800">
-                        <span className="truncate">
-                            {t('history.file_chip', { path: filePath })}
-                        </span>
-                        <button
-                            type="button"
-                            aria-label={t('history.clear_file')}
-                            title={t('history.clear_file')}
-                            onClick={onClearFile}
-                            className="rounded-full p-0.5 hover:bg-zinc-300 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dark:hover:bg-zinc-700"
-                        >
-                            <X aria-hidden="true" className="size-3" />
-                        </button>
-                    </span>
-                )}
-                <Field
-                    name="history-filter"
-                    className="ml-auto w-56 min-w-0"
-                    value={filterInput}
-                    placeholder={t('history.filter')}
-                    aria-label={t('history.filter')}
-                    autoComplete="off"
-                    onChange={(event) => setFilterInput(event.target.value)}
-                />
-            </div>
-            <div
-                ref={scroller}
-                onScroll={onScroll}
-                className="min-h-0 flex-1 overflow-y-auto"
-            >
-                {loading && (
-                    <p className="px-3 py-2 text-muted-foreground">
-                        {t('history.loading')}
-                    </p>
-                )}
-                {!loading && notRepository && (
-                    <p className="px-3 py-2 text-muted-foreground">
-                        {t('history.not_repository')}
-                    </p>
-                )}
-                {!loading && error !== null && !notRepository && (
-                    <p role="alert" className="px-3 py-2 text-destructive">
-                        {t('history.error', { message: error })}
-                    </p>
-                )}
-                {!loading && error === null && commits.length === 0 && (
-                    <p className="px-3 py-2 text-muted-foreground">
-                        {t('history.empty')}
-                    </p>
-                )}
-                {!loading &&
-                    commits.length > 0 &&
-                    visibleCommits.length === 0 && (
+                    )}
+                </div>
+                <div
+                    ref={scroller}
+                    onScroll={onScroll}
+                    className="min-h-0 flex-1 overflow-y-auto"
+                >
+                    {loading && (
                         <p className="px-3 py-2 text-muted-foreground">
-                            {t('history.no_match')}
+                            {t('history.loading')}
                         </p>
                     )}
-                <ul
-                    className="max-w-5xl min-w-0"
-                    style={{
-                        paddingTop: offsetOf(first),
-                        paddingBottom: Math.max(
-                            0,
-                            totalHeight - offsetOf(last),
-                        ),
-                    }}
-                >
-                    {visibleCommits.slice(first, last).map((commit) => {
-                        const isOpen = expanded === commit.hash;
+                    {!loading && notRepository && (
+                        <p className="px-3 py-2 text-muted-foreground">
+                            {t('history.not_repository')}
+                        </p>
+                    )}
+                    {!loading && error !== null && !notRepository && (
+                        <p role="alert" className="px-3 py-2 text-destructive">
+                            {t('history.error', { message: error })}
+                        </p>
+                    )}
+                    {!loading && error === null && commits.length === 0 && (
+                        <p className="px-3 py-2 text-muted-foreground">
+                            {t('history.empty')}
+                        </p>
+                    )}
+                    {!loading &&
+                        commits.length > 0 &&
+                        visibleCommits.length === 0 && (
+                            <p className="px-3 py-2 text-muted-foreground">
+                                {t('history.no_match')}
+                            </p>
+                        )}
+                    <ul
+                        className={
+                            fullWorkspace
+                                ? 'w-full min-w-0'
+                                : 'max-w-5xl min-w-0'
+                        }
+                        style={{
+                            paddingTop: offsetOf(first),
+                            paddingBottom: Math.max(
+                                0,
+                                totalHeight - offsetOf(last),
+                            ),
+                        }}
+                    >
+                        {visibleCommits.slice(first, last).map((commit) => {
+                            const isOpen = fullWorkspace
+                                ? displayedCommit?.hash === commit.hash
+                                : expanded === commit.hash;
 
-                        return (
-                            <li key={commit.hash}>
-                                <CommitRow
-                                    commit={commit}
-                                    ownAvatar={
-                                        profile !== null &&
-                                        isProfileAuthor(commit, profile)
-                                            ? profile.avatar
-                                            : ''
-                                    }
-                                    isOpen={isOpen}
-                                    onToggle={toggleCommit}
-                                />
-                                {isOpen && (
-                                    <div ref={measureExpanded}>
-                                        <CommitFiles
-                                            root={root}
-                                            hash={commit.hash}
-                                        />
-                                    </div>
-                                )}
-                            </li>
-                        );
-                    })}
-                </ul>
-                {hasMore && (
-                    <div className="p-2">
-                        <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            disabled={loadingMore}
-                            onClick={loadMore}
-                        >
-                            {loadingMore
-                                ? t('history.loading')
-                                : t('history.load_more')}
-                        </Button>
-                    </div>
-                )}
+                            return (
+                                <li key={commit.hash}>
+                                    <CommitRow
+                                        commit={commit}
+                                        ownAvatar={
+                                            profile !== null &&
+                                            isProfileAuthor(commit, profile)
+                                                ? profile.avatar
+                                                : ''
+                                        }
+                                        isOpen={isOpen}
+                                        selectionMode={fullWorkspace}
+                                        onToggle={(hash) =>
+                                            fullWorkspace
+                                                ? setSelectedCommit({
+                                                      root,
+                                                      hash,
+                                                  })
+                                                : toggleCommit(hash)
+                                        }
+                                    />
+                                    {isOpen && !fullWorkspace && (
+                                        <div ref={measureExpanded}>
+                                            <CommitFiles
+                                                root={root}
+                                                hash={commit.hash}
+                                            />
+                                        </div>
+                                    )}
+                                </li>
+                            );
+                        })}
+                    </ul>
+                    {hasMore && (
+                        <div className="p-2">
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                disabled={loadingMore}
+                                onClick={loadMore}
+                            >
+                                {loadingMore
+                                    ? t('history.loading')
+                                    : t('history.load_more')}
+                            </Button>
+                        </div>
+                    )}
+                </div>
             </div>
+            {fullWorkspace && (
+                <section className="flex min-h-0 min-w-0 flex-1 flex-col">
+                    {displayedCommit === null ? (
+                        <div className="flex flex-1 items-center justify-center px-6 text-center text-xs text-muted-foreground">
+                            {loading
+                                ? t('history.loading')
+                                : error !== null
+                                  ? t('history.error', { message: error })
+                                  : t('history.empty')}
+                        </div>
+                    ) : (
+                        <>
+                            <header className="shrink-0 border-b border-border px-3 py-2">
+                                <h2 className="truncate text-sm font-semibold">
+                                    {displayedCommit.subject}
+                                </h2>
+                                <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                                    <span>{displayedCommit.authorName}</span>
+                                    <time
+                                        dateTime={new Date(
+                                            displayedCommit.timestamp * 1000,
+                                        ).toISOString()}
+                                    >
+                                        {new Date(
+                                            displayedCommit.timestamp * 1000,
+                                        ).toLocaleString()}
+                                    </time>
+                                    {(branch ?? currentBranch) !== null && (
+                                        <span
+                                            className="inline-flex min-w-0 items-center gap-1"
+                                            aria-label={`${t('history.branch')}: ${branch ?? currentBranch}`}
+                                            title={`${t('history.branch')}: ${branch ?? currentBranch}`}
+                                        >
+                                            <GitBranch
+                                                aria-hidden="true"
+                                                className="size-3 shrink-0"
+                                            />
+                                            <span className="max-w-48 truncate">
+                                                {branch ?? currentBranch}
+                                            </span>
+                                        </span>
+                                    )}
+                                    <code
+                                        className="rounded bg-muted px-1 py-0.5 font-mono"
+                                        title={displayedCommit.hash}
+                                        aria-label={`${displayedCommit.shortHash} (${displayedCommit.hash})`}
+                                    >
+                                        {displayedCommit.shortHash}
+                                    </code>
+                                </div>
+                            </header>
+                            <CommitFiles
+                                key={`${root}:${displayedCommit.hash}`}
+                                root={root}
+                                hash={displayedCommit.hash}
+                                indentClassName=""
+                                layout="split"
+                                className="min-h-0"
+                            />
+                        </>
+                    )}
+                </section>
+            )}
         </div>
     );
 }

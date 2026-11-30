@@ -142,8 +142,8 @@ function AccountRow({
     };
 
     return (
-        <li className="flex flex-col gap-1 rounded-md border p-3">
-            <div className="flex items-center gap-3">
+        <li className="flex flex-col gap-1 rounded-md border bg-card/30 p-3">
+            <div className="flex flex-wrap items-center gap-3">
                 {ICON[status.provider]}
                 <button
                     type="button"
@@ -217,9 +217,11 @@ function AccountRow({
                 />
             )}
             {code !== null && (
-                <p className="text-xs">
+                <p className="rounded-md border bg-muted/30 px-3 py-2 text-xs">
                     {t('common.enter_the_code')}{' '}
-                    <strong className="font-mono">{code}</strong>{' '}
+                    <code className="rounded-sm bg-muted px-1.5 py-0.5 font-mono font-semibold">
+                        {code}
+                    </code>{' '}
                     {t('common.at_github_com_login')}
                 </p>
             )}
@@ -301,6 +303,8 @@ export function LoginScreen({
     error: string | null;
     onChanged: () => void;
 }) {
+    const isChecking = statuses === null && error === null;
+
     return (
         <div className="flex h-screen items-center justify-center bg-background p-6 text-sm text-foreground">
             <div className="flex w-full max-w-md flex-col gap-4">
@@ -320,14 +324,19 @@ export function LoginScreen({
                         {error}
                     </p>
                 )}
-                {statuses === null ? (
-                    <p className="text-muted-foreground">
+                {isChecking ? (
+                    <p role="status" className="text-muted-foreground">
                         {t('accounts.checking_sign_in')}
                     </p>
-                ) : (
+                ) : statuses !== null ? (
                     <AccountList statuses={statuses} onChanged={onChanged} />
-                )}
-                <Button type="button" variant="outline" onClick={onChanged}>
+                ) : null}
+                <Button
+                    type="button"
+                    variant="outline"
+                    disabled={isChecking}
+                    onClick={onChanged}
+                >
                     {t('accounts.check_again')}
                 </Button>
             </div>

@@ -35,7 +35,7 @@ export type PaneState = {
 
 export const FRESH: PaneState = {
     chatCollapsed: false,
-    filesHidden: false,
+    filesHidden: true,
     editorVisible: false,
     activeFile: null,
     newChat: 0,

@@ -371,3 +371,26 @@ fn claude_tool_result_keeps_base64_pictures() {
         serde_json::json!(["data:image/png;base64,AAAA"])
     );
 }
+
+#[test]
+fn a_workflow_call_is_a_background_subagent_until_its_notification() {
+    let inline = r#"{"type":"assistant","parent_tool_use_id":null,"message":{"content":[{"type":"tool_use","id":"w1","name":"Workflow","input":{"script":"export const meta = {\n  name: 'bernard-build',\n  description: 'x'\n}"}}]}}"#;
+    let saved = r#"{"type":"assistant","parent_tool_use_id":null,"message":{"content":[{"type":"tool_use","id":"w2","name":"Workflow","input":{"scriptPath":"/a/workflows/scripts/bernard-all.js"}}]}}"#;
+    let launched = r#"{"type":"user","parent_tool_use_id":null,"message":{"content":[{"type":"tool_result","tool_use_id":"w1","content":"Workflow launched in background. Task ID: wds3vlikv"}]}}"#;
+    let started = ClaudeAgent.parse_line(inline);
+
+    assert_eq!(started.len(), 2);
+    assert_eq!(
+        payload(&started[1]),
+        serde_json::json!({"id": "w1", "label": "workflow: bernard-build"})
+    );
+    assert_eq!(
+        payload(&ClaudeAgent.parse_line(saved)[1]),
+        serde_json::json!({"id": "w2", "label": "workflow: bernard-all"})
+    );
+    // * "Launched" only finishes the step: the workflow keeps working until its `task_notification`.
+    let launch_events = ClaudeAgent.parse_line(launched);
+
+    assert_eq!(launch_events.len(), 1);
+    assert!(matches!(launch_events[0], Event::ToolResult(_)));
+}

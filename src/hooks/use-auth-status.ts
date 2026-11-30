@@ -19,6 +19,7 @@ export function useAuthStatus(polling: boolean) {
         }
 
         reading.current = true;
+        setError(null);
 
         return ideAuth
             .status()

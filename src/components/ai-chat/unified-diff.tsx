@@ -34,7 +34,7 @@ export function UnifiedDiff({
                         <div
                             key={index}
                             role="row"
-                            className="bg-sky-500/10 px-4 py-1 text-xs text-muted-foreground"
+                            className="border-l-2 border-muted-foreground/30 bg-muted/70 px-4 py-1 text-xs text-muted-foreground"
                         >
                             {row.text}
                         </div>
@@ -44,8 +44,8 @@ export function UnifiedDiff({
                             role="row"
                             className={cn(
                                 'flex',
-                                row.kind === '+' && 'bg-green-500/15',
-                                row.kind === '-' && 'bg-red-500/15',
+                                row.kind === '+' && 'bg-green-500/10',
+                                row.kind === '-' && 'bg-red-500/10',
                             )}
                         >
                             <span

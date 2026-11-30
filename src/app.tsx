@@ -7,6 +7,7 @@ import {
     useState,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { Code2 } from 'lucide-react';
 import {
     listShellIds,
     markShellsHandedOff,
@@ -17,8 +18,13 @@ import type {
     TerminalCommand,
 } from '@/components/shell/bottom-panel';
 import { ChatGrid } from '@/components/shell/chat-grid';
+import { AppRail, HomeScreen } from '@/components/shell/home-screen';
+import { GitHistoryPane } from '@/components/shell/git-history-pane';
+import { OnboardingScreen } from '@/components/shell/onboarding';
+import { PullRequestsScreen } from '@/components/shell/pull-requests-screen';
 import { LoginScreen } from '@/components/shell/accounts';
 import { OPEN_PROJECT_WINDOW_EVENT } from '@/lib/project-window';
+import { t } from '@/lib/i18n';
 import { toast } from 'sonner';
 import { OPEN_USAGE_EVENT } from '@/components/shell/chat/builtin-commands';
 import { DialogsHost } from '@/components/shell/dialogs-host';
@@ -47,8 +53,7 @@ import {
     onTerminalWindowClosed,
     pickFolders,
 } from '@/lib/ide';
-import type { GridMember } from '@/lib/ide';
-import { t } from '@/lib/i18n';
+import type { GridMember, Project } from '@/lib/ide';
 import { cn } from '@/lib/utils';
 
 // * The bottom panel (terminal, history, plans, data) is closed at start-up: its code is fetched on the first open, and quietly a moment after the first screen so that open is still instant.
@@ -57,10 +62,31 @@ const loadBottomPanel = () =>
         default: module.BottomPanel,
     }));
 const BottomPanel = lazy(loadBottomPanel);
+const SettingsPage = lazy(() =>
+    import('@/components/shell/settings-dialog').then((module) => ({
+        default: module.SettingsPage,
+    })),
+);
+const UsagePage = lazy(() =>
+    import('@/components/shell/usage-dialog').then((module) => ({
+        default: module.UsagePage,
+    })),
+);
 const BOTTOM_PANEL_PREFETCH_MILLISECONDS = 1500;
+const ONBOARDING_COMPLETED_STORAGE_KEY = 'codexis.onboarding.completed';
+
+function shouldShowOnboarding() {
+    try {
+        return (
+            localStorage.getItem(ONBOARDING_COMPLETED_STORAGE_KEY) !== 'true'
+        );
+    } catch {
+        return true;
+    }
+}
 
 // * The sidebar is either this wide or folded away; only the edge button changes it.
-const SIDEBAR_OPEN_WIDTH = 320;
+const SIDEBAR_OPEN_WIDTH = 224;
 const SIDEBAR_MIN_WIDTH = 120;
 
 /** Where the active pane holds the shared bottom panel: the panel's own node is put in here, and taken along when another pane shows it. */
@@ -77,6 +103,19 @@ function BottomHostSlot({ host }: { host: HTMLElement }) {
 
 export default function App() {
     const workspace = useWorkspace();
+    const [workspaceTitlebarTarget, setWorkspaceTitlebarTarget] =
+        useState<HTMLDivElement | null>(null);
+    const [initialOnboardingOpen] = useState(shouldShowOnboarding);
+    const [homeVisible, setHomeVisible] = useState(initialOnboardingOpen);
+    const [gitWorkspaceOpen, setGitWorkspaceOpen] = useState(false);
+    const [gitWorkspaceTab, setGitWorkspaceTab] = useState<
+        'pull_requests' | 'history'
+    >('pull_requests');
+    const [onboardingOpen, setOnboardingOpen] = useState(initialOnboardingOpen);
+    const [windowWidth, setWindowWidth] = useState(() => window.innerWidth);
+    const isNarrowWindow = windowWidth <= 600;
+    const isCompactWindow = windowWidth <= 900;
+    const [mobileProjectsVisible, setMobileProjectsVisible] = useState(false);
     const { paneStates, patchPane } = usePaneState();
     // * The bottom panel: the tab shown, or null when it is closed (the toolbar's Terminal and Background tasks buttons each open it on their own tab).
     const [bottomTab, setBottomTab] = useState<BottomTab | null>(null);
@@ -136,6 +175,27 @@ export default function App() {
         createdProjectRef.current = workspace.createdProject;
     });
 
+    const createProjectFromFolder =
+        useCallback(async (): Promise<Project | null> => {
+            const folders = await pickFolders();
+
+            if (folders.length === 0) {
+                return null;
+            }
+
+            const project = await ide.addProject({
+                name:
+                    folders[0].split(/[\\/]/).filter(Boolean).pop() ??
+                    folders[0],
+                folders,
+                env: [],
+            });
+
+            createdProjectRef.current(project);
+
+            return project;
+        }, []);
+
     useEffect(() => {
         const stop = onFileMenu((action) => {
             if (action === 'new-chat') {
@@ -146,21 +206,7 @@ export default function App() {
 
             void (async () => {
                 try {
-                    const folders = await pickFolders();
-
-                    if (folders.length === 0) {
-                        return;
-                    }
-
-                    const project = await ide.addProject({
-                        name:
-                            folders[0].split(/[\\/]/).filter(Boolean).pop() ??
-                            folders[0],
-                        folders,
-                        env: [],
-                    });
-
-                    createdProjectRef.current(project);
+                    await createProjectFromFolder();
                 } catch (caught) {
                     console.error(errorText(caught));
                 }
@@ -170,7 +216,7 @@ export default function App() {
         return () => {
             void stop.then((unlisten) => unlisten());
         };
-    }, []);
+    }, [createProjectFromFolder]);
     // * The code side of a folder is in a window of its own: the terminal and files buttons bring that window forward instead of opening them here.
     const isCodeDetached = (root: string | null) =>
         root !== null && detachedRoots.includes(root);
@@ -219,19 +265,50 @@ export default function App() {
     useActivityEvents();
     const isFullscreen = useFullscreen();
 
+    useEffect(() => {
+        const updateWindowSize = () => setWindowWidth(window.innerWidth);
+
+        window.addEventListener('resize', updateWindowSize);
+
+        return () => window.removeEventListener('resize', updateWindowSize);
+    }, []);
+
     // * Open (320) or folded (1) state of the sidebar, kept between visits; the hook only stores it.
     const sidebarWidth = useResizableWidth(
         'ide.width.sidebar',
         SIDEBAR_OPEN_WIDTH,
         0,
-        480,
+        360,
         'x',
         'trailing',
     );
-    const sidebarCollapsed = sidebarWidth.width < SIDEBAR_MIN_WIDTH;
+    const setSidebarWidth = sidebarWidth.setTo;
+    const sidebarColumnWidth = isCompactWindow
+        ? Math.min(
+              sidebarWidth.width,
+              Math.max(180, Math.round(windowWidth * 0.28)),
+          )
+        : sidebarWidth.width;
+
+    useEffect(() => {
+        if (initialOnboardingOpen) {
+            setSidebarWidth(1);
+        }
+    }, [initialOnboardingOpen, setSidebarWidth]);
+
+    const sidebarCollapsed =
+        isNarrowWindow || sidebarWidth.width < SIDEBAR_MIN_WIDTH;
     // * 1, not 0: a stored 0 reads as "never set" and would bring the sidebar back open on the next start.
-    const toggleSidebar = () =>
+    const toggleSidebar = () => {
+        if (isNarrowWindow) {
+            setHomeVisible(true);
+            setMobileProjectsVisible(true);
+
+            return;
+        }
+
         sidebarWidth.setTo(sidebarCollapsed ? SIDEBAR_OPEN_WIDTH : 1);
+    };
 
     const {
         projects,
@@ -278,6 +355,7 @@ export default function App() {
                 void emitBottomState(JSON.parse(runningPromptsKey) as string[]);
             } else if (action.kind === 'open-file') {
                 patch(key, {
+                    filesHidden: false,
                     openFile: {
                         path: action.path,
                         n: (states[key]?.openFile?.n ?? 0) + 1,
@@ -308,6 +386,10 @@ export default function App() {
     const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
     const [usageOpen, setUsageOpen] = useState(false);
     const [phoneOpen, setPhoneOpen] = useState(false);
+    const openUsagePage = useCallback(() => {
+        setSettingsTab(null);
+        setUsageOpen(true);
+    }, []);
 
     // * The file tree's menu asks for the open folder in a window of its own (a project or the startup folder alike). The pane then hides its code side until that window is closed; `detachedPanes` remembers which panes were hidden this way, so one the person hid with the Files button stays as it was.
     const detachedPanes = useRef(
@@ -395,9 +477,9 @@ export default function App() {
         };
     }, []);
 
-    // * `/cost` in a chat asks for the statistics dialog.
+    // * `/cost` in a chat asks for the Usage page.
     useEffect(() => {
-        const open = () => setUsageOpen(true);
+        const open = openUsagePage;
 
         window.addEventListener(OPEN_USAGE_EVENT, open);
 
@@ -500,6 +582,7 @@ export default function App() {
     };
     const showGroup = (group: number, root?: string) => {
         // * A project row of the group also picks that project's chat, so the file tree follows it.
+        setHomeVisible(false);
         setFocus(root === undefined ? null : { root, n: (focus?.n ?? 0) + 1 });
         setOpenGroup(group);
         setTargetGroup(group);
@@ -510,8 +593,35 @@ export default function App() {
         );
     // * Any other pick in the sidebar leaves the grid for the project or chat picked.
     const leaveGrid = () => setOpenGroup(null);
-    const startNewChat = () => {
+    const openOnboarding = () => {
+        setSettingsTab(null);
+        setUsageOpen(false);
         leaveGrid();
+        setHomeVisible(true);
+        setOnboardingOpen(true);
+        sidebarWidth.setTo(1);
+    };
+    const finishOnboarding = (projectId?: string) => {
+        try {
+            localStorage.setItem(ONBOARDING_COMPLETED_STORAGE_KEY, 'true');
+        } catch (caught) {
+            toast.error(errorText(caught));
+        }
+
+        setOnboardingOpen(false);
+        setHomeVisible(projectId === undefined);
+
+        if (projectId !== undefined) {
+            leaveGrid();
+            void workspace.selectProject(projectId);
+        }
+    };
+    const startNewChat = () => {
+        setSettingsTab(null);
+        setUsageOpen(false);
+        setGitWorkspaceOpen(false);
+        leaveGrid();
+        setHomeVisible(false);
         // * A new chat opens the chat pane at once, even when a file had folded it away.
         patchPane(activeKey, {
             newChat: activeState.newChat + 1,
@@ -523,7 +633,11 @@ export default function App() {
         newChatRef.current = startNewChat;
     });
     const openMembers = grid.filter((member) => member.group === openGroup);
-    const showGrid = openGroup !== null && openMembers.length >= 2;
+    const showGrid =
+        !gitWorkspaceOpen &&
+        !homeVisible &&
+        openGroup !== null &&
+        openMembers.length >= 2;
     // * The projects of the open group of chats, each once: the code window takes them all (none when no group is shown).
     const groupRootsRef = useRef<string[] | undefined>(undefined);
 
@@ -544,7 +658,8 @@ export default function App() {
             )
             .catch((caught) => console.error(errorText(caught)));
 
-    const showPanel = selected && activePane !== null;
+    const showPanel =
+        !gitWorkspaceOpen && !homeVisible && selected && activePane !== null;
     // * The bottom panel is one for the whole app, drawn into a node of its own that the active pane takes in under its editor (never under the chat): switching project moves the node, so the terminals are not closed.
     const [bottomHost] = useState(() => {
         const host = document.createElement('div');
@@ -588,6 +703,7 @@ export default function App() {
                     terminalCommand={terminalCommand}
                     onOpenFile={(path) =>
                         patchPane(activeKey, {
+                            filesHidden: false,
                             openFile: {
                                 path,
                                 n:
@@ -615,9 +731,10 @@ export default function App() {
                 />
             </Suspense>
         ) : null;
-    // * The sidebar always floats over the content (absolute) instead of pushing it.
-    const sidebarOverlay = true;
-    const sidebarOverlayOpen = sidebarOverlay && !sidebarCollapsed;
+    // * Desktop reserves a sidebar column; narrow windows float it over the work area.
+    const sidebarOverlay = isNarrowWindow;
+    const sidebarOverlayOpen =
+        sidebarOverlay && !sidebarCollapsed && !usageOpen;
 
     // * Escape folds the floating sidebar.
     useEffect(() => {
@@ -649,6 +766,45 @@ export default function App() {
     const sidebarToggle = (
         <SidebarToggle collapsed={sidebarCollapsed} onToggle={toggleSidebar} />
     );
+    const appTitlebar = (
+        <header
+            data-testid="app-titlebar"
+            data-tauri-drag-region
+            className="flex h-12 shrink-0 bg-sidebar/90 text-sidebar-foreground"
+        >
+            <div
+                data-tauri-drag-region
+                className={cn(
+                    'flex h-full shrink-0 items-center gap-2 pr-3 select-none',
+                    isFullscreen ? 'pl-3' : 'pl-20',
+                )}
+            >
+                <span
+                    aria-hidden="true"
+                    className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary/15 text-primary"
+                >
+                    <Code2 className="size-4" />
+                </span>
+                <span
+                    data-tauri-drag-region
+                    className="truncate text-sm font-semibold"
+                >
+                    Codexis IDE
+                </span>
+                <span
+                    aria-hidden="true"
+                    className="mx-1 h-5 w-px shrink-0 bg-sidebar-border"
+                />
+                {sidebarToggle}
+            </div>
+            <div
+                ref={setWorkspaceTitlebarTarget}
+                data-testid="titlebar-workspace-slot"
+                className="flex h-full min-w-0 flex-1 items-center overflow-hidden"
+            />
+            <span data-tauri-drag-region className="w-2 shrink-0" />
+        </header>
+    );
     // * Folded, the toggle heads the first header bar, so it starts after the three native window buttons (hidden in fullscreen).
     const foldedSidebarToggle = (
         <span className={cn('flex', !isFullscreen && 'pl-16')}>
@@ -664,274 +820,580 @@ export default function App() {
     // * fixed inset-0, not h-screen: in native fullscreen 100vh can be taller than the visible area (the notch inset) and push the bottom of the layout off the screen.
     return (
         <div className="fixed inset-0 flex flex-col overflow-hidden bg-background text-sm text-foreground">
+            {appTitlebar}
             <div className="flex min-h-0 flex-1 overflow-clip">
-                {/* * The sidebar stays mounted at the width the user dragged it to; `inert` keeps the folded one out of focus. */}
-                <div
-                    style={{
-                        width:
-                            sidebarCollapsed || sidebarOverlay
-                                ? 0
-                                : SIDEBAR_OPEN_WIDTH,
+                <AppRail
+                    isCompactWindow
+                    isProjectsActive={
+                        settingsTab === null &&
+                        !usageOpen &&
+                        !gitWorkspaceOpen &&
+                        (homeVisible || (!selected && !showGrid))
+                    }
+                    isProjectsOpen={
+                        isNarrowWindow
+                            ? mobileProjectsVisible
+                            : sidebarOverlayOpen
+                    }
+                    isGitOpen={
+                        settingsTab === null &&
+                        !usageOpen &&
+                        (gitWorkspaceOpen || bottomTab === 'history')
+                    }
+                    isUsageOpen={settingsTab === null && usageOpen}
+                    github={auth.statuses?.find(
+                        (status) => status.provider === 'github',
+                    )}
+                    onOpenProjects={() => {
+                        setSettingsTab(null);
+                        setUsageOpen(false);
+                        setGitWorkspaceOpen(false);
+                        setHomeVisible(true);
+                        leaveGrid();
+                        setMobileProjectsVisible(isNarrowWindow);
+
+                        if (!isNarrowWindow) {
+                            sidebarWidth.setTo(SIDEBAR_OPEN_WIDTH);
+                        }
                     }}
-                    className={cn(
-                        // * Folding or unfolding slides the sidebar: the room it takes grows or shrinks, and the sidebar itself stays at its full width, so its content is revealed and not squeezed. Floating over the editor, it slides in from the edge instead.
-                        'group relative flex shrink-0 transition-[width] duration-200 ease-out motion-reduce:transition-none',
-                        !sidebarOverlay && 'overflow-hidden',
-                    )}
+                    onOpenGit={() => {
+                        setSettingsTab(null);
+                        setUsageOpen(false);
+                        setBottomTab(null);
+                        setGitWorkspaceOpen(true);
+                        setGitWorkspaceTab('pull_requests');
+                        setHomeVisible(false);
+                        setMobileProjectsVisible(false);
+                        leaveGrid();
+                    }}
+                    onOpenSettings={(tab) => {
+                        setUsageOpen(false);
+                        setSettingsTab(tab);
+                    }}
+                    onOpenUsage={openUsagePage}
+                />
+                <div
+                    data-testid="workspace-frame"
+                    className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden rounded-xl border border-border bg-background"
                 >
-                    {/* * Click outside the floating sidebar closes it; the backdrop fades in and out with the slide. */}
-                    {sidebarOverlay && (
-                        <div
-                            aria-hidden="true"
-                            data-testid="sidebar-backdrop"
-                            className={cn(
-                                'fixed inset-0 z-[25] bg-black/30 transition-opacity duration-200 ease-out motion-reduce:transition-none',
-                                sidebarOverlayOpen
-                                    ? 'opacity-100'
-                                    : 'pointer-events-none opacity-0',
-                            )}
-                            onClick={toggleSidebar}
-                        />
-                    )}
+                    {/* * The sidebar stays mounted at the width the user dragged it to; `inert` keeps the folded one out of focus. */}
                     <div
-                        inert={sidebarCollapsed}
-                        style={{ width: SIDEBAR_OPEN_WIDTH }}
+                        style={{
+                            width:
+                                usageOpen || sidebarCollapsed || sidebarOverlay
+                                    ? 0
+                                    : sidebarColumnWidth,
+                        }}
                         className={cn(
-                            'flex shrink-0 overflow-hidden',
-                            sidebarOverlay &&
-                                'absolute inset-y-0 left-0 z-30 border-r bg-background shadow-lg transition-[translate,box-shadow] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
-                            sidebarOverlay &&
-                                sidebarCollapsed &&
-                                'pointer-events-none -translate-x-full shadow-none',
+                            // * Folding or unfolding slides the sidebar: the room it takes grows or shrinks, and the sidebar itself stays at its full width, so its content is revealed and not squeezed. Floating over the editor, it slides in from the edge instead.
+                            'group relative flex shrink-0 transition-[width] duration-200 ease-out motion-reduce:transition-none',
+                            !sidebarOverlay && 'overflow-hidden',
                         )}
                     >
-                        <Sidebar
-                            projects={projects}
-                            activeId={activeId}
-                            startupName={
-                                workspace.startupHidden ? null : workspace.name
-                            }
-                            selected={selected}
-                            error={workspace.error}
-                            onSelect={(id) => {
-                                leaveGrid();
-                                void workspace.selectProject(id);
-                            }}
-                            onSelectStartup={() => {
-                                leaveGrid();
-                                workspace.select();
-                            }}
-                            onCreated={workspace.createdProject}
-                            onRemove={(id) =>
-                                id === null
-                                    ? workspace.removeStartup()
-                                    : void workspace.removeProject(id)
-                            }
-                            conversations={workspace.conversations}
-                            currentConversation={activeState.conversation}
-                            onOpenConversation={(id) => {
-                                leaveGrid();
-                                // * Picking a chat opens the chat pane too, even when a file had folded it away.
-                                patchPane(activeKey, {
-                                    picked: {
-                                        id,
-                                        n: (activeState.picked?.n ?? 0) + 1,
-                                    },
-                                    chatCollapsed: false,
-                                });
-                            }}
-                            activeRoot={activeRoot}
-                            grid={grid}
-                            openGroup={showGrid ? openGroup : null}
-                            targetGroup={targetGroup}
-                            onToggleGrid={toggleGrid}
-                            onOpenGroup={showGroup}
-                            onNewGroup={newGroup}
-                            onRemoveGridProject={removeGridProject}
-                            onDeleteConversation={(id) =>
-                                void ide
-                                    .chatDelete(id, activeRoot ?? undefined)
-                                    .then(() => {
-                                        if (activeRoot !== null) {
-                                            refreshConversations(activeRoot);
-                                            readGrid();
-                                        }
-
-                                        if (id === activeState.conversation) {
-                                            patchPane(activeKey, {
-                                                newChat:
-                                                    activeState.newChat + 1,
-                                            });
-                                        }
-                                    })
-                                    .catch(() => undefined)
-                            }
-                            onNewChat={startNewChat}
-                            onOpenSettings={setSettingsTab}
-                            onOpenUsage={() => setUsageOpen(true)}
-                            toggle={sidebarToggle}
-                            hasWindowButtons={!isFullscreen}
-                        />
-                    </div>
-                </div>
-                <main className="flex min-w-0 flex-1 flex-col overflow-clip">
-                    {showGrid && (
-                        <ChatGrid
-                            key={openGroup}
-                            members={openMembers}
-                            focus={focus}
-                            codeDetachedRoots={detachedRoots}
-                            onOpenInVscode={(root) => void openInVscode(root)}
-                            onFocusCodeWindow={focusCodeWindow}
-                            terminalOpen={bottomTab === 'terminal'}
-                            backgroundOpen={bottomTab === 'background'}
-                            plansOpen={bottomTab === 'plans'}
-                            onToggleTerminal={() => toggleBottomTab('terminal')}
-                            onToggleBackground={() =>
-                                toggleBottomTab('background')
-                            }
-                            onTogglePlans={() => toggleBottomTab('plans')}
-                            onOpenSettings={() => setSettingsTab('advanced')}
-                            onShowHistory={() => showFileHistory()}
-                            projects={chatProjects}
-                            headerStart={
-                                sidebarCollapsed
-                                    ? foldedSidebarToggle
-                                    : undefined
-                            }
-                            onChanged={refreshConversations}
-                        />
-                    )}
-                    {/* * The grid has no pane to hold the bottom panel, so it is taken in here, under the grid. */}
-                    {showGrid && isBottomDocked && bottomPanel !== null && (
-                        <div className="h-72 shrink-0 border-t">
-                            <BottomHostSlot host={bottomHost} />
-                        </div>
-                    )}
-                    {!showPanel && !showGrid && (
-                        <div className="flex min-h-0 flex-1 items-center justify-center px-6 text-center text-sm text-muted-foreground">
-                            {t('app.pick_aproject_to')}
-                        </div>
-                    )}
-                    {panes.length > 0 && (
-                        <div
-                            className={
-                                showPanel && !showGrid
-                                    ? 'relative flex min-h-0 min-w-0 flex-1 flex-col'
-                                    : 'hidden'
-                            }
-                        >
+                        {/* * Click outside the floating sidebar closes it; the backdrop fades in and out with the slide. */}
+                        {sidebarOverlay && (
                             <div
+                                aria-hidden="true"
+                                data-testid="sidebar-backdrop"
                                 className={cn(
-                                    'min-h-0 min-w-0 flex-1',
-                                    bottomTab !== null &&
-                                        bottomPlacement.placement === 'fill'
-                                        ? 'hidden'
-                                        : 'flex',
+                                    'fixed inset-y-0 left-12 z-[25] bg-black/30 transition-opacity duration-200 ease-out motion-reduce:transition-none',
+                                    sidebarOverlayOpen
+                                        ? 'opacity-100'
+                                        : 'pointer-events-none opacity-0',
                                 )}
-                            >
-                                {panes.map((pane) => (
+                                onClick={toggleSidebar}
+                            />
+                        )}
+                        <div
+                            inert={usageOpen || sidebarCollapsed}
+                            style={{
+                                width: sidebarColumnWidth,
+                                visibility: usageOpen ? 'hidden' : undefined,
+                                translate:
+                                    sidebarCollapsed && isNarrowWindow
+                                        ? 'calc(-100% - 3rem) 0'
+                                        : undefined,
+                            }}
+                            className={cn(
+                                'flex shrink-0 overflow-hidden',
+                                sidebarOverlay &&
+                                    'absolute inset-y-0 left-0 z-30 border-r bg-background shadow-lg transition-[translate,box-shadow] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
+                                sidebarOverlay &&
+                                    sidebarCollapsed &&
+                                    'pointer-events-none -translate-x-full shadow-none',
+                            )}
+                        >
+                            <Sidebar
+                                projects={projects}
+                                activeId={activeId}
+                                startupName={
+                                    workspace.startupHidden
+                                        ? null
+                                        : workspace.name
+                                }
+                                selected={selected}
+                                error={workspace.error}
+                                onSelect={(id) => {
+                                    setSettingsTab(null);
+                                    setUsageOpen(false);
+                                    setHomeVisible(false);
+                                    leaveGrid();
+                                    void workspace.selectProject(id);
+                                }}
+                                onSelectStartup={() => {
+                                    setSettingsTab(null);
+                                    setUsageOpen(false);
+                                    setHomeVisible(false);
+                                    leaveGrid();
+                                    workspace.select();
+                                }}
+                                onCreated={workspace.createdProject}
+                                onRemove={(id) =>
+                                    id === null
+                                        ? workspace.removeStartup()
+                                        : void workspace.removeProject(id)
+                                }
+                                conversations={workspace.conversations}
+                                currentConversation={activeState.conversation}
+                                onOpenConversation={(id) => {
+                                    setSettingsTab(null);
+                                    setUsageOpen(false);
+                                    setGitWorkspaceOpen(false);
+                                    setHomeVisible(false);
+                                    leaveGrid();
+                                    // * Picking a chat opens the chat pane too, even when a file had folded it away.
+                                    patchPane(activeKey, {
+                                        picked: {
+                                            id,
+                                            n: (activeState.picked?.n ?? 0) + 1,
+                                        },
+                                        chatCollapsed: false,
+                                    });
+                                }}
+                                activeRoot={activeRoot}
+                                grid={grid}
+                                openGroup={showGrid ? openGroup : null}
+                                targetGroup={targetGroup}
+                                onToggleGrid={toggleGrid}
+                                onOpenGroup={showGroup}
+                                onNewGroup={newGroup}
+                                onRemoveGridProject={removeGridProject}
+                                onDeleteConversation={(id) =>
+                                    void ide
+                                        .chatDelete(id, activeRoot ?? undefined)
+                                        .then(() => {
+                                            if (activeRoot !== null) {
+                                                refreshConversations(
+                                                    activeRoot,
+                                                );
+                                                readGrid();
+                                            }
+
+                                            if (
+                                                id === activeState.conversation
+                                            ) {
+                                                patchPane(activeKey, {
+                                                    newChat:
+                                                        activeState.newChat + 1,
+                                                });
+                                            }
+                                        })
+                                        .catch(() => undefined)
+                                }
+                                onNewChat={startNewChat}
+                                toggle={null}
+                                compactTitlebar
+                                hasWindowButtons={false}
+                            />
+                        </div>
+                    </div>
+                    <main className="flex min-w-0 flex-1 flex-col overflow-clip">
+                        {settingsTab !== null ? (
+                            <Suspense fallback={null}>
+                                <SettingsPage
+                                    tab={settingsTab}
+                                    onTabChange={setSettingsTab}
+                                    onClose={() => setSettingsTab(null)}
+                                    onOpenOnboarding={openOnboarding}
+                                />
+                            </Suspense>
+                        ) : usageOpen ? (
+                            <Suspense fallback={null}>
+                                <UsagePage
+                                    onClose={() => setUsageOpen(false)}
+                                />
+                            </Suspense>
+                        ) : (
+                            <>
+                                {gitWorkspaceOpen && (
+                                    <section className="flex min-h-0 min-w-0 flex-1 flex-col">
+                                        <div
+                                            role="tablist"
+                                            aria-label={t('app.git')}
+                                            className="flex h-10 shrink-0 items-center gap-1 border-b bg-sidebar/40 px-2"
+                                        >
+                                            {(
+                                                [
+                                                    {
+                                                        id: 'pull_requests',
+                                                        label: t(
+                                                            'github_pr.title',
+                                                        ),
+                                                    },
+                                                    {
+                                                        id: 'history',
+                                                        label: t(
+                                                            'history.title',
+                                                        ),
+                                                    },
+                                                ] as const
+                                            ).map((tab) => (
+                                                <button
+                                                    key={tab.id}
+                                                    type="button"
+                                                    role="tab"
+                                                    aria-selected={
+                                                        gitWorkspaceTab ===
+                                                        tab.id
+                                                    }
+                                                    onClick={() => {
+                                                        setGitWorkspaceTab(
+                                                            tab.id,
+                                                        );
+
+                                                        if (
+                                                            tab.id === 'history'
+                                                        ) {
+                                                            setHistoryPath(
+                                                                null,
+                                                            );
+                                                        }
+                                                    }}
+                                                    className={cn(
+                                                        'h-full border-b-2 px-3 text-sm text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                                                        gitWorkspaceTab ===
+                                                            tab.id &&
+                                                            'border-primary font-medium text-foreground',
+                                                        gitWorkspaceTab !==
+                                                            tab.id &&
+                                                            'border-transparent',
+                                                    )}
+                                                >
+                                                    {tab.label}
+                                                </button>
+                                            ))}
+                                        </div>
+                                        <div className="flex min-h-0 min-w-0 flex-1">
+                                            {gitWorkspaceTab ===
+                                            'pull_requests' ? (
+                                                <PullRequestsScreen
+                                                    root={activeRoot}
+                                                    refreshSequence={0}
+                                                />
+                                            ) : activeRoot === null ? (
+                                                <p className="m-auto px-6 text-center text-sm text-muted-foreground">
+                                                    {t('app.pick_aproject_to')}
+                                                </p>
+                                            ) : (
+                                                <GitHistoryPane
+                                                    root={activeRoot}
+                                                    filePath={historyPath}
+                                                    fullWorkspace
+                                                    onClearFile={() =>
+                                                        setHistoryPath(null)
+                                                    }
+                                                />
+                                            )}
+                                        </div>
+                                    </section>
+                                )}
+                                {showGrid && (
+                                    <ChatGrid
+                                        key={openGroup}
+                                        members={openMembers}
+                                        focus={focus}
+                                        codeDetachedRoots={detachedRoots}
+                                        onOpenInVscode={(root) =>
+                                            void openInVscode(root)
+                                        }
+                                        onFocusCodeWindow={focusCodeWindow}
+                                        terminalOpen={bottomTab === 'terminal'}
+                                        backgroundOpen={
+                                            bottomTab === 'background'
+                                        }
+                                        plansOpen={bottomTab === 'plans'}
+                                        onToggleTerminal={() =>
+                                            toggleBottomTab('terminal')
+                                        }
+                                        onToggleBackground={() =>
+                                            toggleBottomTab('background')
+                                        }
+                                        onTogglePlans={() =>
+                                            toggleBottomTab('plans')
+                                        }
+                                        onOpenSettings={() =>
+                                            setSettingsTab('advanced')
+                                        }
+                                        onShowHistory={() => showFileHistory()}
+                                        projects={chatProjects}
+                                        headerStart={
+                                            sidebarCollapsed
+                                                ? foldedSidebarToggle
+                                                : undefined
+                                        }
+                                        onChanged={refreshConversations}
+                                    />
+                                )}
+                                {/* * The grid has no pane to hold the bottom panel, so it is taken in here, under the grid. */}
+                                {showGrid &&
+                                    isBottomDocked &&
+                                    bottomPanel !== null && (
+                                        <div className="h-72 shrink-0 border-t">
+                                            <BottomHostSlot host={bottomHost} />
+                                        </div>
+                                    )}
+                                {!gitWorkspaceOpen &&
+                                    !showPanel &&
+                                    !showGrid &&
+                                    (onboardingOpen ? (
+                                        <OnboardingScreen
+                                            projects={projects}
+                                            authStatuses={auth.statuses}
+                                            authError={auth.error}
+                                            onOpenFolder={
+                                                createProjectFromFolder
+                                            }
+                                            onOpenSettings={() =>
+                                                setSettingsTab('agent')
+                                            }
+                                            onOpenRemote={() =>
+                                                setPhoneOpen(true)
+                                            }
+                                            onFinish={finishOnboarding}
+                                        />
+                                    ) : (
+                                        <HomeScreen
+                                            projects={projects}
+                                            activeProjectId={workspace.activeId}
+                                            conversations={
+                                                workspace.conversations
+                                            }
+                                            onNewChat={startNewChat}
+                                            isProjectsView={
+                                                isNarrowWindow &&
+                                                mobileProjectsVisible
+                                            }
+                                            onOpenProjects={() => {
+                                                setSettingsTab(null);
+                                                setUsageOpen(false);
+                                                setGitWorkspaceOpen(false);
+                                                setHomeVisible(true);
+
+                                                if (isNarrowWindow) {
+                                                    setMobileProjectsVisible(
+                                                        true,
+                                                    );
+                                                    void createProjectFromFolder().catch(
+                                                        (caught) =>
+                                                            toast.error(
+                                                                errorText(
+                                                                    caught,
+                                                                ),
+                                                            ),
+                                                    );
+                                                } else {
+                                                    sidebarWidth.setTo(
+                                                        SIDEBAR_OPEN_WIDTH,
+                                                    );
+                                                }
+                                            }}
+                                            onOpenProject={(id) => {
+                                                setSettingsTab(null);
+                                                setUsageOpen(false);
+                                                setHomeVisible(false);
+                                                setMobileProjectsVisible(false);
+                                                leaveGrid();
+                                                void workspace.selectProject(
+                                                    id,
+                                                );
+                                            }}
+                                            onOpenConversation={(id) => {
+                                                setSettingsTab(null);
+                                                setUsageOpen(false);
+                                                setGitWorkspaceOpen(false);
+                                                setHomeVisible(false);
+                                                setMobileProjectsVisible(false);
+                                                leaveGrid();
+                                                patchPane(activeKey, {
+                                                    picked: {
+                                                        id,
+                                                        n:
+                                                            (activeState.picked
+                                                                ?.n ?? 0) + 1,
+                                                    },
+                                                    chatCollapsed: false,
+                                                });
+                                            }}
+                                        />
+                                    ))}
+                                {panes.length > 0 && (
                                     <div
-                                        key={pane.key}
                                         className={
-                                            view.includes(pane.key)
-                                                ? 'flex min-h-0 min-w-0 flex-1'
+                                            showPanel && !showGrid
+                                                ? 'relative flex min-h-0 min-w-0 flex-1 flex-col'
                                                 : 'hidden'
                                         }
                                     >
-                                        <WorkspacePane
-                                            pane={pane}
-                                            state={
-                                                paneStates[pane.key] ?? FRESH
-                                            }
-                                            active={pane.key === activeKey}
-                                            projects={chatProjects}
-                                            terminalOpen={
-                                                bottomTab === 'terminal'
-                                            }
-                                            backgroundOpen={
-                                                bottomTab === 'background'
-                                            }
-                                            plansOpen={bottomTab === 'plans'}
-                                            phoneOpen={phoneOpen}
-                                            sidebarCollapsed={sidebarCollapsed}
-                                            sidebarToggle={sidebarToggle}
-                                            hasWindowButtons={!isFullscreen}
-                                            bottomPanel={
-                                                pane.key === activeKey &&
-                                                !showGrid &&
-                                                bottomPanel !== null &&
-                                                isBottomDocked ? (
-                                                    <BottomHostSlot
-                                                        host={bottomHost}
-                                                    />
-                                                ) : null
-                                            }
-                                            codeDetached={isCodeDetached(
-                                                pane.root,
+                                        <div
+                                            className={cn(
+                                                'min-h-0 min-w-0 flex-1',
+                                                bottomTab !== null &&
+                                                    bottomPlacement.placement ===
+                                                        'fill'
+                                                    ? 'hidden'
+                                                    : 'flex',
                                             )}
-                                            onFocusCodeWindow={() =>
-                                                focusCodeWindow(pane.root)
-                                            }
-                                            onToggleTerminal={() =>
-                                                toggleBottomTab('terminal')
-                                            }
-                                            onToggleBackground={() =>
-                                                toggleBottomTab('background')
-                                            }
-                                            onTogglePlans={() =>
-                                                toggleBottomTab('plans')
-                                            }
-                                            onOpenSettings={() =>
-                                                setSettingsTab('advanced')
-                                            }
-                                            onOpenPhone={() =>
-                                                setPhoneOpen(true)
-                                            }
-                                            onOpenInVscode={() =>
-                                                void openInVscode()
-                                            }
-                                            onPatch={patchPane}
-                                            onShowHistory={showFileHistory}
-                                            onRefreshConversations={
-                                                refreshConversations
-                                            }
-                                        />
+                                        >
+                                            {panes.map((pane) => (
+                                                <div
+                                                    key={pane.key}
+                                                    className={
+                                                        view.includes(pane.key)
+                                                            ? 'flex min-h-0 min-w-0 flex-1'
+                                                            : 'hidden'
+                                                    }
+                                                >
+                                                    <WorkspacePane
+                                                        pane={pane}
+                                                        state={
+                                                            paneStates[
+                                                                pane.key
+                                                            ] ?? FRESH
+                                                        }
+                                                        active={
+                                                            pane.key ===
+                                                            activeKey
+                                                        }
+                                                        titlebarTarget={
+                                                            !showGrid &&
+                                                            pane.key ===
+                                                                activeKey
+                                                                ? (workspaceTitlebarTarget ??
+                                                                  undefined)
+                                                                : undefined
+                                                        }
+                                                        projects={chatProjects}
+                                                        terminalOpen={
+                                                            bottomTab ===
+                                                            'terminal'
+                                                        }
+                                                        backgroundOpen={
+                                                            bottomTab ===
+                                                            'background'
+                                                        }
+                                                        plansOpen={
+                                                            bottomTab ===
+                                                            'plans'
+                                                        }
+                                                        phoneOpen={phoneOpen}
+                                                        sidebarCollapsed={
+                                                            sidebarCollapsed
+                                                        }
+                                                        sidebarToggle={
+                                                            sidebarToggle
+                                                        }
+                                                        hasWindowButtons={false}
+                                                        bottomPanel={
+                                                            pane.key ===
+                                                                activeKey &&
+                                                            !showGrid &&
+                                                            bottomPanel !==
+                                                                null &&
+                                                            isBottomDocked ? (
+                                                                <BottomHostSlot
+                                                                    host={
+                                                                        bottomHost
+                                                                    }
+                                                                />
+                                                            ) : null
+                                                        }
+                                                        codeDetached={isCodeDetached(
+                                                            pane.root,
+                                                        )}
+                                                        onFocusCodeWindow={() =>
+                                                            focusCodeWindow(
+                                                                pane.root,
+                                                            )
+                                                        }
+                                                        onToggleTerminal={() =>
+                                                            toggleBottomTab(
+                                                                'terminal',
+                                                            )
+                                                        }
+                                                        onToggleBackground={() =>
+                                                            toggleBottomTab(
+                                                                'background',
+                                                            )
+                                                        }
+                                                        onTogglePlans={() =>
+                                                            toggleBottomTab(
+                                                                'plans',
+                                                            )
+                                                        }
+                                                        onOpenSettings={() =>
+                                                            setSettingsTab(
+                                                                'advanced',
+                                                            )
+                                                        }
+                                                        onOpenPhone={() =>
+                                                            setPhoneOpen(true)
+                                                        }
+                                                        onOpenInVscode={() =>
+                                                            void openInVscode()
+                                                        }
+                                                        onPatch={patchPane}
+                                                        onShowHistory={
+                                                            showFileHistory
+                                                        }
+                                                        onRefreshConversations={
+                                                            refreshConversations
+                                                        }
+                                                    />
+                                                </div>
+                                            ))}
+                                        </div>
+                                        {bottomTab !== null &&
+                                            activePane !== null &&
+                                            !isBottomDocked && (
+                                                <FloatingFrame
+                                                    storageKey="ide.float.bottom"
+                                                    enabled={
+                                                        bottomPlacement.placement ===
+                                                        'float'
+                                                    }
+                                                    className={cn(
+                                                        'relative',
+                                                        bottomPlacement.placement ===
+                                                            'float' &&
+                                                            'absolute right-3 bottom-3 z-30 h-80 max-h-[80%] w-[min(48rem,calc(100%-1.5rem))] overflow-hidden rounded-lg border shadow-xl',
+                                                        bottomPlacement.placement ===
+                                                            'fill' &&
+                                                            'min-h-0 flex-1',
+                                                    )}
+                                                >
+                                                    {bottomPanel}
+                                                </FloatingFrame>
+                                            )}
                                     </div>
-                                ))}
-                            </div>
-                            {bottomTab !== null &&
-                                activePane !== null &&
-                                !isBottomDocked && (
-                                    <FloatingFrame
-                                        storageKey="ide.float.bottom"
-                                        enabled={
-                                            bottomPlacement.placement ===
-                                            'float'
-                                        }
-                                        className={cn(
-                                            'relative',
-                                            bottomPlacement.placement ===
-                                                'float' &&
-                                                'absolute right-3 bottom-3 z-30 h-80 max-h-[80%] w-[min(48rem,calc(100%-1.5rem))] overflow-hidden rounded-lg border shadow-xl',
-                                            bottomPlacement.placement ===
-                                                'fill' && 'min-h-0 flex-1',
-                                        )}
-                                    >
-                                        {bottomPanel}
-                                    </FloatingFrame>
                                 )}
-                        </div>
-                    )}
-                </main>
+                            </>
+                        )}
+                    </main>
+                </div>
                 {isBottomDocked &&
                     bottomPanel !== null &&
                     createPortal(bottomPanel, bottomHost)}
                 <DialogsHost
-                    settingsTab={settingsTab}
-                    onSettingsTabChange={setSettingsTab}
-                    usageOpen={usageOpen}
-                    onUsageClose={() => setUsageOpen(false)}
                     phoneOpen={phoneOpen}
                     onPhoneClose={() => setPhoneOpen(false)}
                 />

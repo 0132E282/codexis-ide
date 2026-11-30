@@ -1,5 +1,7 @@
 use super::blocking;
-use crate::auth::{self, ClaudeAuth, GithubAuth, GithubProfile, LimitUsage, ProviderStatus};
+use crate::auth::{
+    self, ClaudeAuth, CodexAuth, GithubAuth, GithubProfile, LimitUsage, ProviderStatus,
+};
 use crate::cli::{CliKind, Environment};
 use crate::profiles::{self, ProfileStore};
 use tauri::{AppHandle, Manager};
@@ -58,6 +60,20 @@ pub async fn claude_usage_profile(
         let environment = profile_environment(&app, CliKind::Claude, profile)?;
 
         Ok(ClaudeAuth.usage(&environment))
+    })
+    .await
+}
+
+/// Rate limits of a Codex account, read from the Codex app-server account usage endpoint.
+#[tauri::command]
+pub async fn codex_usage_profile(
+    app: AppHandle,
+    profile: i64,
+) -> Result<Option<Vec<LimitUsage>>, String> {
+    blocking("auth.usage_failed", move || {
+        let environment = profile_environment(&app, CliKind::Codex, profile)?;
+
+        Ok(CodexAuth.usage(&environment))
     })
     .await
 }

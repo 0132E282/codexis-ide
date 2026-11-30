@@ -10,15 +10,12 @@ import {
 } from 'react';
 import { useRunningRoots } from '@/components/shell/chat/use-chat-session';
 import { SidebarConversationItem } from '@/components/shell/sidebar-conversation-item';
-import { SidebarFooter } from '@/components/shell/sidebar-footer';
 import {
     SidebarGridGroups,
     buildGridGroups,
 } from '@/components/shell/sidebar-grid-groups';
 import { Button } from '@/components/ui/button';
-import type { SettingsTab } from '@/components/shell/settings-dialog';
 import Field from '@/components/form/field';
-import { useAuthStatus } from '@/hooks/use-auth-status';
 import type { ChatConversation, Project, GridMember } from '@/lib/ide';
 import { cn } from '@/lib/utils';
 import { t } from '@/lib/i18n';
@@ -77,10 +74,9 @@ export function Sidebar({
     onNewGroup,
     onRemoveGridProject,
     onNewChat,
-    onOpenSettings,
-    onOpenUsage,
     toggle,
     hasWindowButtons = true,
+    compactTitlebar = false,
 }: {
     projects: Project[];
     /** Saved project that is the open workspace, if any. */
@@ -118,21 +114,18 @@ export function Sidebar({
     onRemoveGridProject: (root: string, group: number) => void;
     /** Starts a new conversation with the AI in the open project. */
     onNewChat: () => void;
-    /** Opens the chat settings on `tab`. */
-    onOpenSettings: (tab: SettingsTab) => void;
-    onOpenUsage: () => void;
     /** The button that folds the sidebar away; it ends up at the left edge of the sidebar header. */
     toggle?: ReactNode;
     /** True while the native window buttons sit at the top-left (every case but fullscreen); the header then leaves room for them. */
     hasWindowButtons?: boolean;
+    /** The global compact titlebar owns the leading header row at narrow widths. */
+    compactTitlebar?: boolean;
 }) {
     const [query, setQuery] = useState('');
     // * The project whose conversations the person folded by clicking it again; undefined: none (null is the start-up folder).
     const [foldedId, setFoldedId] = useState<string | null | undefined>(
         undefined,
     );
-    const { statuses } = useAuthStatus(false);
-    const github = statuses?.find((status) => status.provider === 'github');
 
     useEffect(() => {
         const timer = window.setTimeout(
@@ -172,28 +165,30 @@ export function Sidebar({
     return (
         <aside
             aria-label={t('sidebar.sidebar')}
-            className="flex w-full min-w-0 shrink-0 flex-col border-r bg-background"
+            className="flex w-full min-w-0 shrink-0 flex-col border-r border-sidebar-border bg-sidebar"
         >
             {/* * The native window buttons are always shown at the top-left, so the sidebar toggle starts after them. */}
-            <div
-                className={cn(
-                    'mb-2 flex h-12 shrink-0 items-center border-b select-none',
-                    hasWindowButtons ? 'pl-20' : 'pl-3',
-                )}
-            >
-                {toggle}
-            </div>
-            <div className="flex items-center justify-between px-3 pb-2 text-sm">
-                <span className="text-muted-foreground">
+            {!compactTitlebar && (
+                <div
+                    className={cn(
+                        'mb-3 flex h-12 shrink-0 items-center border-b border-sidebar-border select-none',
+                        hasWindowButtons ? 'pl-20' : 'pl-3',
+                    )}
+                >
+                    {toggle}
+                </div>
+            )}
+            <div className="flex items-center justify-between px-3 pb-2">
+                <h2 className="text-[11px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
                     {t('common.projects')}
-                </span>
+                </h2>
                 <Suspense fallback={newProjectButton}>
                     <NewProjectDialog onCreated={onCreated}>
                         {newProjectButton}
                     </NewProjectDialog>
                 </Suspense>
             </div>
-            <div className="px-2 pb-2">
+            <div className="px-2.5 pb-3">
                 <Field
                     name="sidebar-project-search"
                     autoComplete="off"
@@ -210,7 +205,7 @@ export function Sidebar({
             </div>
             <nav
                 aria-label={t('common.projects')}
-                className="min-h-0 flex-1 overflow-y-auto px-1"
+                className="min-h-0 flex-1 overflow-y-auto px-2 pb-2"
             >
                 {error !== null && (
                     <p
@@ -254,10 +249,10 @@ export function Sidebar({
 
                     return (
                         <Fragment key={row.id ?? 'startup'}>
-                            <div className="group relative">
+                            <div className="group/project relative mb-0.5">
                                 <button
                                     type="button"
-                                    aria-current={active}
+                                    aria-current={active ? 'true' : undefined}
                                     aria-expanded={active ? !folded : undefined}
                                     onClick={() => {
                                         // * Clicking the open project again folds or unfolds its conversations.
@@ -278,9 +273,9 @@ export function Sidebar({
                                         }
                                     }}
                                     className={cn(
-                                        'flex w-full items-center gap-2 rounded-sm px-2.5 py-2 text-left text-sm transition-colors hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                                        'flex min-h-9 w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
                                         active &&
-                                            'bg-accent text-accent-foreground hover:bg-accent',
+                                            'relative bg-sidebar-accent text-sidebar-accent-foreground hover:bg-sidebar-accent before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-r before:bg-primary',
                                     )}
                                 >
                                     {active ? (
@@ -318,7 +313,7 @@ export function Sidebar({
                                         aria-label={t(
                                             'sidebar.project_running',
                                         )}
-                                        className="absolute top-1/2 right-3 size-2.5 -translate-y-1/2 animate-pulse rounded-full bg-orange-500 motion-reduce:animate-none"
+                                        className="absolute top-1/2 right-3 size-2 -translate-y-1/2 animate-pulse rounded-full bg-primary motion-reduce:animate-none"
                                     />
                                 ) : (
                                     <Button
@@ -335,37 +330,27 @@ export function Sidebar({
                                             'sidebar.remove_from_list_the',
                                         )}
                                         onClick={() => onRemove(row.id)}
-                                        className="absolute top-1/2 right-1.5 -translate-y-1/2 text-muted-foreground opacity-50 group-hover:opacity-100 hover:text-destructive focus-visible:opacity-100"
+                                        className="absolute top-1/2 right-1.5 -translate-y-1/2 text-muted-foreground opacity-40 transition-opacity group-hover/project:opacity-100 hover:text-destructive focus-visible:opacity-100"
                                     >
                                         <Trash2 aria-hidden="true" />
                                     </Button>
                                 )}
                             </div>
-                            {active && (
-                                <div
-                                    inert={folded}
-                                    className={cn(
-                                        // * The conversations stay mounted so folding can slide them shut: the row height eases between 0 and its content.
-                                        'animate-in fade-in slide-in-from-top-2 grid duration-200 ease-out motion-reduce:animate-none motion-reduce:transition-none',
-                                        'transition-[grid-template-rows,opacity]',
-                                        folded
-                                            ? 'grid-rows-[0fr] opacity-0'
-                                            : 'grid-rows-[1fr] opacity-100',
-                                    )}
-                                >
-                                    <div className="min-h-0 overflow-hidden">
+                            {active && !folded && (
+                                <div className="min-w-0">
+                                    <div className="ml-4 border-l border-sidebar-border py-0.5 pl-2">
                                         <button
                                             type="button"
                                             onClick={onNewChat}
-                                            className="mt-0.5 ml-5 flex w-[calc(100%-1.25rem)] items-center gap-2 rounded-sm px-2.5 py-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                            className="flex min-h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                                         >
                                             <Plus
                                                 aria-hidden="true"
-                                                className="size-4"
+                                                className="size-3.5 text-primary"
                                             />
                                             {t('sidebar.new_conversation')}
                                         </button>
-                                        <ul className="ml-5 flex flex-col gap-0.5">
+                                        <ul className="mt-0.5 flex flex-col gap-0.5">
                                             {conversations.map(
                                                 (conversation) => (
                                                     <SidebarConversationItem
@@ -406,11 +391,6 @@ export function Sidebar({
                     );
                 })}
             </nav>
-            <SidebarFooter
-                github={github}
-                onOpenSettings={onOpenSettings}
-                onOpenUsage={onOpenUsage}
-            />
         </aside>
     );
 }

@@ -444,37 +444,76 @@ fn cut(text: &str, limit: usize) -> String {
     text.chars().take(limit).collect()
 }
 
-/// Whether a `tool_use` part starts a sub-agent.
+/// The tool that runs a workflow script: its agents work in the background like a background sub-agent, and its `task_notification` says when it is done.
+const WORKFLOW_TOOL: &str = "Workflow";
+
+/// Whether a `tool_use` part starts a sub-agent (or a workflow of sub-agents).
 fn is_subagent_call(part: &serde_json::Value) -> bool {
-    matches!(part["name"].as_str(), Some("Task" | "Agent"))
+    matches!(
+        part["name"].as_str(),
+        Some("Task" | "Agent" | WORKFLOW_TOOL)
+    )
 }
 
-/// Whether a `tool_result` only reports that a sub-agent was launched in the background.
+/// Whether a `tool_result` only reports that a sub-agent or a workflow was launched in the background.
 fn is_background_launch(part: &serde_json::Value) -> bool {
-    const MARK: &str = "Async agent launched";
+    const MARKS: [&str; 2] = ["Async agent launched", "Workflow launched in background"];
+    let is_launch = |text: &str| MARKS.iter().any(|mark| text.starts_with(mark));
 
     match &part["content"] {
-        serde_json::Value::String(text) => text.starts_with(MARK),
+        serde_json::Value::String(text) => is_launch(text),
         serde_json::Value::Array(parts) => parts
             .iter()
             .filter_map(|piece| piece["text"].as_str())
-            .any(|text| text.starts_with(MARK)),
+            .any(is_launch),
         _ => false,
     }
 }
 
-/// The event for a sub-agent that was just started: its tool-call id and a short label (kind and description).
+/// The name of a workflow call: its `name` input, the `name` in the `meta` of its inline script, or the file name of its saved script.
+fn workflow_name(input: &serde_json::Value) -> Option<String> {
+    if let Some(name) = input["name"].as_str().filter(|name| !name.is_empty()) {
+        return Some(name.to_string());
+    }
+
+    if let Some(script) = input["script"].as_str() {
+        let rest = script.split_once("name:")?.1.trim_start();
+        let quote = rest
+            .chars()
+            .next()
+            .filter(|quote| "'\"`".contains(*quote))?;
+        let name = rest[quote.len_utf8()..].split(quote).next()?;
+
+        return Some(name.to_string()).filter(|name| !name.is_empty());
+    }
+
+    input["scriptPath"]
+        .as_str()
+        .and_then(|path| std::path::Path::new(path).file_stem())
+        .and_then(|stem| stem.to_str())
+        .map(str::to_string)
+}
+
+/// The event for a sub-agent that was just started: its tool-call id and a short label (kind and description; `workflow` and its name for a workflow).
 fn subagent_started(part: &serde_json::Value) -> Event {
     let input = &part["input"];
-    let label = [
-        input["subagent_type"].as_str(),
-        input["description"].as_str(),
-    ]
-    .into_iter()
-    .flatten()
-    .filter(|piece| !piece.is_empty())
-    .collect::<Vec<_>>()
-    .join(": ");
+    let label = if part["name"] == WORKFLOW_TOOL {
+        ["workflow".to_string()]
+            .into_iter()
+            .chain(workflow_name(input))
+            .collect::<Vec<_>>()
+            .join(": ")
+    } else {
+        [
+            input["subagent_type"].as_str(),
+            input["description"].as_str(),
+        ]
+        .into_iter()
+        .flatten()
+        .filter(|piece| !piece.is_empty())
+        .collect::<Vec<_>>()
+        .join(": ")
+    };
     let label = cut(&label, MAX_TOOL_DETAIL_CHARS);
 
     Event::Subagent(

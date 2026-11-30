@@ -1,0 +1,675 @@
+{
+  "title": "Triển khai thiết kế toàn diện Codexis IDE",
+  "description": "Triển khai visual system đen-trắng-xám với cam nhấn và hoàn thiện các màn hình desktop hiện có theo thiết kế Codexis, giữ nguyên tính năng thật, hợp đồng Tauri và cách chia pane.",
+  "tags": [
+    "design-implementation",
+    "frontend",
+    "visual-system",
+    "workspace",
+    "accessibility"
+  ],
+  "createdAt": "2026-11-28",
+  "status": "PARTIAL",
+  "design": {
+    "source": "docs/plans/product-design-overhaul-20261127/design.md",
+    "related": [
+      "docs/plans/product-design-overhaul-20261127/plan.json",
+      "docs/system/architecture.md",
+      "docs/system/pane-placement.md",
+      "docs/system/side-chat.md",
+      "docs/system/plan-pane.md",
+      "docs/system/background-tasks.md",
+      "design/home-screen.png",
+      "design/main-workspace-split-layout.png",
+      "design/usage-dashboard-app-layout.png",
+      "design/settings-appearance.png",
+      "design/settings-notifications.png"
+    ],
+    "visualDirection": "Giữ nền gần đen, chữ trắng/xám dịu, bề mặt và viền xám trung tính; cam trầm là accent chung duy nhất. Màu trạng thái chỉ dùng khi có ý nghĩa sản phẩm như diff thêm/xóa, lỗi hoặc hoàn tất. Bảo toàn khung AppRail + workspace sidebar + work area và các ranh giới pane có thể kéo.",
+    "note": "Đây là plan triển khai UI desktop dựa trên khả năng Codexis hiện có. Các ảnh Paradev là tham chiếu về mật độ và bố cục, không phải bằng chứng rằng Codexis đã có các tính năng Paradev."
+  },
+  "hardConstraints": [
+    "Không đổi tên hoặc shape của Tauri command, payload đã lưu hay schema dữ liệu trong plan UI này.",
+    "Không thêm dependency nếu không có plan được duyệt riêng.",
+    "Dùng dữ liệu và hành động có thật từ app; không tạo quota, project, session, PR, trạng thái agent hoặc tiến độ giả.",
+    "Giữ nguyên khả năng resize, collapse, float, dock, fill và thứ tự pane hiện có; chỉ thay đổi khi có yêu cầu và tiêu chí riêng.",
+    "Không triển khai PR browser/merge, billing/team, cloud workspace, plugin marketplace, mobile companion hoặc relay Internet trong plan này.",
+    "Remote hiện tại chỉ được thể hiện đúng phạm vi LAN/VPN, QR/token tạm và WebSocket đang có; không mô tả như relay Internet.",
+    "Không git commit hoặc push trong quá trình triển khai plan."
+  ],
+  "capabilityInventory": {
+    "availableAndInScope": [
+      "Tauri desktop với React, app rail, project/session sidebar và home/workspace hiện có.",
+      "Chat với CLI Claude Code, Codex và Ollama; chế độ quyền, lịch sử chat, đính kèm và trạng thái theo sự kiện CLI hiện có.",
+      "Monaco editor, file tree, local Changes/diff, terminal PTY, Git history và thao tác Git mà app hiện hỗ trợ.",
+      "Pane placement, chat grid, side chat, Plans đọc từ docs/plans và Background tasks theo các sự kiện CLI hiện có.",
+      "Settings hiện có, usage ước tính từ local session logs, quản lý tài khoản và kết nối điện thoại LAN hiện có."
+    ],
+    "requiresSourceValidationBeforeShowing": [
+      "Mọi số liệu Usage phải nêu nguồn local session logs; chỉ hiển thị quota chính thức nếu một API/CLI đã được tích hợp và trả dữ liệu thật.",
+      "Trạng thái agent, review-needed, branch, Git và remote phải lấy từ state/event thực tế; không suy ra từ màu hoặc fixture.",
+      "Tình trạng đăng nhập/CLI, GitHub và thiết bị phải dùng nguồn hiện có; không render trạng thái thành công mặc định khi nguồn lỗi hoặc chưa tải."
+    ],
+    "notImplementedOrOutOfScope": [
+      "Paradev-style GitHub Pull Request list/detail/merge workflow: chưa được xác nhận là khả năng Codexis; không dựng giao diện giả.",
+      "Official provider quota, billing, organization/team, cloud workspaces, plugin marketplace và automation server.",
+      "Codexis mobile companion, host picker đa máy, relay Internet và điều khiển remote nâng cao. Cần discovery, threat model và plan riêng.",
+      "Gemini CLI: README hiện ghi chưa được hỗ trợ; không thêm vào lựa chọn agent chỉ để khớp ảnh mẫu."
+    ]
+  },
+  "requirements": [
+    {
+      "id": "REQ-V1",
+      "source": "Yêu cầu màu mới nhất + design.md mục 6 + ảnh người dùng",
+      "text": "Đồng bộ toàn app bằng nền/chữ đen-trắng, bề mặt xám dịu và cam trầm làm accent; giữ màu trạng thái có ý nghĩa riêng."
+    },
+    {
+      "id": "REQ-V2",
+      "source": "design.md mục 2–4.1; ảnh Home và workspace split",
+      "text": "Hoàn thiện app shell, Home, project/session sidebar và trạng thái rỗng theo bố cục Codexis hiện tại; không lặp sidebar."
+    },
+    {
+      "id": "REQ-V3",
+      "source": "design.md mục 4.2–4.3; README tính năng AI agent",
+      "text": "Làm rõ context, composer, timeline và trạng thái agent dựa trên CLI/session thực có."
+    },
+    {
+      "id": "REQ-V4",
+      "source": "design.md mục 4.4–4.5; README editor/Git",
+      "text": "Đồng bộ file tree, editor tabs, Changes và diff; giữ review nội bộ khác với GitHub PR comment."
+    },
+    {
+      "id": "REQ-V5",
+      "source": "design.md mục 4.6–4.7; system docs về pane/Plans/Background",
+      "text": "Đồng bộ terminal, Git history, Plans, Background tasks, Context và các panel dùng chung mà không đổi nguồn dữ liệu hoặc hành vi."
+    },
+    {
+      "id": "REQ-V6",
+      "source": "design.md mục 4.8, 4.10; ảnh Settings và Usage",
+      "text": "Đồng bộ Settings, Usage và onboarding; chỉ trình bày các cấu hình/số liệu có nguồn trong app."
+    },
+    {
+      "id": "REQ-V7",
+      "source": "design.md mục 3, 5–7; AGENTS.md frontend rules",
+      "text": "Bảo toàn responsive behavior, keyboard/focus, tương phản, i18n và trạng thái loading/empty/error."
+    },
+    {
+      "id": "REQ-V8",
+      "source": "AGENTS.md + design.md mục 7–9",
+      "text": "Có kiểm chứng theo hành trình và ảnh evidence cho các màn hình chính; tách lỗi có sẵn khỏi lỗi do thay đổi."
+    },
+    {
+      "id": "REQ-V9",
+      "source": "design.md mục 4.9 + README/remote hiện có",
+      "text": "Giữ trải nghiệm pairing điện thoại đúng giới hạn LAN/VPN và không trình bày mobile companion hoặc relay Internet như khả năng đã có."
+    }
+  ],
+  "acceptanceCriteria": [
+    {
+      "id": "AC-V1",
+      "requirement": "REQ-V1",
+      "text": "Semantic tokens dùng trắng/đen/xám trung tính cho light/dark; cam trầm chỉ là accent chung, không còn các mảng trung tính ngả nâu hoặc xanh ngẫu nhiên.",
+      "testCases": ["TC-V1", "TC-V9"]
+    },
+    {
+      "id": "AC-V2",
+      "requirement": "REQ-V1",
+      "text": "Các màu added/removed, error, warning, running và success vẫn phân biệt được bằng nhãn/icon/shape, không phụ thuộc riêng vào màu.",
+      "testCases": ["TC-V1", "TC-V9"]
+    },
+    {
+      "id": "AC-V3",
+      "requirement": "REQ-V2",
+      "text": "Home dùng AppRail và sidebar hiện có đúng một lần; trạng thái không có project và có project đều có hành động hợp lệ.",
+      "testCases": ["TC-V2"]
+    },
+    {
+      "id": "AC-V4",
+      "requirement": "REQ-V2",
+      "text": "Sidebar, header và các pane giữ được chức năng resize/collapse/placement hiện có, không chồng hoặc đẩy chat/editor khỏi kích thước tối thiểu.",
+      "testCases": ["TC-V3", "TC-V9"]
+    },
+    {
+      "id": "AC-V5",
+      "requirement": "REQ-V3",
+      "text": "Composer hiển thị đúng project/branch/agent/mode đang chọn; send, stop, attach và trạng thái lỗi/permission tiếp tục gọi flow hiện có.",
+      "testCases": ["TC-V4"]
+    },
+    {
+      "id": "AC-V6",
+      "requirement": "REQ-V4",
+      "text": "Mở file, đổi tab, tìm file và mở Changes từ chat/Git vẫn hoạt động; diff dùng file thật và nội bộ review note không bị gọi là PR comment.",
+      "testCases": ["TC-V5"]
+    },
+    {
+      "id": "AC-V7",
+      "requirement": "REQ-V5",
+      "text": "Terminal, Git history, Plans, Background, Context và Data giữ đúng tab, action, nguồn dữ liệu và empty/error states hiện có.",
+      "testCases": ["TC-V6"]
+    },
+    {
+      "id": "AC-V8",
+      "requirement": "REQ-V6",
+      "text": "Settings search, đổi setting, Usage và onboarding chỉ hiển thị tùy chọn/số liệu có thật; dữ liệu không tải được có thông báo tương ứng.",
+      "testCases": ["TC-V7"]
+    },
+    {
+      "id": "AC-V9",
+      "requirement": "REQ-V7",
+      "text": "Ở viewport desktop rộng, vừa và hẹp, pane không tràn ngang; mọi điều khiển chính thao tác được bằng bàn phím và có focus ring/accessible name.",
+      "testCases": ["TC-V3", "TC-V8", "TC-V9"]
+    },
+    {
+      "id": "AC-V10",
+      "requirement": "REQ-V8",
+      "text": "Các hành trình chính có kết quả Playwright/evidence; thay đổi backend (nếu được duyệt riêng) có cargo test tương ứng; không tuyên bố đạt nếu chưa chạy.",
+      "testCases": ["TC-V10"]
+    },
+    {
+      "id": "AC-V11",
+      "requirement": "REQ-V9",
+      "text": "Pairing screen nêu rõ LAN/VPN, prompt/event scope, trạng thái kết nối và cách dừng; không xuất hiện host registry hoặc relay Internet giả.",
+      "testCases": ["TC-V11"]
+    }
+  ],
+  "testCases": [
+    {
+      "id": "TC-V1",
+      "type": "visual-review",
+      "scope": "Theme light/dark và semantic colors",
+      "steps": [
+        "Mở Home, Settings, Usage, Changes, Terminal và Git history ở dark mode",
+        "Chuyển light mode nếu app hỗ trợ",
+        "So sánh nền, card, text, border, accent và trạng thái"
+      ],
+      "expected": "Nền/chữ trắng-đen và xám trung tính nhất quán; cam chỉ nhấn hành động/selection; trạng thái và diff còn dễ nhận ra."
+    },
+    {
+      "id": "TC-V2",
+      "type": "e2e",
+      "scope": "Home/project navigation",
+      "steps": [
+        "Chạy với project list rỗng",
+        "Mở hoặc thêm project bằng dialog hiện có",
+        "Quay lại Home, mở project từ sidebar",
+        "Tạo conversation mới bằng hành động hiện có"
+      ],
+      "expected": "Không có dữ liệu giả; thao tác điều hướng đúng; empty state có CTA thật và không xuất hiện sidebar project trùng."
+    },
+    {
+      "id": "TC-V3",
+      "type": "e2e+visual-review",
+      "scope": "Workspace panes and chat grid",
+      "steps": [
+        "Mở chat cùng file/Changes pane",
+        "Resize/collapse/đổi placement theo menu hiện có",
+        "Mở group nhiều chat",
+        "Thử viewport 1440px, 1100px, 800px và 560px"
+      ],
+      "expected": "Pane không chồng nhau; phần tối thiểu chat/editor vẫn dùng được; màn hẹp chuyển sang cách truy cập pane hiện có mà không cuộn ngang."
+    },
+    {
+      "id": "TC-V4",
+      "type": "e2e",
+      "scope": "Chat/composer and agent states",
+      "steps": [
+        "Chọn project và agent đã cài",
+        "Gửi prompt trong test fixture/mocked CLI",
+        "Kiểm tra running, permission/error, completion và stop/follow-up theo khả năng CLI",
+        "Thử attach file/ảnh nếu fixture hỗ trợ"
+      ],
+      "expected": "Context trước khi gửi chính xác; UI phản ánh event thật/mocked contract; lỗi không mất prompt; controls không giả thành công."
+    },
+    {
+      "id": "TC-V5",
+      "type": "e2e",
+      "scope": "Editor/Changes/Git review",
+      "steps": [
+        "Mở file fixture trong editor",
+        "Tạo thay đổi fixture và mở Changes",
+        "Chọn file, xem diff, mở lại editor",
+        "Gửi review note nội bộ nếu enabled"
+      ],
+      "expected": "Path/diff đúng file; thao tác mở editor và note giữ đúng meaning; revert/commit không tự chạy ngoài hành động người dùng."
+    },
+    {
+      "id": "TC-V6",
+      "type": "e2e+backend",
+      "scope": "Terminal, Git history, Plans, Background, Context, Data",
+      "steps": [
+        "Mở lần lượt các tab panel",
+        "Kiểm tra loading/empty/error và nội dung có nguồn",
+        "Chạy PTY/Git/Plan flows trên Tauri hoặc fixture phù hợp"
+      ],
+      "expected": "Tab và action không đổi semantics; plans là read-only theo nguồn hiện tại; panel không dựng trạng thái/data giả."
+    },
+    {
+      "id": "TC-V7",
+      "type": "e2e",
+      "scope": "Settings/Usage/Onboarding",
+      "steps": [
+        "Tìm setting bằng search",
+        "Đổi theme/setting đang được hỗ trợ",
+        "Mở Usage với local logs có và không có dữ liệu",
+        "Đi qua onboarding hoặc skip"
+      ],
+      "expected": "Setting áp dụng/persist theo contract hiện có; Usage ghi nguồn/empty state; không hiện provider quota/billing giả."
+    },
+    {
+      "id": "TC-V8",
+      "type": "accessibility-review",
+      "scope": "Keyboard, focus, labels, contrast, localization",
+      "steps": [
+        "Điều hướng các màn chính bằng Tab/Shift+Tab/Enter/Escape",
+        "Kiểm tra icon-only accessible names và focus rings",
+        "Chuyển vi/en",
+        "Kiểm tra text truncate ở panel hẹp"
+      ],
+      "expected": "Không mất focus; điều khiển có tên; nội dung dịch không tràn; trạng thái được hiểu không chỉ bằng màu."
+    },
+    {
+      "id": "TC-V9",
+      "type": "visual-review",
+      "scope": "Evidence screenshots",
+      "steps": [
+        "Chụp Home, workspace split, Changes, Settings, Usage và narrow viewport ở cùng kích thước trước/sau"
+      ],
+      "expected": "Ảnh lưu trong docs/plans/codexis-visual-design-implementation-20261128/evidence/ và thể hiện đúng pane boundaries cùng theme."
+    },
+    {
+      "id": "TC-V10",
+      "type": "verification",
+      "scope": "Build, lint, typecheck and tests",
+      "steps": [
+        "Chạy pnpm format:check, pnpm lint, pnpm typecheck, pnpm build, pnpm test:e2e",
+        "Nếu có backend change được duyệt riêng, chạy cargo fmt/clippy/test tương ứng",
+        "Ghi kết quả thật và phân biệt lỗi baseline"
+      ],
+      "expected": "Các lệnh trong scope đạt hoặc lỗi được phân loại có bằng chứng; không ghi pass giả."
+    },
+    {
+      "id": "TC-V11",
+      "type": "e2e+visual-review",
+      "scope": "Phone pairing dialog",
+      "steps": [
+        "Mở kết nối điện thoại",
+        "Kiểm tra QR/connected/disconnected states bằng fixture",
+        "Đóng dialog hoặc dừng chia sẻ",
+        "Kiểm tra copy về cùng mạng/VPN và phạm vi dữ liệu"
+      ],
+      "expected": "Màn hình chỉ mô tả khả năng hiện có và server/token lifecycle; không gọi đây là mobile app hoặc Internet relay."
+    }
+  ],
+  "verificationCommands": [
+    "pnpm format:check",
+    "pnpm lint",
+    "pnpm typecheck",
+    "pnpm build",
+    "pnpm test:e2e",
+    "cargo fmt --manifest-path src-tauri/Cargo.toml -- --check (chỉ khi backend Rust thay đổi theo plan riêng)",
+    "cargo test --manifest-path src-tauri/Cargo.toml (chỉ khi backend Rust thay đổi theo plan riêng)"
+  ],
+  "codingGroups": [
+    {
+      "id": "G0",
+      "name": "Visual foundation",
+      "tasks": ["TASK-V01"],
+      "dependsOnGroups": [],
+      "parallel": false
+    },
+    {
+      "id": "G1",
+      "name": "Shell, Home and onboarding",
+      "tasks": ["TASK-V02"],
+      "dependsOnGroups": ["G0"],
+      "parallel": true
+    },
+    {
+      "id": "G2",
+      "name": "Workspace, chat and composer",
+      "tasks": ["TASK-V03"],
+      "dependsOnGroups": ["G0"],
+      "parallel": true
+    },
+    {
+      "id": "G3",
+      "name": "Editor, Changes and local review",
+      "tasks": ["TASK-V04"],
+      "dependsOnGroups": ["G0"],
+      "parallel": true
+    },
+    {
+      "id": "G4",
+      "name": "Terminal, Git and supporting panes",
+      "tasks": ["TASK-V05"],
+      "dependsOnGroups": ["G0"],
+      "parallel": true
+    },
+    {
+      "id": "G5",
+      "name": "Settings, Usage and connection dialogs",
+      "tasks": ["TASK-V06"],
+      "dependsOnGroups": ["G0"],
+      "parallel": true
+    },
+    {
+      "id": "G6",
+      "name": "Responsive/accessibility integration and verification",
+      "tasks": ["TASK-V07", "TASK-V08"],
+      "dependsOnGroups": ["G1", "G2", "G3", "G4", "G5"],
+      "parallel": false
+    }
+  ],
+  "executionOrder": [
+    "TASK-V01",
+    "TASK-V02",
+    "TASK-V03",
+    "TASK-V04",
+    "TASK-V05",
+    "TASK-V06",
+    "TASK-V07",
+    "TASK-V08"
+  ],
+  "tasks": [
+    {
+      "id": "TASK-V01",
+      "title": "Chốt visual foundation đen-trắng-xám và cam nhấn",
+      "status": "DONE",
+      "priority": "P0",
+      "requirements": ["REQ-V1", "REQ-V7"],
+      "acceptanceCriteria": ["AC-V1", "AC-V2"],
+      "testCases": ["TC-V1", "TC-V8"],
+      "design": "docs/plans/product-design-overhaul-20261127/design.md mục 6; design/home-screen.png",
+      "inScope": "Semantic light/dark tokens, shared surface/button/tab/focus treatment and removal of non-semantic hardcoded neutral colors.",
+      "outOfScope": "Brand redesign, new component library, new dependency, changing semantic Git/status colors.",
+      "filesToChange": [
+        {
+          "path": "src/css/app.css",
+          "changes": "Calibrate background, surface, foreground, border, accent, chart and sidebar tokens."
+        },
+        {
+          "path": "src/index.css",
+          "changes": "Only if base integration is required; preserve Tailwind/theme bindings."
+        },
+        {
+          "path": "src/components/ui/",
+          "changes": "Touch shared primitives only where existing variants contradict semantic tokens."
+        }
+      ],
+      "doneWhen": "All owned screens use semantic colors; dark surfaces remain near-black, light surfaces neutral white/gray, orange remains a restrained accent."
+    },
+    {
+      "id": "TASK-V02",
+      "title": "Hoàn thiện app shell, Home, project/session navigation và onboarding",
+      "status": "DONE",
+      "priority": "P0",
+      "requirements": ["REQ-V2", "REQ-V7"],
+      "acceptanceCriteria": ["AC-V3", "AC-V4", "AC-V9"],
+      "testCases": ["TC-V2", "TC-V3", "TC-V8", "TC-V9"],
+      "design": "docs/plans/product-design-overhaul-20261127/design.md mục 3, 4.1, 4.10; design/home-screen.png",
+      "inScope": "Rail/sidebar headers, project/session rows, Home empty/recent states and onboarding steps that map to existing actions.",
+      "outOfScope": "Cloud project list, unsupported PR activity feed, new project persistence or fake recent/status data.",
+      "filesToChange": [
+        {
+          "path": "src/app.tsx",
+          "changes": "Integrate existing Home/sidebar flows only; preserve pane/state contracts."
+        },
+        {
+          "path": "src/components/shell/home-screen.tsx",
+          "changes": "Home/Projects states, empty/recent project presentation and real actions."
+        },
+        {
+          "path": "src/components/shell/sidebar.tsx",
+          "changes": "Project/session hierarchy, search and footer surfaces."
+        },
+        {
+          "path": "src/components/shell/onboarding.tsx",
+          "changes": "Existing setup steps, skip/back, CLI readiness and empty/error clarity."
+        }
+      ],
+      "doneWhen": "Home has one existing project sidebar, uses actual project/session data and every CTA maps to an existing callback."
+    },
+    {
+      "id": "TASK-V03",
+      "title": "Hoàn thiện workspace header, chat timeline, agent state và composer",
+      "status": "DONE",
+      "priority": "P1",
+      "requirements": ["REQ-V3", "REQ-V7"],
+      "acceptanceCriteria": ["AC-V4", "AC-V5", "AC-V9"],
+      "testCases": ["TC-V3", "TC-V4", "TC-V8", "TC-V9"],
+      "design": "docs/plans/product-design-overhaul-20261127/design.md mục 4.2–4.3; design/main-workspace-split-layout.png",
+      "inScope": "Chat surface, timeline/activity disclosure, project context, model/permission controls, attachments and responsive chat grid.",
+      "outOfScope": "New agent protocols, invented model/provider support, redesign of CLI event handling or changes to persisted chat payloads.",
+      "filesToChange": [
+        {
+          "path": "src/components/shell/workspace-pane.tsx",
+          "changes": "Workspace header, panel entry points and shared split surfaces."
+        },
+        {
+          "path": "src/components/shell/chat-panel.tsx",
+          "changes": "Timeline, empty/loading/error/running/permission states."
+        },
+        {
+          "path": "src/components/shell/composer.tsx",
+          "changes": "Prompt composer controls and existing context/status presentation."
+        },
+        {
+          "path": "src/components/shell/chat-grid.tsx",
+          "changes": "Group labels, pane boundaries and constrained-width behavior."
+        },
+        {
+          "path": "src/components/shell/chat-header-actions.tsx",
+          "changes": "Panel actions and focus/selection visual states."
+        }
+      ],
+      "doneWhen": "Existing chat flows remain intact and prompt target project/branch/agent/mode is visible before send where currently available."
+    },
+    {
+      "id": "TASK-V04",
+      "title": "Hoàn thiện file tree, editor, Changes và review diff",
+      "status": "DONE",
+      "priority": "P1",
+      "requirements": ["REQ-V4", "REQ-V7"],
+      "acceptanceCriteria": ["AC-V4", "AC-V6", "AC-V9"],
+      "testCases": ["TC-V3", "TC-V5", "TC-V8", "TC-V9"],
+      "design": "docs/plans/product-design-overhaul-20261127/design.md mục 4.4–4.5; ảnh Changes do người dùng gửi",
+      "inScope": "Tree/Changes header, file rows, tabs, diff headers, filter/navigation and local review actions.",
+      "outOfScope": "GitHub Pull Request list, online PR comments, merge button or fabricated review metadata.",
+      "filesToChange": [
+        {
+          "path": "src/components/code-viewer.tsx",
+          "changes": "Editor/file/diff split presentation while preserving editor behavior."
+        },
+        {
+          "path": "src/components/code-viewer/components/",
+          "changes": "Tree, file tabs, Changes and diff surfaces using semantic tokens."
+        },
+        {
+          "path": "src/components/ai-chat/local-changes.tsx",
+          "changes": "Local changed-file card presentation and truthful status."
+        },
+        {
+          "path": "src/components/ai-chat/unified-diff.tsx",
+          "changes": "Neutral hunk surfaces with semantic add/remove styling."
+        }
+      ],
+      "doneWhen": "A real changed file can be selected, reviewed and reopened in editor; local review note remains distinct from PR comment."
+    },
+    {
+      "id": "TASK-V05",
+      "title": "Hoàn thiện Terminal, Git history, Plans, Background và context/data panes",
+      "status": "DONE",
+      "priority": "P1",
+      "requirements": ["REQ-V5", "REQ-V7"],
+      "acceptanceCriteria": ["AC-V4", "AC-V7", "AC-V9"],
+      "testCases": ["TC-V3", "TC-V6", "TC-V8", "TC-V9"],
+      "design": "docs/plans/product-design-overhaul-20261127/design.md mục 4.6–4.7; design/main-workspace-split-layout.png",
+      "inScope": "Bottom tabs, shell terminal sessions, Git history rows, plans/background/task/context/data states and header controls.",
+      "outOfScope": "New terminal backend, Git push, mutable plan editor, new task backend, or unsupported data source.",
+      "filesToChange": [
+        {
+          "path": "src/components/shell/bottom-panel.tsx",
+          "changes": "Shared bottom panel header/tab layout using existing panel state."
+        },
+        {
+          "path": "src/components/ai-chat/activity-terminal.tsx",
+          "changes": "Terminal tab/session header and active state."
+        },
+        {
+          "path": "src/components/shell/git-history-pane.tsx",
+          "changes": "Git history list, commit detail and empty/loading/error states."
+        },
+        {
+          "path": "src/components/shell/plans-pane.tsx",
+          "changes": "Read-only plan list/detail and evidence state."
+        },
+        {
+          "path": "src/components/shell/background-tasks-pane.tsx",
+          "changes": "Task status hierarchy and available actions."
+        },
+        {
+          "path": "src/components/shell/context-panel.tsx",
+          "changes": "Usage meter, labels and empty/unavailable states."
+        },
+        {
+          "path": "src/components/shell/data-pane.tsx",
+          "changes": "Existing data/storage view surfaces and confirmation affordances."
+        }
+      ],
+      "doneWhen": "Panels use one consistent surface/tab language and retain existing resizable/dockable behavior and data boundaries."
+    },
+    {
+      "id": "TASK-V06",
+      "title": "Hoàn thiện Settings, Usage, accounts và kết nối điện thoại LAN",
+      "status": "DONE",
+      "priority": "P1",
+      "requirements": ["REQ-V6", "REQ-V7", "REQ-V9"],
+      "acceptanceCriteria": ["AC-V8", "AC-V9", "AC-V11"],
+      "testCases": ["TC-V7", "TC-V8", "TC-V9", "TC-V11"],
+      "design": "docs/plans/product-design-overhaul-20261127/design.md mục 4.8–4.9; design/settings-appearance.png; design/settings-notifications.png; design/usage-dashboard-app-layout.png",
+      "inScope": "Settings navigation/forms, theme preview, supported usage metrics, account status and current QR/LAN pairing dialog.",
+      "outOfScope": "Billing/team, official quota without data source, secret display, cloud relay, mobile companion or protocol extension.",
+      "filesToChange": [
+        {
+          "path": "src/components/shell/settings-dialog.tsx",
+          "changes": "Settings navigation/search/content framing."
+        },
+        {
+          "path": "src/components/shell/settings-tabs/",
+          "changes": "Existing setting groups and controls only."
+        },
+        {
+          "path": "src/components/shell/usage-dialog.tsx",
+          "changes": "Local usage estimates, provenance and empty/unavailable states."
+        },
+        {
+          "path": "src/components/shell/accounts.tsx",
+          "changes": "Provider/CLI account status presentation without exposing credentials."
+        },
+        {
+          "path": "src/components/shell/connect-phone-dialog.tsx",
+          "changes": "Accurate local-network pairing scope and connection states."
+        }
+      ],
+      "doneWhen": "Settings and Usage reflect real supported options/data; remote copy clearly states LAN/VPN scope and QR token lifecycle."
+    },
+    {
+      "id": "TASK-V07",
+      "title": "Tích hợp responsive, accessibility, i18n và state consistency",
+      "status": "PARTIAL",
+      "priority": "P1",
+      "requirements": [
+        "REQ-V1",
+        "REQ-V2",
+        "REQ-V3",
+        "REQ-V4",
+        "REQ-V5",
+        "REQ-V6",
+        "REQ-V7"
+      ],
+      "acceptanceCriteria": [
+        "AC-V1",
+        "AC-V2",
+        "AC-V3",
+        "AC-V4",
+        "AC-V5",
+        "AC-V6",
+        "AC-V7",
+        "AC-V8",
+        "AC-V9"
+      ],
+      "testCases": [
+        "TC-V1",
+        "TC-V2",
+        "TC-V3",
+        "TC-V4",
+        "TC-V5",
+        "TC-V6",
+        "TC-V7",
+        "TC-V8",
+        "TC-V9"
+      ],
+      "design": "docs/plans/product-design-overhaul-20261127/design.md mục 3, 5–7",
+      "inScope": "Integration fixes across G1–G5, responsive constraints, focus/accessibility, vi/en copy overflow and state labels.",
+      "outOfScope": "New features, additional routes or redesign of mobile as a separate app.",
+      "filesToChange": [
+        {
+          "path": "src/components/",
+          "changes": "Only integration fixes in the feature modules above."
+        },
+        {
+          "path": "src/lib/i18n/vi/",
+          "changes": "Vietnamese labels only where required for the approved screen design."
+        },
+        {
+          "path": "src/lib/i18n/en/",
+          "changes": "Matching English labels for the same UI controls."
+        }
+      ],
+      "doneWhen": "All key screens remain usable at agreed viewport widths, with no duplicated navigation, inaccessible icon controls or unlocalized new strings."
+    },
+    {
+      "id": "TASK-V08",
+      "title": "Chạy kiểm chứng, chụp evidence và bàn giao kết quả",
+      "status": "DONE",
+      "priority": "P0",
+      "requirements": ["REQ-V8"],
+      "acceptanceCriteria": ["AC-V10"],
+      "testCases": ["TC-V10"],
+      "design": "docs/plans/product-design-overhaul-20261127/design.md mục 7",
+      "inScope": "Run available format/lint/typecheck/build/E2E scoped to changed UI; collect screenshots at matching viewport/state; report baseline errors honestly.",
+      "outOfScope": "Claiming tests or hooks ran without evidence; testing unsupported PR/mobile/relay features as implemented.",
+      "filesToChange": [
+        {
+          "path": "e2e/codexis-visual-design-implementation-20261128/",
+          "changes": "Add Playwright coverage only for agreed UI flows and existing mocked Tauri boundaries."
+        },
+        {
+          "path": "docs/plans/codexis-visual-design-implementation-20261128/evidence/",
+          "changes": "Store before/after screenshots for approved desktop and narrow states."
+        }
+      ],
+      "doneWhen": "Commands have recorded real results, key evidence exists, and remaining risk/known baseline issues are documented."
+    }
+  ],
+  "executionNotes": [
+    "Sau phản hồi rằng giao diện còn giống khung cũ, TASK-V02–V04 được chỉnh trực tiếp: AppRail và project/session sidebar có phân cấp/active state rõ hơn; file tree, editor và Changes có empty state cùng hành động thật; header dự án, tiêu đề/viền pane và footer composer được đồng bộ theo design/main-workspace-split-layout.png mà vẫn giữ pane placement và width.",
+    "TASK-V01–V06 đã hoàn tất phần triển khai giao diện desktop hiện có, gồm Home/sidebar, chat/editor/Changes, panel phụ, Settings/Usage/account và pairing. TASK-V07–V08 còn một phần: chưa có ảnh render trên app đang chạy nên responsive/accessibility cuối cùng và evidence trực quan chưa được xác nhận.",
+    "Kiểm chứng lượt cuối: pnpm typecheck pass; Prettier scoped và git diff --check pass; ESLint scoped có 0 errors, chỉ còn warnings thuộc hook rules. Browser host không khả dụng trong phiên CUA; e2e trước đó không khởi chạy do thiếu browser binaries. pnpm format:check toàn repo còn 13 lỗi format ở tài liệu/config có sẵn; pnpm lint toàn repo bị nhiễu bởi generated Playwright report trong .agents/storage; pnpm build bị chặn bởi resolve @tiptap/pm/model.",
+    "Current shared working tree already contains broad UI/backend modifications. Before implementation, inspect each owned diff and preserve all existing changes; do not treat every dirty file as part of this plan.",
+    "Groups G1–G5 may run in parallel only after G0 token contract is settled and file ownership is disjoint. G6 integrates after all visual work.",
+    "Keep implementation frontend-only unless a verified existing feature cannot satisfy a requirement. Any new Tauri contract, persistence, protocol, database or service work needs a separate scoped plan and approval.",
+    "AGENTS.md records 22 pre-existing typecheck errors in ported code. Baseline must be captured before attributing failures to this plan; do not expand scope to fix them unless they block an owned acceptance criterion.",
+    "Kiểm chứng cập nhật 2026-11-28: workspace sidebar desktop chiếm cột riêng, narrow viewport giữ sidebar nổi và không che AppRail. Hai test Playwright Chromium mới cho viewport 560px và 1440px đạt; typecheck, Prettier scoped và git diff --check đạt. ESLint scoped không có lỗi, còn 2 cảnh báo hook trong src/app.tsx. pnpm build lúc đó lỗi resolve @tiptap/pm/model; full browser matrix chưa chạy được do Firefox/WebKit chưa cài. Ảnh UI dùng Tauri mock và nằm trong .agents/storage/codexis-visual-design-implementation-20261128/; chưa kiểm chứng lệnh native/PTY trên Tauri.",
+    "Kết quả build follow-up 2026-11-28: thêm Vite alias cho @tiptap/pm/model và @tiptap/pm/state, resolve động từ peer dependency đã cài cạnh @tiptap/core; không thêm package hay sửa lockfile. pnpm build, pnpm typecheck, Prettier scoped, git diff --check và cả 3 test Playwright Chromium đều đạt. ESLint scoped có 0 lỗi và 2 cảnh báo hook trong src/app.tsx. Firefox/WebKit và lệnh native/PTY vẫn chưa được kiểm chứng.",
+    "Kết quả xác minh cuối 2026-11-28: pnpm build và pnpm typecheck đạt; pnpm test:e2e đạt 9/9 trên Chromium, Firefox và WebKit; Prettier scoped và git diff --check đạt. ESLint scoped 0 lỗi, 2 cảnh báo hook ở src/app.tsx. Ảnh UI mock ở .agents/storage/codexis-visual-design-implementation-20261128/. TASK-V08 hoàn tất; giữ TASK-V07 và plan tổng PARTIAL do chưa nghiệm thu đầy đủ accessibility/i18n trên app Tauri native. Không kiểm thử native Tauri/PTY. Build có cảnh báo chunk lớn.",
+    "Điều chỉnh theo ảnh tham chiếu 2026-11-28: bố cục mặc định trên workspace mới là AppRail → danh sách dự án → cây file bên trái → editor → chat; cấu hình vị trí pane người dùng đã lưu vẫn được ưu tiên. Giữ menu và traffic lights native của macOS/Tauri, chỉnh màu dark surface và divider gần ảnh mẫu. Ảnh so sánh trước/sau tại .agents/storage/codexis-reference-redesign-20261128/. Xác minh lại: Playwright 9/9 ba browser, typecheck, ESLint scoped, Prettier scoped, git diff --check đạt; chưa chạy app native Tauri."
+  ],
+  "openQuestions": [],
+  "risks": [
+    "Generated mockups are references, not pixel-perfect specs; verify actual component fit against the running Tauri app and existing pane constraints.",
+    "The project design document marks its proposal as awaiting approval; this implementation plan operationalizes only the user's explicitly approved black/white/gray palette with muted orange accent and current desktop capabilities.",
+    "Usage and agent provider data have different provenance and availability; showing unavailable official quota or synthetic activity would mislead users.",
+    "Vite Playwright cannot exercise native Tauri commands or PTY; use fixtures for UI and targeted Rust tests only when a backend contract is changed in a separately scoped task."
+  ]
+}

@@ -19,6 +19,16 @@ export const shellSettingsVietnamese: Record<string, string> = {
     'advanced_tab.cli_default': 'Mặc định của CLI',
     'advanced_tab.codex_model': 'Mô hình Codex',
     'advanced_tab.default_cli': 'CLI mặc định',
+    'advanced_tab.default_cli_hint':
+        'Chat mới dùng CLI này. Hội thoại cũ giữ CLI đã dùng gần nhất.',
+    'advanced_tab.terminal_font_size': 'Cỡ chữ terminal',
+    'advanced_tab.terminal_font_size_hint':
+        'Cỡ chữ hiển thị trong terminal (10–24 pt).',
+    'advanced_tab.default_worktree': 'Worktree mặc định',
+    'advanced_tab.default_worktree_off': 'Dùng thư mục dự án',
+    'advanced_tab.default_worktree_on': 'Tạo worktree riêng',
+    'advanced_tab.default_worktree_hint':
+        'Áp dụng cho chat mới. Có thể đổi riêng cho từng chat.',
     'advanced_tab.display_language_of_the': 'Ngôn ngữ hiển thị của giao diện.',
     'advanced_tab.language': 'Ngôn ngữ',
     'advanced_tab.leave_the_model_empty':
@@ -80,6 +90,9 @@ export const shellSettingsVietnamese: Record<string, string> = {
     'rules_tab.no_rules_files_yet': 'Chưa có tệp rules nào.',
     'settings_dialog.advanced': 'Nâng cao',
     'settings_dialog.advanced_settings': 'Cài đặt nâng cao',
+    'settings_dialog.agents': 'Agent',
+    'settings_dialog.back_to_sections': 'Quay lại danh sách mục',
+    'settings_dialog.connections': 'Kết nối',
     'character_tab.could_not_load_github':
         'Không tải được ảnh GitHub. Tên đã được điền.',
     'character_tab.use_github_profile': 'Lấy từ GitHub',
@@ -87,8 +100,24 @@ export const shellSettingsVietnamese: Record<string, string> = {
     'settings_dialog.character_advanced_options_skills':
         'Profile, tuỳ chọn nâng cao, skill, agent, MCP, rules và hook.',
     'settings_dialog.character_settings': 'Cài đặt Profile',
+    'settings_dialog.group_ai_agents': 'AI và agent',
+    'settings_dialog.group_connections': 'Kết nối',
+    'settings_dialog.group_developer_tools': 'Công cụ phát triển',
+    'settings_dialog.group_general': 'Chung',
+    'settings_dialog.hooks': 'Hook',
+    'settings_dialog.mcp': 'MCP server',
+    'settings_dialog.no_search_results': 'Không có mục cài đặt phù hợp.',
+    'settings_dialog.open_onboarding': 'Mở hướng dẫn thiết lập',
+    'settings_dialog.rules': 'Rules',
+    'settings_dialog.search_field_results': 'Trường cài đặt phù hợp',
+    'settings_dialog.search_keyboard_hint':
+        'Khi có kết quả trường cài đặt, nhấn Enter để mở kết quả đầu tiên.',
+    'settings_dialog.search_placeholder': 'Tìm cài đặt…',
+    'settings_dialog.search_sections': 'Tìm mục và trường cài đặt',
     'settings_dialog.saving': 'Đang lưu...',
     'settings_dialog.settings_sections': 'Mục cài đặt',
+    'settings_dialog.skills': 'Skill',
+    'settings_dialog.title': 'Cài đặt',
     'skill_tab.no_skills_configured_yet': 'Chưa có skill nào được cấu hình.',
     'tool_table.filter_by_name': 'Lọc theo tên...',
     'tool_table.no_items_match_the': 'Không có mục nào khớp bộ lọc.',
@@ -115,6 +144,12 @@ export const shellSettingsVietnamese: Record<string, string> = {
     'errors.auth.command_failed': 'Không chạy được `{value}`.',
     'errors.auth.status_failed': 'Không đọc được trạng thái đăng nhập.',
     'errors.auth.usage_failed': 'Không đọc được usage.',
+    'errors.session_cleanup.invalid_provider':
+        'Chỉ hỗ trợ lịch sử Codex và Claude.',
+    'errors.session_cleanup.confirm_required':
+        'Cần xác nhận trước khi xóa phiên.',
+    'errors.session_cleanup.scan_failed': 'Không đọc được danh sách phiên.',
+    'errors.session_cleanup.delete_failed': 'Không xóa được phiên đã chọn.',
     'errors.auth.login_failed': 'Không bắt đầu được đăng nhập.',
     'errors.auth.code_rejected': 'Mã xác thực không đúng hoặc đã hết hạn.',
     'errors.auth.code_invalid': 'Mã xác thực không hợp lệ.',

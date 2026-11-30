@@ -1,4 +1,4 @@
-import { ChartColumn, EllipsisVertical, Github, Settings } from 'lucide-react';
+import { EllipsisVertical, Github, Settings } from 'lucide-react';
 import { useState } from 'react';
 import { AssistantAvatar } from '@/components/ai-chat/assistant-avatar';
 import type { SettingsTab } from '@/components/shell/settings-dialog';
@@ -38,16 +38,16 @@ function GithubAvatar({ account }: { account: string | null }) {
     );
 }
 
-/** The three-dot menu of the account: GitHub sign-in, chat settings and statistics. It sits in the sidebar footer and in the file tree header. */
+/** Account actions, app settings and usage, available from the account footer and file tree header. */
 export function AccountMenu({
     github,
     onOpenSettings,
-    onOpenUsage,
+    showAvatar = false,
     side = 'top',
 }: {
     github: AuthStatus | undefined;
     onOpenSettings: (tab: SettingsTab) => void;
-    onOpenUsage: () => void;
+    showAvatar?: boolean;
     /** Where the menu opens; the file tree header opens it downwards. */
     side?: 'top' | 'bottom';
 }) {
@@ -58,10 +58,19 @@ export function AccountMenu({
                     type="button"
                     variant="ghost"
                     size="icon-sm"
-                    aria-label={t('common.add')}
-                    className="text-muted-foreground"
+                    aria-label={t('app.account_menu')}
+                    title={t('app.account_menu')}
+                    className="rounded-full text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
                 >
-                    <EllipsisVertical aria-hidden="true" />
+                    {showAvatar ? (
+                        github?.loggedIn ? (
+                            <GithubAvatar account={github.account ?? null} />
+                        ) : (
+                            <AssistantAvatar />
+                        )
+                    ) : (
+                        <EllipsisVertical aria-hidden="true" />
+                    )}
                 </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" side={side}>
@@ -73,6 +82,10 @@ export function AccountMenu({
                         })}
                     </DropdownMenuItem>
                 )}
+                <DropdownMenuItem onSelect={() => onOpenSettings('advanced')}>
+                    <Settings aria-hidden="true" />
+                    {t('sidebar.app_settings')}
+                </DropdownMenuItem>
                 {/* The sign-in itself is the "Kết nối" tab: GitHub's own `gh` login, which shows the one-time code there. Always available, so a signed-in user can switch account. */}
                 <DropdownMenuItem onSelect={() => onOpenSettings('connect')}>
                     <Github aria-hidden="true" />
@@ -86,43 +99,7 @@ export function AccountMenu({
                     <Settings aria-hidden="true" />
                     {t('common.chat_settings')}
                 </DropdownMenuItem>
-                <DropdownMenuItem onSelect={onOpenUsage}>
-                    <ChartColumn aria-hidden="true" />
-                    {t('sidebar.statistics')}
-                </DropdownMenuItem>
             </DropdownMenuContent>
         </DropdownMenu>
-    );
-}
-
-/** The account footer: the signed-in GitHub account (or the app name) and the menu with the sign-in, chat settings and statistics. */
-export function SidebarFooter({
-    github,
-    onOpenSettings,
-    onOpenUsage,
-}: {
-    github: AuthStatus | undefined;
-    onOpenSettings: (tab: SettingsTab) => void;
-    onOpenUsage: () => void;
-}) {
-    return (
-        <div className="flex items-center gap-2 border-t px-3 py-2.5">
-            {github?.loggedIn ? (
-                // * Signed in with GitHub: the footer shows the account's GitHub avatar.
-                <GithubAvatar account={github.account} />
-            ) : (
-                <AssistantAvatar />
-            )}
-            <p className="min-w-0 flex-1 truncate text-sm">
-                {github?.loggedIn
-                    ? (github.account ?? t('accounts.signed_in'))
-                    : 'Codexis'}
-            </p>
-            <AccountMenu
-                github={github}
-                onOpenSettings={onOpenSettings}
-                onOpenUsage={onOpenUsage}
-            />
-        </div>
     );
 }

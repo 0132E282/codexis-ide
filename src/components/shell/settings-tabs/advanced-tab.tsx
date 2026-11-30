@@ -148,6 +148,82 @@ export function AdvancedTab({
                         .catch(() => undefined);
                 }}
             />
+            <Field>
+                <FieldLabel htmlFor="settings-default-cli">
+                    {t('advanced_tab.default_cli')}
+                </FieldLabel>
+                <select
+                    id="settings-default-cli"
+                    value={settings.defaultCli || 'claude'}
+                    onChange={(event) =>
+                        onChange({
+                            ...settings,
+                            defaultCli:
+                                event.target.value === 'codex'
+                                    ? 'codex'
+                                    : 'claude',
+                        })
+                    }
+                    className="h-9 w-full rounded-sm border border-input bg-card px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                >
+                    <option value="claude">Claude</option>
+                    <option value="codex">Codex</option>
+                </select>
+                <FieldDescription>
+                    {t('advanced_tab.default_cli_hint')}
+                </FieldDescription>
+            </Field>
+            <Field>
+                <FieldLabel htmlFor="settings-terminal-font-size">
+                    {t('advanced_tab.terminal_font_size')}
+                </FieldLabel>
+                <select
+                    id="settings-terminal-font-size"
+                    value={settings.terminalFontSize}
+                    onChange={(event) =>
+                        onChange({
+                            ...settings,
+                            terminalFontSize: Number(event.target.value),
+                        })
+                    }
+                    className="h-9 w-full rounded-sm border border-input bg-card px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                >
+                    {[10, 11, 12, 13, 14, 16, 18, 20, 24].map((size) => (
+                        <option key={size} value={size}>
+                            {size} pt
+                        </option>
+                    ))}
+                </select>
+                <FieldDescription>
+                    {t('advanced_tab.terminal_font_size_hint')}
+                </FieldDescription>
+            </Field>
+            <Field>
+                <FieldLabel htmlFor="settings-default-worktree">
+                    {t('advanced_tab.default_worktree')}
+                </FieldLabel>
+                <select
+                    id="settings-default-worktree"
+                    value={settings.defaultWorktree ? 'on' : 'off'}
+                    onChange={(event) =>
+                        onChange({
+                            ...settings,
+                            defaultWorktree: event.target.value === 'on',
+                        })
+                    }
+                    className="h-9 w-full rounded-sm border border-input bg-card px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                >
+                    <option value="off">
+                        {t('advanced_tab.default_worktree_off')}
+                    </option>
+                    <option value="on">
+                        {t('advanced_tab.default_worktree_on')}
+                    </option>
+                </select>
+                <FieldDescription>
+                    {t('advanced_tab.default_worktree_hint')}
+                </FieldDescription>
+            </Field>
             <Choice
                 label={t('advanced_tab.appearance')}
                 hint={t('advanced_tab.appearance_hint')}

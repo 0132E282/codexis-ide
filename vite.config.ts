@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
@@ -6,12 +7,25 @@ import { defineConfig } from 'vite';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const src = path.resolve(here, 'src');
+const resolveFromTiptapCore = createRequire(
+    createRequire(import.meta.url).resolve('@tiptap/core'),
+);
+const tiptapPmModel = resolveFromTiptapCore
+    .resolve('@tiptap/pm/model')
+    .replace(/\.cjs$/, '.js');
+const tiptapPmState = resolveFromTiptapCore
+    .resolve('@tiptap/pm/state')
+    .replace(/\.cjs$/, '.js');
 
 export default defineConfig({
     plugins: [react(), tailwindcss()],
     clearScreen: false,
     resolve: {
-        alias: { '@': src },
+        alias: {
+            '@tiptap/pm/model': tiptapPmModel,
+            '@tiptap/pm/state': tiptapPmState,
+            '@': src,
+        },
         dedupe: ['react', 'react-dom'],
     },
     server: {

@@ -4,7 +4,9 @@ use crate::cli::{self, CliKind};
 use crate::git::GitRepo;
 use crate::profiles::ProfileStore;
 use crate::remote::Remote;
-use crate::session_rail::{self, GithubStatus, OutputFile, PullRequest, RepoRef};
+use crate::session_rail::{
+    self, GithubPullRequestFile, GithubPullRequests, GithubStatus, OutputFile, PullRequest, RepoRef,
+};
 use crate::usage::UsageStore;
 use crate::validation;
 use serde::Serialize;
@@ -36,6 +38,13 @@ pub struct GithubReply {
     repo: Option<RepoRef>,
     branch: Option<String>,
     pull_request: Option<PullRequest>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GithubPullRequestFilesReply {
+    status: GithubStatus,
+    files: Vec<GithubPullRequestFile>,
 }
 
 /// The "Usage" block: sizes of the open conversation and the last 24 hours over every project. Tokens are estimated from text length; the CLI reports no cost or duration, so none is shown.
@@ -171,6 +180,143 @@ pub async fn session_rail_github(
         });
         reply.repo = Some(repo);
 
+        Ok(reply)
+    })
+    .await
+}
+
+/// Reads the repository's pull requests from GitHub. The command is read-only and uses only the validated GitHub origin.
+#[tauri::command]
+pub async fn session_rail_github_pull_requests(
+    state: State<'_, AppState>,
+    profiles: State<'_, ProfileStore>,
+    root: Option<String>,
+) -> Result<GithubPullRequests, String> {
+    let workspace = state.workspace_for(root.as_deref())?;
+    let environment = profiles.active_environment(CliKind::Github.name());
+
+    super::blocking("session_rail.github_failed", move || {
+        let mut reply = GithubPullRequests {
+            status: GithubStatus::NoCli,
+            repo: None,
+            all_count: 0,
+            open_count: 0,
+            merged_count: 0,
+            pull_requests: Vec::new(),
+        };
+        let Some(program) = cli::locate(CliKind::Github.program()) else {
+            return Ok(reply);
+        };
+        if !GithubAuth.status(&environment).logged_in {
+            reply.status = GithubStatus::SignedOut;
+            return Ok(reply);
+        }
+
+        reply.status = GithubStatus::NoRemote;
+        let Some(repo) = GitRepo::new(&workspace)
+            .origin_url()
+            .and_then(|url| session_rail::parse_github_remote(&url))
+        else {
+            return Ok(reply);
+        };
+
+        reply.status = GithubStatus::Ok;
+        reply.repo = Some(repo.clone());
+        let output = cli::command(&program, &environment)
+            .args(["pr", "list", "--repo"])
+            .arg(format!("{}/{}", repo.owner, repo.name))
+            .args(["--state", "all", "--limit", "1000", "--json"])
+            .arg("number,title,url,state,author,body,baseRefName,headRefName,isDraft,updatedAt")
+            .current_dir(workspace.root())
+            .output();
+        let Ok(output) = output else {
+            reply.status = GithubStatus::Failed;
+            return Ok(reply);
+        };
+        if !output.status.success() {
+            reply.status = GithubStatus::Failed;
+            return Ok(reply);
+        }
+        let Some(pull_requests) =
+            session_rail::parse_github_pull_requests(&String::from_utf8_lossy(&output.stdout))
+        else {
+            reply.status = GithubStatus::Failed;
+            return Ok(reply);
+        };
+        reply.all_count = pull_requests.len();
+        reply.open_count = pull_requests
+            .iter()
+            .filter(|pull| pull.state.eq_ignore_ascii_case("open"))
+            .count();
+        reply.merged_count = pull_requests
+            .iter()
+            .filter(|pull| pull.state.eq_ignore_ascii_case("merged"))
+            .count();
+        reply.pull_requests = pull_requests;
+        Ok(reply)
+    })
+    .await
+}
+
+/// Reads the changed files for one pull request from the validated GitHub origin.
+#[tauri::command]
+pub async fn session_rail_github_pull_request_files(
+    state: State<'_, AppState>,
+    profiles: State<'_, ProfileStore>,
+    root: Option<String>,
+    number: u64,
+) -> Result<GithubPullRequestFilesReply, String> {
+    let workspace = state.workspace_for(root.as_deref())?;
+    let environment = profiles.active_environment(CliKind::Github.name());
+
+    super::blocking("session_rail.github_failed", move || {
+        let mut reply = GithubPullRequestFilesReply {
+            status: GithubStatus::NoCli,
+            files: Vec::new(),
+        };
+        if number == 0 {
+            reply.status = GithubStatus::Failed;
+            return Ok(reply);
+        }
+        let Some(program) = cli::locate(CliKind::Github.program()) else {
+            return Ok(reply);
+        };
+        if !GithubAuth.status(&environment).logged_in {
+            reply.status = GithubStatus::SignedOut;
+            return Ok(reply);
+        }
+
+        reply.status = GithubStatus::NoRemote;
+        let Some(repo) = GitRepo::new(&workspace)
+            .origin_url()
+            .and_then(|url| session_rail::parse_github_remote(&url))
+        else {
+            return Ok(reply);
+        };
+
+        reply.status = GithubStatus::Failed;
+        let output = cli::command(&program, &environment)
+            .args(["pr", "view"])
+            .arg(number.to_string())
+            .args(["--repo"])
+            .arg(format!("{}/{}", repo.owner, repo.name))
+            .args(["--json", "files"])
+            .current_dir(workspace.root())
+            .output();
+        let Ok(output) = output else {
+            return Ok(reply);
+        };
+        if !output.status.success() {
+            return Ok(reply);
+        }
+        let Some(files) =
+            session_rail::parse_github_pull_request_files(&String::from_utf8_lossy(&output.stdout))
+        else {
+            return Ok(reply);
+        };
+
+        reply.status = GithubStatus::Ok;
+        reply.files = files;
         Ok(reply)
     })
     .await

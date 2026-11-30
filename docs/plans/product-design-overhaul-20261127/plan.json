@@ -1,0 +1,202 @@
+{
+  "title": "Định hướng thiết kế tổng thể Codexis IDE theo trải nghiệm Paradev",
+  "description": "Đặc tả thiết kế toàn diện theo màn hình cho Codexis IDE: IA, wireframe desktop, Home/workspace, agent, editor/diff, terminal/Git, Settings, onboarding, remote/mobile và design system; tách rõ tính năng hiện có khỏi discovery.",
+  "tags": ["product-design", "ux", "workspace", "mobile", "remote", "roadmap"],
+  "createdAt": "2026-11-27",
+  "status": "DRAFT_CHO_DUYET",
+  "design": {
+    "source": "docs/plans/product-design-overhaul-20261127/design.md",
+    "related": [
+      "docs/system/architecture.md",
+      "docs/system/session-rail.md",
+      "docs/system/side-chat.md",
+      "docs/system/plan-pane.md",
+      "docs/system/background-tasks.md",
+      "docs/system/pane-placement.md",
+      "docs/system/remote-relay-discovery.md"
+    ],
+    "note": "Thiết kế định hướng UX, chưa phải plan triển khai code. Không sao chép nguyên sản phẩm Paradev; giữ Codexis desktop-first và chỉ đề xuất mobile/relay theo các giai đoạn có đánh giá bảo mật riêng."
+  },
+  "hardConstraints": [
+    "Giữ Tauri 2 + Rust + React và kiến trúc desktop-first hiện tại trong đợt thiết kế",
+    "Không đổi contract lệnh Tauri hoặc dữ liệu đã lưu chỉ để phù hợp với tham chiếu UX",
+    "Không coi remote WebSocket cùng mạng hiện có là relay Internet hoặc mobile app hoàn chỉnh",
+    "Không thêm cloud workspace, billing, team, plugin marketplace hoặc PR workflow vào phạm vi cam kết",
+    "Không thiết kế UI dựa trên trạng thái hoặc dữ liệu mà CLI hiện không cung cấp",
+    "Không đưa secret, prompt hoặc nội dung workspace vào log hay luồng remote ngoài phạm vi được người dùng chủ động gửi"
+  ],
+  "requirements": [
+    {
+      "id": "REQ-D1",
+      "source": "Yêu cầu người dùng + ảnh Paradev",
+      "text": "Có định hướng thiết kế nhất quán cho toàn bộ hành trình desktop: mở dự án/workspace, khởi chạy agent, làm việc, xem thay đổi và quản lý cài đặt."
+    },
+    {
+      "id": "REQ-D2",
+      "source": "Paradev Mobile App",
+      "text": "Thiết kế trạng thái workspace/agent để người dùng nhận ra ngay việc cần cấp quyền, lượt lỗi và kết quả sẵn sàng review."
+    },
+    {
+      "id": "REQ-D3",
+      "source": "Paradev Mobile App",
+      "text": "Đề xuất companion mobile ưu tiên theo dõi agent, trả lời/cấp quyền, gửi prompt/ảnh và review diff."
+    },
+    {
+      "id": "REQ-D4",
+      "source": "Paradev Remote Access + mã Codexis hiện có",
+      "text": "Phân biệt tính năng remote WebSocket cùng mạng hiện có với relay Internet/host đa thiết bị cần thiết kế và đánh giá bảo mật riêng."
+    },
+    {
+      "id": "REQ-D5",
+      "source": "README.md và mã UI hiện có",
+      "text": "Tận dụng các khả năng hiện có của Codexis như editor, terminal, Git, chat đa agent, quick ask, background tasks, plans, session rail và settings."
+    },
+    {
+      "id": "REQ-D6",
+      "source": "Yêu cầu người dùng",
+      "text": "Chia lộ trình thành các giai đoạn ưu tiên, đủ cụ thể để sau khi duyệt có thể tạo các plan triển khai riêng."
+    }
+  ],
+  "acceptanceCriteria": [
+    {
+      "id": "AC-D1",
+      "requirement": "REQ-D1",
+      "text": "Tài liệu design.md mô tả IA, home/workspace, khung làm việc, agent/chat, editor/Git/terminal, settings/onboarding và trạng thái hệ thống."
+    },
+    {
+      "id": "AC-D2",
+      "requirement": "REQ-D2",
+      "text": "Có state model đề xuất cho permission needed, failed, completed/review needed, running và stopped; các trạng thái không chỉ dựa vào màu."
+    },
+    {
+      "id": "AC-D3",
+      "requirement": "REQ-D3",
+      "text": "Mobile được mô tả như companion điều khiển với phạm vi màn hình và tác vụ ưu tiên; không giả định có app mobile Codexis hiện tại."
+    },
+    {
+      "id": "AC-D4",
+      "requirement": "REQ-D4",
+      "text": "Tài liệu ghi đúng giới hạn hiện tại: QR/token và WebSocket cục bộ, prompt đi vào chat và sự kiện chat đi ra; relay Internet và host discovery nằm ở discovery riêng."
+    },
+    {
+      "id": "AC-D5",
+      "requirement": "REQ-D5",
+      "text": "Các đề xuất không trình bày tính năng Paradev như tính năng Codexis đã có; hạng mục phụ thuộc backend/service mới được đánh dấu discovery hoặc giai đoạn sau."
+    },
+    {
+      "id": "AC-D6",
+      "requirement": "REQ-D6",
+      "text": "Plan nêu các giai đoạn P0–P3, rủi ro, giới hạn khảo sát và đầu ra cần có trước khi bắt đầu các plan triển khai."
+    },
+    {
+      "id": "AC-D7",
+      "requirement": "REQ-D1",
+      "text": "Đặc tả có wireframe ASCII cho khung desktop, Home và Changes; mô tả riêng toàn bộ màn hình cốt lõi, hành vi kích thước cửa sổ và mobile companion."
+    },
+    {
+      "id": "AC-D8",
+      "requirement": "REQ-D1",
+      "text": "Có token màu/kích thước/typography đề xuất, danh sách component dùng chung, state model và luồng nghiệm thu UX đủ để dựng prototype."
+    }
+  ],
+  "verificationCommands": [],
+  "codingGroups": [],
+  "executionOrder": [
+    "TASK-D01",
+    "TASK-D02",
+    "TASK-D03",
+    "TASK-D04",
+    "TASK-D05"
+  ],
+  "tasks": [
+    {
+      "id": "TASK-D01",
+      "title": "Kiểm kê năng lực hiện có và điểm khác biệt với Paradev",
+      "status": "DONE",
+      "priority": "P0",
+      "requirements": ["REQ-D4", "REQ-D5"],
+      "acceptanceCriteria": ["AC-D4", "AC-D5"],
+      "design": "README.md; docs/system/architecture.md; src-tauri/src/remote.rs; Paradev Remote Access/Mobile docs",
+      "inScope": "Tổng hợp năng lực hiện hữu và các giới hạn remote/mobile liên quan tới đề xuất UX.",
+      "outOfScope": "Đánh giá bảo mật đầy đủ hoặc xác minh mọi màn hình bằng app đang chạy.",
+      "filesToChange": [],
+      "approach": "Dùng README, tài liệu kiến trúc, mã remote và tài liệu Paradev làm căn cứ; ghi rõ những gì đã có, chưa có và cần discovery.",
+      "doneWhen": "Các giả định sản phẩm quan trọng và ranh giới remote/mobile được ghi trong design.md."
+    },
+    {
+      "id": "TASK-D02",
+      "title": "Định hình kiến trúc thông tin và luồng desktop cốt lõi",
+      "status": "DONE",
+      "priority": "P0",
+      "requirements": ["REQ-D1", "REQ-D5"],
+      "acceptanceCriteria": ["AC-D1", "AC-D5", "AC-D7"],
+      "design": "docs/plans/product-design-overhaul-20261127/design.md · mục 2–4",
+      "inScope": "Home, Project/Workspace, composer, chat/agent, editor/diff, terminal, Git và luồng review.",
+      "outOfScope": "Wireframe pixel-perfect hoặc thay đổi code UI trong plan này.",
+      "filesToChange": [],
+      "approach": "Tổ chức đề xuất theo vòng lặp làm việc và ghi rõ phần dựa vào năng lực Codexis hiện có.",
+      "doneWhen": "Các phân hệ desktop và hành trình chính có hướng thiết kế cùng nguyên tắc responsive."
+    },
+    {
+      "id": "TASK-D03",
+      "title": "Đề xuất trải nghiệm remote và mobile companion theo giai đoạn",
+      "status": "DONE",
+      "priority": "P1",
+      "requirements": ["REQ-D2", "REQ-D3", "REQ-D4"],
+      "acceptanceCriteria": ["AC-D2", "AC-D3", "AC-D4"],
+      "design": "docs/plans/product-design-overhaul-20261127/design.md · mục 4.9, 5, 8–9",
+      "inScope": "Pairing, trạng thái kết nối, mobile home/session/review và discovery relay/multi-host.",
+      "outOfScope": "Chốt giao thức relay hoặc triển khai ứng dụng mobile.",
+      "filesToChange": [],
+      "approach": "Bắt đầu từ luồng remote hiện có; liệt kê phần protocol còn thiếu và điều kiện cần có trước relay Internet.",
+      "doneWhen": "Người đọc phân biệt được cải tiến ngắn hạn với mobile companion và relay tương lai."
+    },
+    {
+      "id": "TASK-D04",
+      "title": "Chuẩn hóa visual system, trạng thái và settings",
+      "status": "DONE",
+      "priority": "P1",
+      "requirements": ["REQ-D1", "REQ-D2", "REQ-D5"],
+      "acceptanceCriteria": ["AC-D1", "AC-D2", "AC-D8"],
+      "design": "docs/plans/product-design-overhaul-20261127/design.md · mục 4.8, 4.10, 5–6",
+      "inScope": "Nhóm settings, onboarding, semantic colors, typography, controls, accessibility states.",
+      "outOfScope": "Chọn bộ màu cuối cùng hoặc tạo thư viện component mới.",
+      "filesToChange": [],
+      "approach": "Đưa ra nguyên tắc nhất quán, giữ mật độ thông tin phù hợp với IDE và hỗ trợ Việt/Anh.",
+      "doneWhen": "Có nguyên tắc dùng lại được cho các màn hình và trạng thái khác nhau."
+    },
+    {
+      "id": "TASK-D05",
+      "title": "Xếp ưu tiên và định nghĩa đầu ra trước khi triển khai",
+      "status": "DONE",
+      "priority": "P0",
+      "requirements": ["REQ-D6"],
+      "acceptanceCriteria": ["AC-D6"],
+      "design": "docs/plans/product-design-overhaul-20261127/design.md · mục 8–9",
+      "inScope": "Lộ trình P0–P3, rủi ro, giới hạn và các phụ thuộc cần thiết kế riêng.",
+      "outOfScope": "Kế hoạch phân công coder hoặc cam kết lịch phát hành.",
+      "filesToChange": [],
+      "approach": "Ưu tiên nền UX và vòng lặp agent trước; remote relay là discovery riêng; từng đợt có plan triển khai riêng sau khi chốt thiết kế.",
+      "doneWhen": "Plan có lộ trình, rủi ro và danh sách quyết định còn cần xác nhận."
+    }
+  ],
+  "openQuestions": [
+    {
+      "id": "Q-D1",
+      "question": "Ưu tiên phạm vi “cải tiến toàn bộ app” là redesign UI desktop trước hay muốn đưa mobile companion/remote relay thành mục tiêu sản phẩm chính?",
+      "proposal": "Ưu tiên desktop UX và vòng lặp agent; làm mobile companion sau; relay Internet chỉ discovery cho tới khi có quyết định riêng.",
+      "impactIfWrong": "Có thể đổi thứ tự thiết kế và kiến trúc remote cần khảo sát."
+    },
+    {
+      "id": "Q-D2",
+      "question": "Mobile companion nên bắt đầu bằng PWA/web responsive hay app native riêng?",
+      "proposal": "Chưa chốt công nghệ trong plan UX; trước mắt đặc tả hành trình và prototype responsive, rồi chọn nền tảng theo yêu cầu thông báo nền và phân phối.",
+      "impactIfWrong": "Ảnh hưởng nền tảng, đồng bộ trạng thái và chi phí phát triển mobile."
+    }
+  ],
+  "risks": [
+    "Remote qua Internet cần xác thực, mã hóa, thu hồi thiết bị, giới hạn host và xử lý vòng đời host; không thể suy ra an toàn từ pairing LAN hiện có.",
+    "Một số trạng thái agent hoặc PR mà Paradev hiển thị có thể không có dữ liệu tương đương trong CLI Codexis.",
+    "Chưa quan sát app đang chạy đầy đủ; cần đối chiếu wireframe với UI thực tế trước khi duyệt thiết kế chi tiết."
+  ]
+}

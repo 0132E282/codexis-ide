@@ -1,14 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { Activity, ArrowLeft, Cpu, MemoryStick, RefreshCw } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-} from '@/components/ui/dialog';
 import {
     AntigravityIcon,
     ClaudeIcon,
@@ -19,13 +13,13 @@ import {
 import { errorText } from '@/lib/ide';
 import { ideAuth, type AuthProvider, type LimitUsage } from '@/lib/ide-auth';
 import { ideProfiles } from '@/lib/ide-profiles';
+import { SessionCleanupPanel } from '@/components/shell/session-cleanup-panel';
+import { formatReset, limitColor, limitLabel } from '@/lib/limit-usage';
 import {
-    formatRemaining,
-    formatReset,
-    limitColor,
-    limitLabel,
-} from '@/lib/limit-usage';
-import { ideUsage, type CliUsage } from '@/lib/ide-usage';
+    ideUsage,
+    type CliUsage,
+    type MachineResourcesSnapshot,
+} from '@/lib/ide-usage';
 import { cn } from '@/lib/utils';
 import { t } from '@/lib/i18n';
 
@@ -40,24 +34,24 @@ const CLI_LABELS: Record<CliUsage['cli'], string> = {
 /** Brand color of each CLI: its name and its usage bar. */
 const CLI_COLORS: Record<CliUsage['cli'], { text: string; bar: string }> = {
     claude: {
-        text: 'text-orange-600 dark:text-orange-400',
-        bar: 'bg-orange-500',
+        text: 'text-primary',
+        bar: 'bg-primary',
     },
     codex: {
-        text: 'text-emerald-600 dark:text-emerald-400',
-        bar: 'bg-emerald-500',
+        text: 'text-foreground',
+        bar: 'bg-foreground',
     },
     ollama: {
-        text: 'text-slate-600 dark:text-slate-300',
-        bar: 'bg-slate-500',
+        text: 'text-muted-foreground',
+        bar: 'bg-muted-foreground',
     },
     antigravity: {
-        text: 'text-blue-600 dark:text-blue-400',
-        bar: 'bg-blue-500',
+        text: 'text-foreground/70',
+        bar: 'bg-foreground/70',
     },
     openclaw: {
-        text: 'text-red-600 dark:text-red-400',
-        bar: 'bg-red-500',
+        text: 'text-foreground/50',
+        bar: 'bg-foreground/50',
     },
 };
 
@@ -78,33 +72,54 @@ const formatShortTime = (seconds: number): string =>
         timeStyle: 'short',
     });
 
+const formatBytes = (bytes: number): string => {
+    if (bytes < 1024) {
+        return `${bytes} B`;
+    }
+
+    const units = ['KB', 'MB', 'GB', 'TB'];
+    let size = bytes / 1024;
+    let unitIndex = 0;
+
+    while (size >= 1024 && unitIndex < units.length - 1) {
+        size /= 1024;
+        unitIndex += 1;
+    }
+
+    return `${new Intl.NumberFormat('vi', {
+        maximumFractionDigits: 1,
+    }).format(size)} ${units[unitIndex]}`;
+};
+
 /** One account of a CLI with its own numbers (a CLI with several accounts is shown once per account). */
 type AccountRow = {
     key: string;
     id: number;
     label: string;
     usage: CliUsage;
-    /** Plan limits (Claude only): undefined while they load, null when unreadable or not offered. */
+    /** Provider limits: undefined while they load, null when unreadable or not offered. */
     limits: LimitUsage[] | null | undefined;
 };
 
-/** AI statistics ("Thống kê AI"): turns, estimated tokens and models of each CLI, and which one stopped at its limit. */
-export function UsageDialog({
-    open,
-    onClose,
-}: {
-    open: boolean;
-    onClose: () => void;
-}) {
+/** AI usage and live machine resources, shown in the app's main content area. */
+export function UsagePage({ onClose }: { onClose: () => void }) {
     const [rows, setRows] = useState<AccountRow[] | null>(null);
     const [failure, setFailure] = useState<string | null>(null);
+    const [pageTab, setPageTab] = useState<'token_usage' | 'machine_resources'>(
+        'token_usage',
+    );
+    const [chartRange, setChartRange] = useState<'24h' | '7d'>('7d');
+    const [resources, setResources] = useState<MachineResourcesSnapshot | null>(
+        null,
+    );
+    const [resourcesFailure, setResourcesFailure] = useState<string | null>(
+        null,
+    );
+    const [resourcesLoading, setResourcesLoading] = useState(false);
+    const [resourceRefresh, setResourceRefresh] = useState(0);
 
-    // * Read again each time the dialog opens: the numbers change after every turn.
+    // * Read fresh usage whenever the page is mounted; totals change after every turn.
     useEffect(() => {
-        if (!open) {
-            return;
-        }
-
         let cancelled = false;
         const setLimitsOf = (key: string, limits: LimitUsage[] | null) =>
             setRows(
@@ -168,8 +183,11 @@ export function UsageDialog({
                                     ? `${CLI_LABELS[cli]} / ${login ?? profile.name}`
                                     : CLI_LABELS[cli],
                             usage,
-                            // * Claude's own `/usage` is slow: it fills in per account when it arrives.
-                            limits: cli === 'claude' ? undefined : null,
+                            // * Provider usage is read once per account as it arrives.
+                            limits:
+                                cli === 'claude' || cli === 'codex'
+                                    ? undefined
+                                    : null,
                         };
                     },
                 );
@@ -183,14 +201,21 @@ export function UsageDialog({
                 });
                 setRows(next);
 
-                // * Each Claude account is read with its own login.
+                // * Each account is read with its own login/profile.
                 for (const row of next) {
-                    if (row.usage.cli !== 'claude') {
+                    if (
+                        row.usage.cli !== 'claude' &&
+                        row.usage.cli !== 'codex'
+                    ) {
                         continue;
                     }
 
-                    ideAuth
-                        .claudeUsage(row.id)
+                    const readUsage =
+                        row.usage.cli === 'claude'
+                            ? ideAuth.claudeUsage(row.id)
+                            : ideAuth.codexUsage(row.id);
+
+                    readUsage
                         .then((limits) => {
                             if (!cancelled) {
                                 setLimitsOf(row.key, limits);
@@ -204,123 +229,819 @@ export function UsageDialog({
         return () => {
             cancelled = true;
         };
-    }, [open]);
+    }, []);
 
-    // * Share of the last 7 days' turns: the CLIs do not report their remaining quota, so use is shown against each other.
-    const total = (rows ?? []).reduce((sum, row) => sum + row.usage.turns7d, 0);
+    useEffect(() => {
+        if (pageTab !== 'machine_resources') {
+            return;
+        }
+
+        let cancelled = false;
+        let requestActive = false;
+        const refresh = () => {
+            if (requestActive) {
+                return;
+            }
+
+            requestActive = true;
+            ideUsage
+                .machineResources()
+                .then((snapshot) => {
+                    if (!cancelled) {
+                        setResources(snapshot);
+                        setResourcesFailure(null);
+                    }
+                })
+                .catch((caught: unknown) => {
+                    if (!cancelled) {
+                        setResourcesFailure(errorText(caught));
+                    }
+                })
+                .finally(() => {
+                    requestActive = false;
+                    if (!cancelled) {
+                        setResourcesLoading(false);
+                    }
+                });
+        };
+
+        setResourcesLoading(resources === null);
+        refresh();
+        const interval = window.setInterval(refresh, 2000);
+
+        return () => {
+            cancelled = true;
+            window.clearInterval(interval);
+        };
+    }, [pageTab, resourceRefresh]);
+
+    const providers = useMemo(() => {
+        const grouped = new Map<CliUsage['cli'], CliUsage>();
+        for (const row of rows ?? []) {
+            const current = grouped.get(row.usage.cli);
+            if (!current) {
+                grouped.set(row.usage.cli, {
+                    ...row.usage,
+                    models: [...row.usage.models],
+                });
+                continue;
+            }
+            current.turns24h += row.usage.turns24h;
+            current.turns7d += row.usage.turns7d;
+            current.tokens24h += row.usage.tokens24h;
+            current.tokens7d += row.usage.tokens7d;
+            current.models = [
+                ...new Set([...current.models, ...row.usage.models]),
+            ];
+            current.dailyTokens = current.dailyTokens.map(
+                (tokens, index) => tokens + (row.usage.dailyTokens[index] ?? 0),
+            );
+            current.hourlyTokens = current.hourlyTokens.map(
+                (tokens, index) =>
+                    tokens + (row.usage.hourlyTokens[index] ?? 0),
+            );
+            current.lastUsedAt =
+                Math.max(current.lastUsedAt ?? 0, row.usage.lastUsedAt ?? 0) ||
+                null;
+            current.limitReached ||= row.usage.limitReached;
+            current.limitAt =
+                Math.max(current.limitAt ?? 0, row.usage.limitAt ?? 0) || null;
+        }
+        return [...grouped.values()].sort((a, b) => b.tokens7d - a.tokens7d);
+    }, [rows]);
+    const totalTokens24h = providers.reduce(
+        (sum, row) => sum + row.tokens24h,
+        0,
+    );
+    const totalTokens7d = providers.reduce((sum, row) => sum + row.tokens7d, 0);
+    const totalTurns7d = providers.reduce((sum, row) => sum + row.turns7d, 0);
+    const lastUsedAt = providers.reduce<number | null>(
+        (latest, row) =>
+            row.lastUsedAt === null
+                ? latest
+                : Math.max(latest ?? 0, row.lastUsedAt),
+        null,
+    );
+
+    const memoryPercent =
+        resources === null || resources.totalMemoryBytes === 0
+            ? 0
+            : Math.min(
+                  100,
+                  (resources.usedMemoryBytes / resources.totalMemoryBytes) *
+                      100,
+              );
 
     return (
-        <Dialog
-            open={open}
-            onOpenChange={(next) => {
-                if (!next) {
-                    onClose();
-                }
-            }}
+        <section
+            aria-label={t('usage_dialog.ai_statistics')}
+            className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
         >
-            <DialogContent className="flex max-h-[min(85vh,48rem)] flex-col sm:max-w-3xl">
-                <DialogHeader>
-                    <DialogTitle>{t('usage_dialog.ai_statistics')}</DialogTitle>
-                    <DialogDescription>
-                        {t('usage_dialog.which_clis_are_in')}
-                    </DialogDescription>
-                </DialogHeader>
-                <div className="min-h-0 flex-1 overflow-y-auto">
-                    {failure !== null ? (
-                        <p role="alert" className="text-sm text-destructive">
-                            {failure}
+            <header className="flex shrink-0 items-center gap-3 border-b px-4 py-2">
+                <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={onClose}
+                >
+                    <ArrowLeft aria-hidden="true" />
+                    {t('common.back')}
+                </Button>
+                <h1 className="text-base font-semibold">
+                    {t('usage_dialog.ai_statistics')}
+                </h1>
+            </header>
+            <div className="min-h-0 flex-1 overflow-y-auto">
+                <div className="w-full px-4 py-5 md:px-6">
+                    <div className="mb-4">
+                        <h2 className="text-2xl font-semibold tracking-tight">
+                            {t('usage_page.heading')}
+                        </h2>
+                        <p className="mt-1 text-sm text-muted-foreground">
+                            {t('usage_page.description')}
                         </p>
-                    ) : rows === null ? (
-                        <p className="text-sm text-muted-foreground">
-                            {t('usage_dialog.loading')}
-                        </p>
-                    ) : rows.length === 0 ? (
-                        <p className="text-sm text-muted-foreground">
-                            {t('usage_dialog.no_ai_account_connected')}
-                        </p>
-                    ) : (
-                        <Tabs defaultValue="accounts">
-                            <TabsList variant="line">
-                                <TabsTrigger value="accounts">
-                                    {t('usage_dialog.accounts_tab')}
-                                </TabsTrigger>
-                                <TabsTrigger value="charts">
-                                    {t('usage_dialog.charts_tab')}
-                                </TabsTrigger>
-                            </TabsList>
-                            <TabsContent value="accounts">
-                                <ul className="flex min-w-0 flex-col gap-4 pt-2">
-                                    {rows.map((row) => (
-                                        <UsageRow
-                                            key={row.key}
-                                            label={row.label}
-                                            usage={row.usage}
-                                            share={
-                                                total === 0
-                                                    ? 0
-                                                    : row.usage.turns7d / total
-                                            }
-                                            limits={row.limits}
-                                            limitsPending={
-                                                row.limits === undefined
+                    </div>
+                    <Tabs
+                        value={pageTab}
+                        onValueChange={(value) =>
+                            setPageTab(value as typeof pageTab)
+                        }
+                    >
+                        <TabsList variant="line">
+                            <TabsTrigger value="token_usage">
+                                {t('usage_page.token_usage')}
+                            </TabsTrigger>
+                            <TabsTrigger value="machine_resources">
+                                {t('usage_page.machine_resources')}
+                            </TabsTrigger>
+                        </TabsList>
+                        <TabsContent
+                            value="token_usage"
+                            className="space-y-4 pt-4"
+                        >
+                            {failure !== null ? (
+                                <p
+                                    role="alert"
+                                    className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
+                                >
+                                    {failure}
+                                </p>
+                            ) : rows === null ? (
+                                <p className="rounded-md border bg-card/40 p-3 text-sm text-muted-foreground">
+                                    {t('usage_dialog.loading')}
+                                </p>
+                            ) : rows.length === 0 ? (
+                                <p
+                                    role="status"
+                                    className="rounded-md border bg-card/40 p-4 text-sm text-muted-foreground"
+                                >
+                                    {t('usage_dialog.no_ai_account_connected')}
+                                </p>
+                            ) : (
+                                <>
+                                    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                                        <UsageMetric
+                                            label={t(
+                                                'usage_page.estimated_tokens_7d',
+                                            )}
+                                            value={formatNumber(totalTokens7d)}
+                                            detail={t(
+                                                'usage_page.estimated_tokens',
+                                            )}
+                                        />
+                                        <UsageMetric
+                                            label={t(
+                                                'usage_page.estimated_tokens_24h',
+                                            )}
+                                            value={formatNumber(totalTokens24h)}
+                                            detail={t(
+                                                'usage_page.estimated_tokens',
+                                            )}
+                                        />
+                                        <UsageMetric
+                                            label={t('usage_page.turns_7d')}
+                                            value={formatNumber(totalTurns7d)}
+                                        />
+                                        <UsageMetric
+                                            label={t('usage_page.providers')}
+                                            value={String(providers.length)}
+                                            detail={
+                                                lastUsedAt === null
+                                                    ? t('common.not_used')
+                                                    : `${t('usage_dialog.last_used')}: ${formatShortTime(lastUsedAt)}`
                                             }
                                         />
-                                    ))}
-                                </ul>
-                            </TabsContent>
-                            <TabsContent value="charts">
-                                <div className="min-w-0 rounded-lg border p-4 text-sm">
-                                    <Tabs defaultValue="24h">
-                                        <TabsList variant="line">
-                                            <TabsTrigger value="24h">
-                                                {t('usage_dialog.24_hours')}
-                                            </TabsTrigger>
-                                            <TabsTrigger value="7d">
-                                                {t('usage_dialog.7_days')}
-                                            </TabsTrigger>
-                                        </TabsList>
-                                        <TabsContent value="24h">
-                                            <TokenChart
-                                                title={t(
-                                                    'usage_dialog.token_chart_24_hours',
+                                    </div>
+
+                                    <section className="rounded-lg border bg-card/30">
+                                        <div className="border-b px-4 py-3">
+                                            <h3 className="font-semibold">
+                                                {t('usage_page.provider_usage')}
+                                            </h3>
+                                            <p className="mt-0.5 text-xs text-muted-foreground">
+                                                {t(
+                                                    'usage_page.provider_usage_description',
                                                 )}
-                                                rows={rows}
-                                                series={(usage) =>
-                                                    usage.hourlyTokens
+                                            </p>
+                                        </div>
+                                        <div className="divide-y px-4">
+                                            {providers.map((usage) => {
+                                                const Icon =
+                                                    CLI_ICONS[usage.cli];
+                                                const share =
+                                                    totalTokens7d === 0
+                                                        ? 0
+                                                        : usage.tokens7d /
+                                                          totalTokens7d;
+                                                return (
+                                                    <div
+                                                        key={usage.cli}
+                                                        className="grid gap-2 py-3 sm:grid-cols-[minmax(8rem,0.8fr)_minmax(8rem,1.2fr)_auto] sm:items-center sm:gap-4"
+                                                    >
+                                                        <div className="flex min-w-0 items-center gap-2">
+                                                            <Icon
+                                                                aria-hidden="true"
+                                                                className="size-4 shrink-0"
+                                                            />
+                                                            <span
+                                                                className={cn(
+                                                                    'truncate text-sm font-medium',
+                                                                    CLI_COLORS[
+                                                                        usage
+                                                                            .cli
+                                                                    ].text,
+                                                                )}
+                                                            >
+                                                                {
+                                                                    CLI_LABELS[
+                                                                        usage
+                                                                            .cli
+                                                                    ]
+                                                                }
+                                                            </span>
+                                                        </div>
+                                                        <div className="flex min-w-0 items-center gap-3">
+                                                            <div
+                                                                role="progressbar"
+                                                                aria-label={t(
+                                                                    'usage_page.share_of_observed_usage',
+                                                                    {
+                                                                        provider:
+                                                                            CLI_LABELS[
+                                                                                usage
+                                                                                    .cli
+                                                                            ],
+                                                                    },
+                                                                )}
+                                                                aria-valuemin={
+                                                                    0
+                                                                }
+                                                                aria-valuemax={
+                                                                    100
+                                                                }
+                                                                aria-valuenow={Math.round(
+                                                                    share * 100,
+                                                                )}
+                                                                className="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-muted"
+                                                            >
+                                                                <div
+                                                                    className={cn(
+                                                                        'h-full rounded-full',
+                                                                        CLI_COLORS[
+                                                                            usage
+                                                                                .cli
+                                                                        ].bar,
+                                                                    )}
+                                                                    style={{
+                                                                        width: `${share * 100}%`,
+                                                                    }}
+                                                                />
+                                                            </div>
+                                                            <span className="w-10 shrink-0 text-right text-xs tabular-nums text-muted-foreground">
+                                                                {Math.round(
+                                                                    share * 100,
+                                                                )}
+                                                                %
+                                                            </span>
+                                                        </div>
+                                                        <div className="text-xs tabular-nums sm:text-right">
+                                                            <span className="font-medium text-foreground">
+                                                                {formatNumber(
+                                                                    usage.tokens7d,
+                                                                )}
+                                                            </span>
+                                                            <span className="text-muted-foreground">
+                                                                {' '}
+                                                                {t(
+                                                                    'usage_dialog.7_days',
+                                                                )}{' '}
+                                                                ·{' '}
+                                                                {formatNumber(
+                                                                    usage.tokens24h,
+                                                                )}{' '}
+                                                                {t(
+                                                                    'usage_dialog.24_hours',
+                                                                )}
+                                                            </span>
+                                                        </div>
+                                                        {usage.models.length >
+                                                            0 && (
+                                                            <p className="truncate text-xs text-muted-foreground sm:col-start-2">
+                                                                {usage.models.join(
+                                                                    ', ',
+                                                                )}
+                                                            </p>
+                                                        )}
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    </section>
+
+                                    {rows.some(
+                                        (row) =>
+                                            row.usage.cli === 'claude' ||
+                                            row.usage.cli === 'codex',
+                                    ) && (
+                                        <section className="rounded-lg border bg-card/30">
+                                            <div className="border-b px-4 py-3">
+                                                <h3 className="font-semibold">
+                                                    {t(
+                                                        'usage_page.official_limits',
+                                                    )}
+                                                </h3>
+                                                <p className="mt-0.5 text-xs text-muted-foreground">
+                                                    {t(
+                                                        'usage_page.official_limits_description',
+                                                    )}
+                                                </p>
+                                            </div>
+                                            <div className="grid gap-3 p-3 sm:grid-cols-2">
+                                                {rows
+                                                    .filter(
+                                                        (row) =>
+                                                            row.usage.cli ===
+                                                                'claude' ||
+                                                            row.usage.cli ===
+                                                                'codex',
+                                                    )
+                                                    .map((row) => (
+                                                        <QuotaCard
+                                                            key={row.key}
+                                                            row={row}
+                                                        />
+                                                    ))}
+                                            </div>
+                                        </section>
+                                    )}
+
+                                    <section className="rounded-lg border bg-card/30 p-4">
+                                        <div className="flex flex-wrap items-center justify-between gap-3">
+                                            <div>
+                                                <h3 className="font-semibold">
+                                                    {t('usage_page.analytics')}
+                                                </h3>
+                                                <p className="mt-0.5 text-xs text-muted-foreground">
+                                                    {t(
+                                                        'usage_page.estimated_tokens',
+                                                    )}
+                                                </p>
+                                            </div>
+                                            <Tabs
+                                                value={chartRange}
+                                                onValueChange={(value) =>
+                                                    setChartRange(
+                                                        value as typeof chartRange,
+                                                    )
                                                 }
-                                                formatLabel={formatChartHour}
-                                                labelEvery={6}
-                                            />
-                                        </TabsContent>
-                                        <TabsContent value="7d">
-                                            <TokenChart
-                                                title={t(
-                                                    'usage_dialog.token_chart_7_days',
+                                            >
+                                                <TabsList variant="line">
+                                                    <TabsTrigger value="24h">
+                                                        {t(
+                                                            'usage_dialog.24_hours',
+                                                        )}
+                                                    </TabsTrigger>
+                                                    <TabsTrigger value="7d">
+                                                        {t(
+                                                            'usage_dialog.7_days',
+                                                        )}
+                                                    </TabsTrigger>
+                                                </TabsList>
+                                            </Tabs>
+                                        </div>
+                                        <TokenChart
+                                            title={t(
+                                                chartRange === '24h'
+                                                    ? 'usage_dialog.token_chart_24_hours'
+                                                    : 'usage_dialog.token_chart_7_days',
+                                            )}
+                                            rows={rows}
+                                            series={(usage) =>
+                                                chartRange === '24h'
+                                                    ? usage.hourlyTokens
+                                                    : usage.dailyTokens
+                                            }
+                                            formatLabel={
+                                                chartRange === '24h'
+                                                    ? formatChartHour
+                                                    : formatChartDay
+                                            }
+                                            labelEvery={
+                                                chartRange === '24h' ? 6 : 1
+                                            }
+                                        />
+                                    </section>
+
+                                    <section className="overflow-hidden rounded-lg border bg-card/30">
+                                        <div className="border-b px-4 py-3">
+                                            <h3 className="font-semibold">
+                                                {t('usage_page.breakdown')}
+                                            </h3>
+                                            <p className="mt-0.5 text-xs text-muted-foreground">
+                                                {t(
+                                                    'usage_page.breakdown_description',
                                                 )}
-                                                rows={rows}
-                                                series={(usage) =>
-                                                    usage.dailyTokens
-                                                }
-                                                formatLabel={formatChartDay}
-                                                labelEvery={1}
+                                            </p>
+                                        </div>
+                                        <div className="overflow-x-auto">
+                                            <table className="w-full min-w-[38rem] text-sm">
+                                                <thead className="text-xs text-muted-foreground">
+                                                    <tr className="border-b">
+                                                        <th className="px-4 py-2 text-left font-medium">
+                                                            {t(
+                                                                'usage_page.provider',
+                                                            )}
+                                                        </th>
+                                                        <th className="px-4 py-2 text-left font-medium">
+                                                            {t(
+                                                                'usage_page.models',
+                                                            )}
+                                                        </th>
+                                                        <th className="px-4 py-2 text-right font-medium">
+                                                            {t(
+                                                                'usage_dialog.24_hours',
+                                                            )}
+                                                        </th>
+                                                        <th className="px-4 py-2 text-right font-medium">
+                                                            {t(
+                                                                'usage_dialog.7_days',
+                                                            )}
+                                                        </th>
+                                                        <th className="px-4 py-2 text-right font-medium">
+                                                            {t(
+                                                                'usage_page.turns_7d',
+                                                            )}
+                                                        </th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody className="divide-y">
+                                                    {providers.map((usage) => {
+                                                        const Icon =
+                                                            CLI_ICONS[
+                                                                usage.cli
+                                                            ];
+                                                        return (
+                                                            <tr key={usage.cli}>
+                                                                <td className="px-4 py-2.5">
+                                                                    <span className="inline-flex items-center gap-2">
+                                                                        <Icon
+                                                                            aria-hidden="true"
+                                                                            className="size-4"
+                                                                        />
+                                                                        {
+                                                                            CLI_LABELS[
+                                                                                usage
+                                                                                    .cli
+                                                                            ]
+                                                                        }
+                                                                    </span>
+                                                                </td>
+                                                                <td className="max-w-64 truncate px-4 py-2.5 text-xs text-muted-foreground">
+                                                                    {usage
+                                                                        .models
+                                                                        .length >
+                                                                    0
+                                                                        ? usage.models.join(
+                                                                              ', ',
+                                                                          )
+                                                                        : '—'}
+                                                                </td>
+                                                                <td className="px-4 py-2.5 text-right tabular-nums">
+                                                                    {formatNumber(
+                                                                        usage.tokens24h,
+                                                                    )}
+                                                                </td>
+                                                                <td className="px-4 py-2.5 text-right tabular-nums">
+                                                                    {formatNumber(
+                                                                        usage.tokens7d,
+                                                                    )}
+                                                                </td>
+                                                                <td className="px-4 py-2.5 text-right tabular-nums">
+                                                                    {formatNumber(
+                                                                        usage.turns7d,
+                                                                    )}
+                                                                </td>
+                                                            </tr>
+                                                        );
+                                                    })}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    </section>
+                                    <p className="text-xs leading-relaxed text-muted-foreground">
+                                        {t('usage_dialog.calls_are_counted_on')}
+                                    </p>
+                                </>
+                            )}
+                        </TabsContent>
+                        <TabsContent value="machine_resources" className="pt-4">
+                            <div className="mb-4 flex items-center justify-end gap-3 text-xs text-muted-foreground">
+                                <span className="inline-flex items-center gap-1.5">
+                                    <span className="size-1.5 rounded-full bg-emerald-500" />
+                                    {t('usage_page.live_local')}
+                                </span>
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon-sm"
+                                    aria-label={t('usage_page.refresh')}
+                                    title={t('usage_page.refresh')}
+                                    onClick={() =>
+                                        setResourceRefresh((value) => value + 1)
+                                    }
+                                >
+                                    <RefreshCw aria-hidden="true" />
+                                </Button>
+                            </div>
+                            {resourcesFailure !== null && (
+                                <p
+                                    role="alert"
+                                    className="mb-4 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
+                                >
+                                    {resourcesFailure}
+                                </p>
+                            )}
+                            {resources === null ? (
+                                <p className="rounded-md border bg-card/40 p-4 text-sm text-muted-foreground">
+                                    {resourcesLoading
+                                        ? t('usage_page.loading_resources')
+                                        : t('usage_page.resources_unavailable')}
+                                </p>
+                            ) : (
+                                <div className="flex flex-col gap-4">
+                                    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+                                        <ResourceMetric
+                                            icon={Cpu}
+                                            label={t('usage_page.system_cpu')}
+                                            value={`${resources.cpuPercent.toFixed(1)}%`}
+                                        />
+                                        <ResourceMetric
+                                            icon={Activity}
+                                            label={t('usage_page.app_cpu')}
+                                            value={
+                                                resources.processCpuPercent ===
+                                                null
+                                                    ? '—'
+                                                    : `${resources.processCpuPercent.toFixed(1)}%`
+                                            }
+                                        />
+                                        <ResourceMetric
+                                            icon={MemoryStick}
+                                            label={t(
+                                                'usage_page.system_memory',
+                                            )}
+                                            value={`${formatBytes(resources.usedMemoryBytes)} / ${formatBytes(resources.totalMemoryBytes)}`}
+                                        />
+                                        <ResourceMetric
+                                            icon={MemoryStick}
+                                            label={t('usage_page.app_memory')}
+                                            value={
+                                                resources.processMemoryBytes ===
+                                                null
+                                                    ? '—'
+                                                    : formatBytes(
+                                                          resources.processMemoryBytes,
+                                                      )
+                                            }
+                                        />
+                                        <ResourceMetric
+                                            icon={Cpu}
+                                            label={t('usage_page.cpu_cores')}
+                                            value={String(resources.cpuCores)}
+                                        />
+                                    </div>
+                                    <section className="rounded-lg border p-4">
+                                        <div className="mb-2 flex items-baseline justify-between gap-3 text-sm">
+                                            <h2 className="font-medium">
+                                                {t('usage_page.memory_usage')}
+                                            </h2>
+                                            <span className="text-muted-foreground tabular-nums">
+                                                {memoryPercent.toFixed(1)}%
+                                            </span>
+                                        </div>
+                                        <div
+                                            role="progressbar"
+                                            aria-label={t(
+                                                'usage_page.memory_usage',
+                                            )}
+                                            aria-valuemin={0}
+                                            aria-valuemax={100}
+                                            aria-valuenow={Math.round(
+                                                memoryPercent,
+                                            )}
+                                            className="h-2 overflow-hidden rounded-full bg-muted"
+                                        >
+                                            <div
+                                                className="h-full rounded-full bg-primary"
+                                                style={{
+                                                    width: `${memoryPercent}%`,
+                                                }}
                                             />
-                                        </TabsContent>
-                                    </Tabs>
+                                        </div>
+                                        <p className="mt-2 text-xs text-muted-foreground">
+                                            {t('usage_page.memory_available', {
+                                                amount: formatBytes(
+                                                    resources.availableMemoryBytes,
+                                                ),
+                                            })}
+                                        </p>
+                                    </section>
+                                    <section className="rounded-lg border">
+                                        <div className="grid grid-cols-[minmax(0,1fr)_8rem_8rem] gap-3 border-b px-4 py-2 text-xs font-medium uppercase text-muted-foreground">
+                                            <span>
+                                                {t('usage_page.process')}
+                                            </span>
+                                            <span className="text-right">
+                                                {t('usage_page.cpu')}
+                                            </span>
+                                            <span className="text-right">
+                                                {t('usage_page.memory')}
+                                            </span>
+                                        </div>
+                                        <div className="grid grid-cols-[minmax(0,1fr)_8rem_8rem] gap-3 px-4 py-3 text-sm">
+                                            <span className="inline-flex min-w-0 items-center gap-2">
+                                                <Activity
+                                                    aria-hidden="true"
+                                                    className="size-4 shrink-0 text-muted-foreground"
+                                                />
+                                                <span className="truncate">
+                                                    {t('usage_page.app_name')}
+                                                </span>
+                                            </span>
+                                            <span className="text-right tabular-nums">
+                                                {resources.processCpuPercent ===
+                                                null
+                                                    ? '—'
+                                                    : `${resources.processCpuPercent.toFixed(1)}%`}
+                                            </span>
+                                            <span className="text-right tabular-nums">
+                                                {resources.processMemoryBytes ===
+                                                null
+                                                    ? '—'
+                                                    : formatBytes(
+                                                          resources.processMemoryBytes,
+                                                      )}
+                                            </span>
+                                        </div>
+                                        <div className="grid grid-cols-[minmax(0,1fr)_8rem_8rem] gap-3 border-t px-4 py-3 text-sm">
+                                            <span className="inline-flex min-w-0 items-center gap-2">
+                                                <Activity
+                                                    aria-hidden="true"
+                                                    className="size-4 shrink-0 text-muted-foreground"
+                                                />
+                                                <span className="truncate">
+                                                    {t(
+                                                        'usage_page.load_average',
+                                                    )}
+                                                </span>
+                                            </span>
+                                            <span className="col-span-2 text-right tabular-nums">
+                                                {resources.loadAverage1m ===
+                                                null
+                                                    ? '—'
+                                                    : resources.loadAverage1m.toFixed(
+                                                          2,
+                                                      )}
+                                            </span>
+                                        </div>
+                                    </section>
                                 </div>
-                            </TabsContent>
-                        </Tabs>
-                    )}
+                            )}
+                            <div className="mt-4">
+                                <SessionCleanupPanel
+                                    active={pageTab === 'machine_resources'}
+                                />
+                            </div>
+                        </TabsContent>
+                    </Tabs>
                 </div>
-                <p className="text-xs text-muted-foreground">
-                    {t('usage_dialog.calls_are_counted_on')}
+            </div>
+        </section>
+    );
+}
+
+function ResourceMetric({
+    icon: Icon,
+    label,
+    value,
+}: {
+    icon: LucideIcon;
+    label: string;
+    value: string;
+}) {
+    return (
+        <section className="flex min-w-0 flex-col gap-2 rounded-lg border p-3">
+            <span className="inline-flex items-center gap-2 text-xs text-muted-foreground">
+                <Icon aria-hidden="true" className="size-3.5" />
+                {label}
+            </span>
+            <span className="truncate text-lg font-medium tabular-nums">
+                {value}
+            </span>
+        </section>
+    );
+}
+
+function UsageMetric({
+    label,
+    value,
+    detail,
+}: {
+    label: string;
+    value: string;
+    detail?: string;
+}) {
+    return (
+        <section className="flex min-w-0 flex-col gap-1 rounded-lg border bg-card/30 p-3">
+            <span className="text-xs text-muted-foreground">{label}</span>
+            <span className="truncate text-xl font-semibold tabular-nums">
+                {value}
+            </span>
+            {detail && (
+                <span className="truncate text-xs text-muted-foreground">
+                    {detail}
+                </span>
+            )}
+        </section>
+    );
+}
+
+function QuotaCard({ row }: { row: AccountRow }) {
+    return (
+        <article className="min-w-0 rounded-md border p-3">
+            <h4 className="truncate text-sm font-medium">{row.label}</h4>
+            {row.limits === undefined ? (
+                <p className="mt-2 text-xs text-muted-foreground">
+                    {t('usage_dialog.reading_usage')}
                 </p>
-                <DialogFooter>
-                    <Button type="button" variant="outline" onClick={onClose}>
-                        {t('common.close')}
-                    </Button>
-                </DialogFooter>
-            </DialogContent>
-        </Dialog>
+            ) : row.limits === null ? (
+                <p className="mt-2 text-xs text-muted-foreground">
+                    {t('usage_page.quota_unavailable')}
+                </p>
+            ) : row.limits.length === 0 ? (
+                <p className="mt-2 text-xs text-muted-foreground">
+                    {t('usage_page.no_quotas_reported')}
+                </p>
+            ) : (
+                <div className="mt-3 flex flex-col gap-3">
+                    {row.limits.map((limit) => (
+                        <div
+                            key={limit.label}
+                            className="flex flex-col gap-1.5"
+                        >
+                            <div className="flex items-baseline justify-between gap-3 text-xs">
+                                <span className="min-w-0 font-medium">
+                                    {limitLabel(limit.label)}
+                                </span>
+                                <span className="shrink-0 tabular-nums text-muted-foreground">
+                                    <span className="font-medium text-foreground">
+                                        {limit.percent}%
+                                    </span>
+                                    {limit.resets !== null &&
+                                        ` · ${t('common.resets_time', { time: formatReset(limit.resets) })}`}
+                                </span>
+                            </div>
+                            <div
+                                role="progressbar"
+                                aria-label={limit.label}
+                                aria-valuemin={0}
+                                aria-valuemax={100}
+                                aria-valuenow={limit.percent}
+                                className="h-1.5 overflow-hidden rounded-full bg-muted"
+                            >
+                                <div
+                                    className={cn(
+                                        'h-full rounded-full',
+                                        limitColor(limit.percent),
+                                    )}
+                                    style={{ width: `${limit.percent}%` }}
+                                />
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            )}
+        </article>
     );
 }
 
@@ -465,168 +1186,5 @@ function TokenChart({
                 ))}
             </ul>
         </div>
-    );
-}
-
-function UsageRow({
-    label,
-    usage,
-    share,
-    limits,
-    limitsPending,
-}: {
-    /** "Claude", or "Claude / account name" when the CLI has several accounts. */
-    label: string;
-    usage: CliUsage;
-    share: number;
-    /** Plan limits from the CLI's own `/usage` (Claude only); null when unreadable. */
-    limits: LimitUsage[] | null | undefined;
-    limitsPending: boolean;
-}) {
-    const Icon = CLI_ICONS[usage.cli];
-    const stats: { label: string; value: string }[] = [
-        {
-            label: t('usage_dialog.24_hours'),
-            value: t('usage_dialog.count_turns', { count: usage.turns24h }),
-        },
-        {
-            label: t('usage_dialog.7_days'),
-            value: t('usage_dialog.count_turns', { count: usage.turns7d }),
-        },
-        {
-            label: 'Token',
-            value: `${formatNumber(usage.tokens24h)} / ${formatNumber(usage.tokens7d)}`,
-        },
-        {
-            label: t('usage_dialog.last_used'),
-            value:
-                usage.lastUsedAt === null
-                    ? t('common.not_used')
-                    : formatShortTime(usage.lastUsedAt),
-        },
-    ];
-
-    return (
-        <li className="flex flex-col gap-4 rounded-lg border p-4 text-sm">
-            <div className="flex items-center gap-2">
-                <Icon aria-hidden="true" className="size-5 shrink-0" />
-                <span
-                    className={cn(
-                        'flex-1 text-base font-semibold',
-                        CLI_COLORS[usage.cli].text,
-                    )}
-                >
-                    {label}
-                </span>
-            </div>
-            <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
-                {stats.map((stat) => (
-                    <div key={stat.label} className="flex flex-col gap-0.5">
-                        <dt className="text-xs text-muted-foreground">
-                            {stat.label}
-                        </dt>
-                        <dd className="font-medium tabular-nums">
-                            {stat.value}
-                        </dd>
-                    </div>
-                ))}
-            </dl>
-            {limits !== undefined && limits !== null ? (
-                <div className="flex flex-col gap-3 border-t pt-4 text-xs">
-                    {limits.map((limit) => {
-                        const remaining =
-                            limit.resets === null
-                                ? null
-                                : formatRemaining(limit.resets);
-
-                        return (
-                            <div
-                                key={limit.label}
-                                className="flex flex-col gap-1.5"
-                            >
-                                <div className="flex items-baseline justify-between gap-3">
-                                    <span className="min-w-0 font-medium">
-                                        {limitLabel(limit.label)}
-                                    </span>
-                                    <span className="shrink-0 text-muted-foreground tabular-nums">
-                                        <span className="font-medium text-foreground">
-                                            {limit.percent}%
-                                        </span>
-                                        {limit.resets !== null &&
-                                            ` · ${t('common.resets_time', { time: formatReset(limit.resets) })}`}
-                                        {remaining !== null &&
-                                            ` · ${t('limit_usage.remaining', { duration: remaining })}`}
-                                    </span>
-                                </div>
-                                <div
-                                    role="progressbar"
-                                    aria-label={limit.label}
-                                    aria-valuemin={0}
-                                    aria-valuemax={100}
-                                    aria-valuenow={limit.percent}
-                                    className="h-2 w-full overflow-hidden rounded-full bg-muted"
-                                >
-                                    <div
-                                        className={cn(
-                                            'h-full rounded-full',
-                                            limitColor(limit.percent),
-                                        )}
-                                        style={{ width: `${limit.percent}%` }}
-                                    />
-                                </div>
-                                {limit.percent >= 90 && (
-                                    <p
-                                        role="status"
-                                        className="text-xs text-red-500"
-                                    >
-                                        {limit.resets === null
-                                            ? t(
-                                                  'limit_usage.near_limit_no_time',
-                                              )
-                                            : t('limit_usage.near_limit', {
-                                                  time: formatReset(
-                                                      limit.resets,
-                                                  ),
-                                              })}
-                                    </p>
-                                )}
-                            </div>
-                        );
-                    })}
-                </div>
-            ) : limitsPending ? (
-                <p className="text-xs text-muted-foreground">
-                    {t('usage_dialog.reading_usage')}
-                </p>
-            ) : (
-                <div className="flex items-center gap-3 border-t pt-4 text-xs">
-                    <div
-                        role="progressbar"
-                        aria-label={t('usage_dialog.7_day_usage_of', {
-                            name: label,
-                        })}
-                        aria-valuemin={0}
-                        aria-valuemax={100}
-                        aria-valuenow={Math.round(share * 100)}
-                        className="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-muted"
-                    >
-                        <div
-                            className={cn(
-                                'h-full rounded-full transition-[width] duration-300 motion-reduce:transition-none',
-                                CLI_COLORS[usage.cli].bar,
-                            )}
-                            style={{ width: `${share * 100}%` }}
-                        />
-                    </div>
-                    <span className="shrink-0 text-muted-foreground">
-                        {t('usage_dialog.percent_of7_day', {
-                            percent: Math.round(share * 100),
-                        })}
-                        {usage.models.length > 0 &&
-                            ` · ${usage.models.join(', ')}`}
-                    </span>
-                </div>
-            )}
-        </li>
     );
 }

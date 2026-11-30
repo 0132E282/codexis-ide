@@ -152,6 +152,82 @@ pub struct PullRequest {
     pub url: String,
 }
 
+/// A read-only GitHub pull request returned by `gh pr list`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GithubPullRequest {
+    pub number: u64,
+    pub title: String,
+    pub url: String,
+    pub state: String,
+    #[serde(deserialize_with = "deserialize_github_author")]
+    pub author: String,
+    pub body: String,
+    pub base_ref_name: String,
+    pub head_ref_name: String,
+    pub is_draft: bool,
+    pub updated_at: String,
+}
+
+fn deserialize_github_author<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let author = Value::deserialize(deserializer)?;
+    Ok(author
+        .get("login")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string())
+}
+
+/// Counts and pull requests shown in the GitHub Pull Requests screen.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GithubPullRequests {
+    pub status: GithubStatus,
+    pub repo: Option<RepoRef>,
+    pub all_count: usize,
+    pub open_count: usize,
+    pub merged_count: usize,
+    pub pull_requests: Vec<GithubPullRequest>,
+}
+
+/// A file changed by a GitHub pull request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GithubPullRequestFile {
+    pub path: String,
+    pub additions: u64,
+    pub deletions: u64,
+    pub change_type: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct GithubPullRequestFiles {
+    #[serde(default)]
+    files: Vec<GithubPullRequestFile>,
+}
+
+/// Parse the changed file list returned by `gh pr view --json files`.
+pub fn parse_github_pull_request_files(json: &str) -> Option<Vec<GithubPullRequestFile>> {
+    serde_json::from_str::<GithubPullRequestFiles>(json)
+        .ok()
+        .map(|reply| reply.files)
+}
+
+/// Parse `gh pr list --state all` output and discard non-github.com links.
+pub fn parse_github_pull_requests(json: &str) -> Option<Vec<GithubPullRequest>> {
+    serde_json::from_str::<Vec<GithubPullRequest>>(json)
+        .ok()
+        .map(|pull_requests| {
+            pull_requests
+                .into_iter()
+                .filter(|pull| pull.url.starts_with("https://github.com/"))
+                .collect()
+        })
+}
+
 /// The first pull request of the JSON `gh pr list --json number,title,url` prints; None when the list is empty or is not that JSON.
 /// Only `https://github.com/` links are kept, so the rail never opens another address.
 pub fn parse_pull_request(json: &str) -> Option<PullRequest> {
@@ -170,6 +246,7 @@ pub enum GithubStatus {
     NoCli,
     SignedOut,
     NoRemote,
+    Failed,
 }
 
 #[cfg(test)]

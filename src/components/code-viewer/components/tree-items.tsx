@@ -85,7 +85,8 @@ const TreeRow = memo(function TreeRow({
                 style={{ paddingLeft: `${depth * 12 + 8}px` }}
                 className={cn(
                     'flex w-full items-center gap-1.5 rounded-sm py-1 pr-2 text-left text-sm hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
-                    isSelected && 'bg-accent text-accent-foreground',
+                    isSelected &&
+                        'bg-accent text-accent-foreground ring-1 ring-inset ring-primary/20',
                     isMarked &&
                         'bg-primary/15 text-foreground ring-1 ring-primary/40',
                 )}

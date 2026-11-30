@@ -4,7 +4,6 @@ import {
     CHANGES_PANEL_DEFAULT_WIDTH,
     CHAT_OPEN_WIDTH,
     FILE_PANEL_DEFAULT_WIDTH,
-    SIDEBAR_WIDTH,
     TREE_MAX_WIDTH,
 } from '@/components/code-viewer/constants';
 
@@ -14,17 +13,16 @@ const CHAT_MIN_WIDTH = 288;
 /** * Widths of the file and tree columns. Either can be dragged out to the full width: the chat then shrinks, and closes once it is too narrow to use. */
 export function usePanelWidths(
     chatCollapsed: boolean,
+    availableWidth: number,
+    hasMeasuredWidth: boolean,
     treeEdge: 'leading' | 'trailing' = 'leading',
 ) {
     const chatReserve = chatCollapsed ? 0 : CHAT_MIN_WIDTH;
-    // * The tree may grow only while a file column (320 at least) and a usable chat still fit beside it.
+    // * The tree may grow only while a file column (320 at least) and a usable chat still fit in the viewer's actual column.
     const treeMax = () =>
         Math.max(
             256,
-            Math.min(
-                TREE_MAX_WIDTH,
-                window.innerWidth - SIDEBAR_WIDTH - 320 - chatReserve,
-            ),
+            Math.min(TREE_MAX_WIDTH, availableWidth - 320 - chatReserve),
         );
     const treeWidth = useResizableWidth(
         'ai-chat.width.tree',
@@ -35,9 +33,8 @@ export function usePanelWidths(
         // * The tree on the left of the editor is dragged by its right edge.
         treeEdge,
     );
-    // * The room a column may take: the window less the sidebar and the tree as it is now, and less a usable chat while the chat is open.
-    const columnMax = () =>
-        window.innerWidth - SIDEBAR_WIDTH - treeWidth.width - chatReserve;
+    // * The room a column may take: the viewer's measured width less the tree and a usable chat while the chat is open.
+    const columnMax = () => availableWidth - treeWidth.width - chatReserve;
     const fileWidth = useResizableWidth(
         'ai-chat.width.file',
         FILE_PANEL_DEFAULT_WIDTH,
@@ -59,18 +56,38 @@ export function usePanelWidths(
 
     // * Mounted with the chat open, or the chat was opened again: the columns (only in memory, the saved widths stay) give the chat the room it needs, or it would be squeezed shut at once and leave a gap.
     const wasCollapsed = useRef(true);
+    const availableWidthRef = useRef(availableWidth);
+    const treePanelWidth = treeWidth.width;
+    const shrinkTreeTo = treeWidth.shrinkTo;
+    const shrinkFileTo = fileWidth.shrinkTo;
+    const shrinkChangesTo = changesWidth.shrinkTo;
 
     useEffect(() => {
-        if (wasCollapsed.current && !chatCollapsed) {
-            const room = window.innerWidth - SIDEBAR_WIDTH - CHAT_OPEN_WIDTH;
+        availableWidthRef.current = availableWidth;
+    }, [availableWidth]);
 
-            treeWidth.shrinkTo(room - 320);
-            fileWidth.shrinkTo(room - Math.min(treeWidth.width, room - 320));
-            changesWidth.shrinkTo(room - Math.min(treeWidth.width, room - 320));
+    useEffect(() => {
+        if (!hasMeasuredWidth) {
+            return;
+        }
+
+        if (wasCollapsed.current && !chatCollapsed) {
+            const room = availableWidthRef.current - CHAT_OPEN_WIDTH;
+
+            shrinkTreeTo(room - 320);
+            shrinkFileTo(room - Math.min(treePanelWidth, room - 320));
+            shrinkChangesTo(room - Math.min(treePanelWidth, room - 320));
         }
 
         wasCollapsed.current = chatCollapsed;
-    }, [chatCollapsed, fileWidth, changesWidth, treeWidth]);
+    }, [
+        hasMeasuredWidth,
+        chatCollapsed,
+        shrinkTreeTo,
+        treePanelWidth,
+        shrinkFileTo,
+        shrinkChangesTo,
+    ]);
 
     return { fileWidth, changesWidth, treeWidth };
 }

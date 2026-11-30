@@ -1,10 +1,12 @@
-//! What the Claude CLI says about shell commands run in the background, as a [`BackgroundChange`].
+//! What the Claude CLI says about shell commands and workflows run in the background, as a [`BackgroundChange`].
 //! Measured on claude 2.1.319 (`docs/system/background-tasks.md` 2.1): `system` lines `task_started`, `task_updated`, `task_notification` and `background_tasks_changed`; there is no process id, only a task id. A lone `Bash` tool call creates nothing: only `task_started` does.
 
 use crate::background::{BackgroundChange, TaskState};
 
 /// The `task_type` of a shell command run in the background.
 const SHELL_TASK_TYPE: &str = "local_bash";
+/// The `task_type` of a workflow script (`Workflow` tool); its row comes from the sub-agent event of its call.
+const WORKFLOW_TASK_TYPE: &str = "local_workflow";
 
 /// `killed` and `stopped` were measured; the others are assumed until the CLI is seen finishing a command by itself, and any other value is ignored.
 fn state_of(status: &str) -> Option<TaskState> {
@@ -47,6 +49,12 @@ pub fn change(line: &str) -> Option<BackgroundChange> {
                     .to_string(),
             })
         }
+        "task_started" if value["task_type"] == WORKFLOW_TASK_TYPE => {
+            Some(BackgroundChange::Attach {
+                id: string(&value["tool_use_id"])?,
+                handle: string(&value["task_id"])?,
+            })
+        }
         "task_updated" => Some(BackgroundChange::Finished {
             handle: string(&value["task_id"])?,
             state: state_of(value["patch"]["status"].as_str()?)?,
@@ -59,7 +67,9 @@ pub fn change(line: &str) -> Option<BackgroundChange> {
             handles: value["tasks"]
                 .as_array()?
                 .iter()
-                .filter(|task| task["task_type"] == SHELL_TASK_TYPE)
+                .filter(|task| {
+                    task["task_type"] == SHELL_TASK_TYPE || task["task_type"] == WORKFLOW_TASK_TYPE
+                })
                 .filter_map(|task| string(&task["task_id"]))
                 .collect(),
         }),

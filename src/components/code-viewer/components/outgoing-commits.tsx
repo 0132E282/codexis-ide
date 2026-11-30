@@ -70,7 +70,7 @@ export function OutgoingCommits({
 
     return (
         <div className="shrink-0 border-b text-sm">
-            <div className="flex h-12 items-center gap-1 px-3">
+            <div className="flex h-12 items-center gap-1 bg-sidebar/40 px-3">
                 <button
                     type="button"
                     aria-expanded={open}
@@ -85,7 +85,7 @@ export function OutgoingCommits({
                     <span className="truncate">
                         {t('changes_panel.outgoing')}
                     </span>
-                    <span className="text-muted-foreground tabular-nums">
+                    <span className="rounded-sm bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground tabular-nums">
                         {commits.length}
                     </span>
                 </button>

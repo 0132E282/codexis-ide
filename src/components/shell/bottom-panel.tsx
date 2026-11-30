@@ -1,16 +1,19 @@
-import { Columns2, Plus, Trash2, X } from 'lucide-react';
+import { Columns2, Plus, RotateCw, Trash2, X } from 'lucide-react';
 import { useState } from 'react';
 import {
     ActivityTerminal,
+    listShellIds,
     useTerminalSessions,
 } from '@/components/ai-chat/activity-terminal';
 import { DataPane } from '@/components/shell/data-pane';
 import { GitHistoryPane } from '@/components/shell/git-history-pane';
 import { PanelMenu } from '@/components/shell/panel-menu';
 import { PlansPane } from '@/components/shell/plans-pane';
+import { PullRequestsScreen } from '@/components/shell/pull-requests-screen';
 import { BackgroundTasksPane } from '@/components/shell/background-tasks-pane';
 import type { useBackgroundTasks } from '@/components/shell/chat/use-background-tasks';
 import { Button } from '@/components/ui/button';
+import { useConfirm } from '@/hooks/use-confirm';
 import type {
     DockedPlacement,
     PanelPlacement,
@@ -25,10 +28,10 @@ export type TerminalCommand = {
 };
 
 export type BottomTab =
-    'background' | 'terminal' | 'history' | 'plans' | 'data';
+    'background' | 'terminal' | 'history' | 'pull_requests' | 'plans' | 'data';
 
 const ACTION_STYLE =
-    'size-7 text-zinc-500 hover:bg-zinc-200 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100';
+    'size-7 text-muted-foreground hover:bg-accent hover:text-foreground';
 
 /** The panel under the project: one tab bar (background tasks, terminal, git history) over the tab shown, like an editor's bottom panel. */
 export function BottomPanel({
@@ -76,10 +79,38 @@ export function BottomPanel({
     /** Moves the whole panel into a separate window; absent in that window itself (and then the placement menu is hidden too). */
     onDetach?: () => void;
 }) {
-    const sessions = useTerminalSessions(onClose, root);
+    const { confirm, dialog } = useConfirm();
     const [doneCommand, setDoneCommand] = useState<TerminalCommand | null>(
         null,
     );
+    const [terminalStarted, setTerminalStarted] = useState(tab === 'terminal');
+    const [pullRequestsRefreshSequence, setPullRequestsRefreshSequence] =
+        useState(0);
+
+    const closePanel = async () => {
+        const activeShellCount = listShellIds().length;
+
+        if (tab !== 'terminal' || activeShellCount === 0) {
+            onClose();
+
+            return;
+        }
+
+        if (
+            await confirm({
+                title: t('activity_terminal.close_panel_confirm_title'),
+                description: t(
+                    'activity_terminal.close_panel_confirm_description',
+                    { count: activeShellCount },
+                ),
+                action: t('activity_terminal.close_panel_confirm_action'),
+            })
+        ) {
+            onClose();
+        }
+    };
+
+    const sessions = useTerminalSessions(closePanel, root);
 
     if (terminalCommand != null && terminalCommand !== doneCommand) {
         setDoneCommand(terminalCommand);
@@ -93,8 +124,6 @@ export function BottomPanel({
     const { tasks, failed, stopTask, clearFinished } = background;
     const hasFinished = tasks.some((task) => task.state !== 'running');
     // * The shells start with the first visit to the Terminal tab and then stay alive while another tab is shown.
-    const [terminalStarted, setTerminalStarted] = useState(tab === 'terminal');
-
     if (tab === 'terminal' && !terminalStarted) {
         setTerminalStarted(true);
     }
@@ -103,6 +132,7 @@ export function BottomPanel({
         { id: 'background', label: t('background_tasks.title') },
         { id: 'terminal', label: 'Terminal' },
         { id: 'history', label: t('history.title') },
+        { id: 'pull_requests', label: t('github_pr.title') },
         { id: 'plans', label: t('plans.title') },
         { id: 'data', label: t('data_pane.title') },
     ];
@@ -110,11 +140,11 @@ export function BottomPanel({
     return (
         <section
             aria-label={t('bottom_panel.label')}
-            className="flex h-full min-h-0 flex-col bg-zinc-50 text-zinc-800 dark:bg-zinc-950 dark:text-zinc-200"
+            className="flex h-full min-h-0 flex-col bg-background text-foreground"
         >
             <header
                 data-float-drag
-                className="@container flex h-9 shrink-0 items-center justify-between gap-1 border-b border-zinc-200 px-2 text-xs dark:border-zinc-800"
+                className="@container flex h-9 shrink-0 items-center justify-between gap-1 border-b bg-sidebar/40 px-2 text-xs"
             >
                 <div
                     role="tablist"
@@ -129,9 +159,9 @@ export function BottomPanel({
                             aria-selected={tab === item.id}
                             onClick={() => onTabChange(item.id)}
                             className={cn(
-                                'flex h-full min-w-0 shrink items-center truncate border-b-2 px-1.5 text-zinc-500 @md:px-2 hover:text-zinc-900 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dark:text-zinc-400 dark:hover:text-zinc-100',
+                                'flex h-full min-w-0 shrink items-center truncate border-b-2 px-1.5 text-muted-foreground @md:px-2 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
                                 tab === item.id
-                                    ? 'border-zinc-900 font-medium text-zinc-900 dark:border-zinc-100 dark:text-zinc-100'
+                                    ? 'border-primary font-medium text-foreground'
                                     : 'border-transparent',
                             )}
                         >
@@ -163,8 +193,7 @@ export function BottomPanel({
                                 onClick={() => sessions.divide(sessions.active)}
                                 className={cn(
                                     ACTION_STYLE,
-                                    sessions.split !== null &&
-                                        'bg-zinc-200 dark:bg-zinc-800',
+                                    sessions.split !== null && 'bg-accent',
                                 )}
                             >
                                 <Columns2 aria-hidden="true" />
@@ -183,6 +212,23 @@ export function BottomPanel({
                         >
                             <Trash2 aria-hidden="true" />
                         </Button>
+                    ) : tab === 'pull_requests' ? (
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            title={t('github_pr.refresh')}
+                            aria-label={t('github_pr.refresh')}
+                            disabled={!root}
+                            onClick={() =>
+                                setPullRequestsRefreshSequence(
+                                    (sequence) => sequence + 1,
+                                )
+                            }
+                            className={ACTION_STYLE}
+                        >
+                            <RotateCw aria-hidden="true" />
+                        </Button>
                     ) : null}
                     {onDetach !== undefined && (
                         <PanelMenu
@@ -199,7 +245,7 @@ export function BottomPanel({
                         variant="ghost"
                         size="icon"
                         aria-label={t('bottom_panel.close')}
-                        onClick={onClose}
+                        onClick={() => void closePanel()}
                         className={ACTION_STYLE}
                     >
                         <X aria-hidden="true" />
@@ -223,6 +269,12 @@ export function BottomPanel({
                         onClearFile={onClearHistoryPath}
                     />
                 )}
+                {tab === 'pull_requests' && (
+                    <PullRequestsScreen
+                        root={root ?? null}
+                        refreshSequence={pullRequestsRefreshSequence}
+                    />
+                )}
                 {tab === 'plans' && (
                     <PlansPane
                         key={root}
@@ -239,6 +291,7 @@ export function BottomPanel({
                     />
                 )}
             </div>
+            {dialog}
         </section>
     );
 }

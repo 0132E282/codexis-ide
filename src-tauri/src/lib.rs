@@ -33,6 +33,7 @@ pub mod relay;
 pub mod remote;
 pub mod run_log;
 pub mod seeders;
+pub mod session_cleanup;
 pub mod session_rail;
 pub mod settings;
 pub mod speech;
@@ -113,6 +114,8 @@ pub fn run() {
             commands::session_rail::session_rail_environment,
             commands::session_rail::session_rail_outputs,
             commands::session_rail::session_rail_github,
+            commands::session_rail::session_rail_github_pull_requests,
+            commands::session_rail::session_rail_github_pull_request_files,
             commands::session_rail::session_rail_usage,
             commands::files::local_put_file,
             commands::files::workspace_rename,
@@ -166,6 +169,7 @@ pub fn run() {
             commands::auth::auth_status,
             commands::auth::auth_status_profile,
             commands::auth::claude_usage_profile,
+            commands::auth::codex_usage_profile,
             commands::auth::auth_login,
             commands::auth::auth_submit_code,
             commands::auth::auth_cancel_login,
@@ -189,6 +193,9 @@ pub fn run() {
             commands::activity::plan_save_to_project,
             commands::storage::storage_usage,
             commands::storage::storage_cleanup,
+            commands::system::machine_resources_snapshot,
+            commands::session_cleanup::session_cleanup_list,
+            commands::session_cleanup::session_cleanup_delete,
             profiles::profiles_list,
             profiles::profile_add,
             profiles::profile_remove,

@@ -55,7 +55,7 @@ function FileTabsBar({
 
     return (
         // * The side groups never shrink; the tab strip takes what is left and scrolls, so buttons and tabs cannot overlap.
-        <div className="flex h-12 shrink-0 items-center gap-1 border-b px-2">
+        <div className="flex h-12 shrink-0 items-center gap-1 border-b bg-sidebar/40 px-2">
             {tabsStart !== undefined && (
                 <div className="flex shrink-0 items-center bg-background pr-1">
                     {tabsStart}
@@ -109,7 +109,7 @@ function FileTabsBar({
                                             'ring-2 ring-ring',
                                         'group flex h-8 max-w-48 shrink-0 items-center gap-1.5 rounded-lg pr-1 pl-2 text-sm transition-colors duration-150 motion-reduce:transition-none',
                                         active
-                                            ? 'bg-muted text-foreground'
+                                            ? 'bg-accent text-accent-foreground ring-1 ring-inset ring-primary/20'
                                             : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground',
                                     )}
                                 >

@@ -227,7 +227,7 @@ export function BackgroundTasksPane({
                     <div
                         role="tablist"
                         aria-label={t('background_tasks.categories')}
-                        className="flex shrink-0 items-center gap-1 overflow-x-auto border-b px-3 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                        className="flex shrink-0 items-center gap-1 overflow-x-auto border-b bg-sidebar/40 px-3 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
                     >
                         {categories.map((item) => (
                             <button

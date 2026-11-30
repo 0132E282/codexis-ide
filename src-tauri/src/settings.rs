@@ -22,6 +22,9 @@ const MAX_VOICE_CHARS: usize = 200;
 const MAX_URL_CHARS: usize = 200;
 /// Largest `storageWarnMultiplier`.
 pub const MAX_WARN_MULTIPLIER: u32 = 100;
+/// Smallest and largest supported terminal font size in points.
+pub const MIN_TERMINAL_FONT_SIZE: u32 = 10;
+pub const MAX_TERMINAL_FONT_SIZE: u32 = 24;
 /// Slowest and fastest reading speed, in percent.
 pub const MIN_VOICE_RATE: u32 = 80;
 pub const MAX_VOICE_RATE: u32 = 125;
@@ -104,6 +107,10 @@ pub struct ChatSettings {
     pub storage_warnings: bool,
     /// The warning limits are multiplied by this (1 to 100); 0 = not chosen (1).
     pub storage_warn_multiplier: u32,
+    /// Terminal font size in points; defaults to 12.
+    pub terminal_font_size: u32,
+    /// Open new chats in a Git worktree by default.
+    pub default_worktree: bool,
 }
 
 impl Default for ChatSettings {
@@ -132,6 +139,8 @@ impl Default for ChatSettings {
             plans_dir: String::new(),
             storage_warnings: true,
             storage_warn_multiplier: 0,
+            terminal_font_size: 12,
+            default_worktree: false,
         }
     }
 }
@@ -154,6 +163,10 @@ impl ChatSettings {
 
     fn multiplier_valid(multiplier: u32) -> bool {
         multiplier <= MAX_WARN_MULTIPLIER
+    }
+
+    fn terminal_font_size_valid(font_size: u32) -> bool {
+        (MIN_TERMINAL_FONT_SIZE..=MAX_TERMINAL_FONT_SIZE).contains(&font_size)
     }
 
     fn validate(&self) -> Result<(), SettingsError> {
@@ -212,6 +225,7 @@ impl ChatSettings {
 
         let storage_ok = Self::plans_dir_valid(&self.plans_dir)
             && Self::multiplier_valid(self.storage_warn_multiplier);
+        let terminal_font_size_ok = Self::terminal_font_size_valid(self.terminal_font_size);
 
         cli_ok
             && language_ok
@@ -221,6 +235,7 @@ impl ChatSettings {
             && lengths_ok
             && speech_ok
             && storage_ok
+            && terminal_font_size_ok
     }
 
     fn rate_valid(rate: u32) -> bool {
@@ -318,6 +333,9 @@ impl ChatSettings {
         }
         if !Self::multiplier_valid(self.storage_warn_multiplier) {
             self.storage_warn_multiplier = 0;
+        }
+        if !Self::terminal_font_size_valid(self.terminal_font_size) {
+            self.terminal_font_size = defaults.terminal_font_size;
         }
         if !Self::speech_valid("", &self.vieneu_url) {
             self.vieneu_url.clear();

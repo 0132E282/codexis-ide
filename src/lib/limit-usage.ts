@@ -17,6 +17,14 @@ const MONTHS = [
 
 // * `/usage` prints "Nov 5 at 12:30am (Asia/Saigon)"; shown as "00:30 5/11", or as printed when the text is not in that shape.
 export const formatReset = (resets: string): string => {
+    const timestamp = Date.parse(resets);
+    if (!Number.isNaN(timestamp)) {
+        return new Date(timestamp).toLocaleString('vi', {
+            dateStyle: 'short',
+            timeStyle: 'short',
+        });
+    }
+
     const match = /^(\w{3}) (\d{1,2}) at (\d{1,2})(?::(\d{2}))?(am|pm)/i.exec(
         resets,
     );

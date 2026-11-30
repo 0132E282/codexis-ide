@@ -19,6 +19,16 @@ export const shellSettingsEnglish: Record<string, string> = {
     'advanced_tab.cli_default': 'CLI default',
     'advanced_tab.codex_model': 'Codex model',
     'advanced_tab.default_cli': 'Default CLI',
+    'advanced_tab.default_cli_hint':
+        'New chats use this CLI. Existing conversations keep their last-used CLI.',
+    'advanced_tab.terminal_font_size': 'Terminal font size',
+    'advanced_tab.terminal_font_size_hint':
+        'Text size used in terminal panels (10–24 pt).',
+    'advanced_tab.default_worktree': 'Default worktree',
+    'advanced_tab.default_worktree_off': 'Use the project folder',
+    'advanced_tab.default_worktree_on': 'Create an isolated worktree',
+    'advanced_tab.default_worktree_hint':
+        'Use this choice for new chats. You can change it for each chat.',
     'advanced_tab.display_language_of_the':
         'Display language of the interface.',
     'advanced_tab.language': 'Language',
@@ -82,6 +92,9 @@ export const shellSettingsEnglish: Record<string, string> = {
     'rules_tab.no_rules_files_yet': 'No rules files yet.',
     'settings_dialog.advanced': 'Advanced',
     'settings_dialog.advanced_settings': 'Advanced settings',
+    'settings_dialog.agents': 'Agents',
+    'settings_dialog.back_to_sections': 'Back to sections',
+    'settings_dialog.connections': 'Connections',
     'character_tab.could_not_load_github':
         'Could not load the GitHub picture. The name was filled in.',
     'character_tab.use_github_profile': 'Use GitHub profile',
@@ -89,8 +102,24 @@ export const shellSettingsEnglish: Record<string, string> = {
     'settings_dialog.character_advanced_options_skills':
         'Profile, advanced options, skills, agents, MCP, rules and hooks.',
     'settings_dialog.character_settings': 'Profile settings',
+    'settings_dialog.group_ai_agents': 'AI & Agents',
+    'settings_dialog.group_connections': 'Connections',
+    'settings_dialog.group_developer_tools': 'Developer tools',
+    'settings_dialog.group_general': 'General',
+    'settings_dialog.hooks': 'Hooks',
+    'settings_dialog.mcp': 'MCP servers',
+    'settings_dialog.no_search_results': 'No settings match your search.',
+    'settings_dialog.open_onboarding': 'Show setup guide',
+    'settings_dialog.rules': 'Rules',
+    'settings_dialog.search_field_results': 'Matching fields',
+    'settings_dialog.search_keyboard_hint':
+        'When matching setting fields appear, press Enter to open the first result.',
+    'settings_dialog.search_placeholder': 'Search settings…',
+    'settings_dialog.search_sections': 'Search settings and fields',
     'settings_dialog.saving': 'Saving...',
     'settings_dialog.settings_sections': 'Settings sections',
+    'settings_dialog.skills': 'Skills',
+    'settings_dialog.title': 'Settings',
     'skill_tab.no_skills_configured_yet': 'No skills configured yet.',
     'tool_table.filter_by_name': 'Filter by name...',
     'tool_table.no_items_match_the': 'No items match the filter.',
@@ -118,6 +147,13 @@ export const shellSettingsEnglish: Record<string, string> = {
     'errors.auth.command_failed': 'Could not run `{value}`.',
     'errors.auth.status_failed': 'Could not read the sign-in status.',
     'errors.auth.usage_failed': 'Could not read the usage.',
+    'errors.session_cleanup.invalid_provider':
+        'Only Codex and Claude session history is supported.',
+    'errors.session_cleanup.confirm_required':
+        'Confirm before deleting sessions.',
+    'errors.session_cleanup.scan_failed': 'Could not read the session list.',
+    'errors.session_cleanup.delete_failed':
+        'Could not delete the selected sessions.',
     'errors.auth.login_failed': 'Could not start the sign-in.',
     'errors.auth.code_rejected':
         'The authorization code is wrong or has expired.',

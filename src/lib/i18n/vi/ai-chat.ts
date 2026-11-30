@@ -3,6 +3,10 @@ export const aiChatVietnamese: Record<string, string> = {
     'activity_terminal.add_terminal': 'Thêm terminal',
     'activity_terminal.close_terminal': 'Đóng terminal',
     'activity_terminal.close_title': 'Đóng {title}',
+    'activity_terminal.close_panel_confirm_title': 'Đóng bảng terminal?',
+    'activity_terminal.close_panel_confirm_description':
+        'Đóng bảng này sẽ dừng {count} phiên terminal đang hoạt động. Không thể hoàn tác.',
+    'activity_terminal.close_panel_confirm_action': 'Đóng bảng terminal',
     'activity_terminal.sessions': 'Phiên terminal',
     'activity_terminal.shell_exited': 'Shell đã thoát',
     'activity_terminal.split_terminal': 'Chia đôi terminal',

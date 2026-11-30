@@ -4,6 +4,8 @@ import { Columns2, SquareTerminal, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { TREE_PATH_MIME } from '@/components/code-viewer/constants';
 import { ide, onTerminalData, onTerminalExit } from '@/lib/ide';
+import { ideSettings, SETTINGS_SAVED_EVENT } from '@/lib/ide-settings';
+import { useConfirm } from '@/hooks/use-confirm';
 import { cn } from '@/lib/utils';
 import { t, translateError } from '@/lib/i18n';
 
@@ -15,8 +17,8 @@ function shellQuote(path: string): string {
 }
 
 const THEME = {
-    dark: { background: '#09090b', foreground: '#e4e4e7' },
-    light: { background: '#fafafa', foreground: '#27272a' },
+    dark: { background: '#101010', foreground: '#f2f2f2' },
+    light: { background: '#f5f5f5', foreground: '#1a1a1a' },
 } as const;
 
 /** Unique per mount, so a shell that is still closing never shares its id with the one that replaces it. */
@@ -60,6 +62,7 @@ function ShellTerminal({
     adoptedId,
     root,
     visible,
+    fontSize,
     onEnded,
 }: {
     terminalId: number;
@@ -68,15 +71,27 @@ function ShellTerminal({
     root: string | undefined;
     /** Hidden terminals stay alive (their shell goes on) but are not drawn. */
     visible: boolean;
+    fontSize: number;
     onEnded: () => void;
 }) {
     const host = useRef<HTMLDivElement>(null);
+    const terminal = useRef<Terminal | null>(null);
+    const currentFontSize = useRef(fontSize);
     const refit = useRef<() => void>(() => undefined);
     const ended = useRef(onEnded);
 
     useEffect(() => {
         ended.current = onEnded;
     }, [onEnded]);
+
+    useEffect(() => {
+        currentFontSize.current = fontSize;
+
+        if (terminal.current !== null) {
+            terminal.current.options.fontSize = fontSize;
+            refit.current();
+        }
+    }, [fontSize]);
 
     useEffect(() => {
         if (visible) {
@@ -105,7 +120,7 @@ function ShellTerminal({
 
             const instance: Terminal = new xterm.Terminal({
                 cursorBlink: true,
-                fontSize: 12,
+                fontSize: currentFontSize.current,
                 fontFamily:
                     'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
                 scrollback: 5000,
@@ -113,6 +128,7 @@ function ShellTerminal({
                     ? THEME.dark
                     : THEME.light,
             });
+            terminal.current = instance;
             const fit = new addon.FitAddon();
 
             instance.loadAddon(fit);
@@ -218,6 +234,7 @@ function ShellTerminal({
                 }
 
                 instance.dispose();
+                terminal.current = null;
             };
 
             if (cancelled) {
@@ -453,8 +470,46 @@ export function ActivityTerminal({
     /** The tab is on screen; the shells stay alive when it is not. */
     visible: boolean;
 }) {
+    const [fontSize, setFontSize] = useState(12);
+    const { confirm, dialog } = useConfirm();
+
+    useEffect(() => {
+        let isMounted = true;
+        const loadFontSize = () =>
+            void ideSettings
+                .get()
+                .then((settings) => {
+                    if (isMounted) {
+                        setFontSize(settings.terminalFontSize);
+                    }
+                })
+                .catch(() => undefined);
+
+        loadFontSize();
+        window.addEventListener(SETTINGS_SAVED_EVENT, loadFontSize);
+
+        return () => {
+            isMounted = false;
+            window.removeEventListener(SETTINGS_SAVED_EVENT, loadFontSize);
+        };
+    }, []);
+
     const { terminals, active, split, partnerOf, remove, select, divide } =
         sessions;
+    const closeTerminal = async (id: number, title: string) => {
+        if (
+            await confirm({
+                title: t('activity_terminal.close_terminal_confirm_title'),
+                description: t(
+                    'activity_terminal.close_terminal_confirm_description',
+                    { title },
+                ),
+                action: t('activity_terminal.close_terminal_confirm_action'),
+            })
+        ) {
+            remove(id);
+        }
+    };
     const rowOf = (id: number) =>
         terminals.findIndex((terminal) => terminal.id === id);
     // * The group on screen: the active terminal and its partner; the later row of the two sits on the right.
@@ -485,7 +540,7 @@ export function ActivityTerminal({
         <section
             aria-label="Terminal"
             className={cn(
-                'flex h-full min-h-0 bg-zinc-50 text-zinc-800 dark:bg-zinc-950 dark:text-zinc-200',
+                'flex h-full min-h-0 bg-background text-foreground',
                 !visible && 'hidden',
             )}
         >
@@ -499,14 +554,14 @@ export function ActivityTerminal({
                                 terminal.id !== split &&
                                 'hidden',
                             // * The later one of the group on screen sits on the right, whichever of the two has the focus.
-                            index === shownGroupEnd &&
-                                'order-last border-l border-zinc-200 dark:border-zinc-800',
+                            index === shownGroupEnd && 'order-last border-l',
                         )}
                     >
                         <ShellTerminal
                             terminalId={terminal.id}
                             adoptedId={terminal.adoptedId}
                             root={terminal.root}
+                            fontSize={fontSize}
                             visible={
                                 visible &&
                                 (terminal.id === active ||
@@ -519,7 +574,7 @@ export function ActivityTerminal({
             </div>
             <ul
                 aria-label={t('activity_terminal.sessions')}
-                className="w-44 shrink-0 overflow-y-auto border-l border-zinc-200 py-1 text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-400"
+                className="w-44 shrink-0 overflow-y-auto border-l py-1 text-xs text-muted-foreground"
             >
                 {terminals.map((terminal, index) => {
                     const isActive = terminal.id === active;
@@ -531,12 +586,12 @@ export function ActivityTerminal({
                             className={cn(
                                 'group flex items-center',
                                 isActive &&
-                                    'bg-zinc-200 text-zinc-900 ring-1 ring-zinc-400 ring-inset dark:bg-zinc-800 dark:text-zinc-100 dark:ring-zinc-600',
+                                    'bg-accent text-accent-foreground ring-1 ring-border ring-inset',
                             )}
                         >
                             <span
                                 aria-hidden="true"
-                                className="w-4 shrink-0 pl-1.5 font-mono text-zinc-400"
+                                className="w-4 shrink-0 pl-1.5 font-mono text-muted-foreground"
                             >
                                 {connector}
                             </span>
@@ -554,14 +609,17 @@ export function ActivityTerminal({
                                     {terminal.title}
                                 </span>
                             </button>
-                            <span className="mr-1 hidden shrink-0 items-center group-focus-within:flex group-hover:flex">
+                            <span className="mr-1 flex shrink-0 items-center gap-0.5">
                                 <button
                                     type="button"
                                     aria-label={t(
                                         'activity_terminal.split_terminal',
                                     )}
+                                    title={t(
+                                        'activity_terminal.split_terminal',
+                                    )}
                                     onClick={() => divide(terminal.id)}
-                                    className="rounded-sm p-1 hover:bg-zinc-300 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dark:hover:bg-zinc-700"
+                                    className="rounded-sm p-1.5 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                                 >
                                     <Columns2
                                         aria-hidden="true"
@@ -576,8 +634,16 @@ export function ActivityTerminal({
                                             title: terminal.title,
                                         },
                                     )}
-                                    onClick={() => remove(terminal.id)}
-                                    className="rounded-sm p-1 hover:bg-zinc-300 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dark:hover:bg-zinc-700"
+                                    title={t('activity_terminal.close_title', {
+                                        title: terminal.title,
+                                    })}
+                                    onClick={() =>
+                                        void closeTerminal(
+                                            terminal.id,
+                                            terminal.title,
+                                        )
+                                    }
+                                    className="rounded-sm p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                                 >
                                     <Trash2
                                         aria-hidden="true"
@@ -589,6 +655,7 @@ export function ActivityTerminal({
                     );
                 })}
             </ul>
+            {dialog}
         </section>
     );
 }

@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils';
 
 // * Fixed row height (px) so the list can show only the rows in view.
 export const ROW_HEIGHT = 28;
+export const WORKSPACE_ROW_HEIGHT = 48;
 
 const TIME_UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
     ['year', 31_536_000],
@@ -33,10 +34,10 @@ function formatRelativeTime(timestamp: number): string {
 }
 
 const REF_STYLE: Record<string, string> = {
-    head: 'bg-sky-500/20 text-sky-700 dark:text-sky-300',
-    local: 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300',
-    remote: 'bg-violet-500/20 text-violet-700 dark:text-violet-300',
-    tag: 'bg-amber-500/20 text-amber-700 dark:text-amber-300',
+    head: 'bg-accent text-accent-foreground',
+    local: 'bg-muted text-muted-foreground',
+    remote: 'bg-secondary text-secondary-foreground',
+    tag: 'bg-muted text-muted-foreground',
 };
 
 const NOREPLY_EMAIL = /^(?:(\d+)\+)?([^@+\s]+)@users\.noreply\.github\.com$/i;
@@ -104,7 +105,7 @@ export function CommitAvatar({
                 referrerPolicy="no-referrer"
                 onError={() => setFailed(true)}
                 className={cn(
-                    'shrink-0 rounded-full bg-zinc-300 object-cover dark:bg-zinc-700',
+                    'shrink-0 rounded-full bg-muted object-cover',
                     sizeClassName,
                 )}
             />
@@ -115,7 +116,7 @@ export function CommitAvatar({
         <span
             aria-hidden="true"
             className={cn(
-                'flex shrink-0 items-center justify-center rounded-full bg-zinc-300 text-[10px] font-medium uppercase dark:bg-zinc-700',
+                'flex shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground text-[10px] font-medium uppercase',
                 sizeClassName,
             )}
         >
@@ -129,63 +130,98 @@ export const CommitRow = memo(function CommitRow({
     commit,
     ownAvatar,
     isOpen,
+    selectionMode = false,
     onToggle,
 }: {
     commit: GitCommit;
     ownAvatar: string;
     isOpen: boolean;
+    /** Selects a commit for the workspace detail pane instead of expanding it inline. */
+    selectionMode?: boolean;
     onToggle: (hash: string) => void;
 }) {
     return (
         <button
             type="button"
-            aria-expanded={isOpen}
+            aria-expanded={selectionMode ? undefined : isOpen}
+            aria-pressed={selectionMode ? isOpen : undefined}
             onClick={() => onToggle(commit.hash)}
-            style={{ height: ROW_HEIGHT }}
+            style={{
+                height: selectionMode ? WORKSPACE_ROW_HEIGHT : ROW_HEIGHT,
+            }}
             className={cn(
-                'flex w-full items-center gap-2 px-2 text-left hover:bg-zinc-200/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dark:hover:bg-zinc-800/60',
-                isOpen && 'bg-zinc-200/60 dark:bg-zinc-800/60',
+                'flex w-full items-center gap-2 px-2 text-left hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                selectionMode && 'py-1',
+                isOpen && 'bg-accent/60',
             )}
         >
-            {isOpen ? (
-                <ChevronDown aria-hidden="true" className="size-3.5 shrink-0" />
-            ) : (
-                <ChevronRight
-                    aria-hidden="true"
-                    className="size-3.5 shrink-0"
-                />
-            )}
+            {!selectionMode &&
+                (isOpen ? (
+                    <ChevronDown
+                        aria-hidden="true"
+                        className="size-3.5 shrink-0"
+                    />
+                ) : (
+                    <ChevronRight
+                        aria-hidden="true"
+                        className="size-3.5 shrink-0"
+                    />
+                ))}
             <CommitAvatar
                 key={commit.authorEmail}
                 name={commit.authorName}
                 email={commit.authorEmail}
                 ownAvatar={ownAvatar}
             />
-            <span className="min-w-0 flex-1 truncate">{commit.subject}</span>
-            {commit.refs.map((ref) => (
-                <span
-                    key={`${ref.kind}:${ref.name}`}
-                    className={cn(
-                        'shrink-0 rounded px-1.5 py-px text-[10px] font-medium',
-                        REF_STYLE[ref.kind],
-                    )}
-                >
-                    {ref.name}
+            {selectionMode ? (
+                <span className="flex min-w-0 flex-1 flex-col justify-center gap-0.5">
+                    <span className="truncate">{commit.subject}</span>
+                    <span className="flex min-w-0 items-center gap-2 text-muted-foreground">
+                        <span className="min-w-0 truncate">
+                            {parseGithubAuthor(commit.authorEmail)?.login ??
+                                commit.authorName}
+                        </span>
+                        <span className="shrink-0">
+                            {formatRelativeTime(commit.timestamp)}
+                        </span>
+                    </span>
                 </span>
-            ))}
-            <span
-                title={commit.authorName}
-                className="max-w-32 shrink-0 truncate text-muted-foreground"
-            >
-                {parseGithubAuthor(commit.authorEmail)?.login ??
-                    commit.authorName}
-            </span>
-            <span className="w-24 shrink-0 text-right text-muted-foreground">
-                {formatRelativeTime(commit.timestamp)}
-            </span>
-            <code className="w-14 shrink-0 text-muted-foreground">
-                {commit.shortHash}
-            </code>
+            ) : (
+                <span className="min-w-0 flex-1 truncate">
+                    {commit.subject}
+                </span>
+            )}
+            {!selectionMode &&
+                commit.refs.map((ref) => (
+                    <span
+                        key={`${ref.kind}:${ref.name}`}
+                        className={cn(
+                            'shrink-0 rounded px-1.5 py-px text-[10px] font-medium',
+                            REF_STYLE[ref.kind],
+                        )}
+                    >
+                        {ref.name}
+                    </span>
+                ))}
+            {!selectionMode && (
+                <>
+                    <span
+                        title={commit.authorName}
+                        className="max-w-32 shrink-0 truncate text-muted-foreground"
+                    >
+                        {parseGithubAuthor(commit.authorEmail)?.login ??
+                            commit.authorName}
+                    </span>
+                    <span className="w-24 shrink-0 text-right text-muted-foreground">
+                        {formatRelativeTime(commit.timestamp)}
+                    </span>
+                </>
+            )}
+            {!selectionMode && (
+                <code className="w-14 shrink-0 text-muted-foreground">
+                    {commit.shortHash}
+                </code>
+            )}
         </button>
     );
 });

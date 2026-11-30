@@ -119,31 +119,49 @@ export function LocalChanges({
     list: { files, git, error, refresh },
     onOpenFile,
     actions,
+    selectedPath: controlledSelectedPath,
+    onSelectedPathChange,
 }: {
     root: string;
     list: LocalChangeList;
     onOpenFile: (path: string) => void;
     actions: FileActions;
+    /** Controlled selection used by the Changes panel's file navigation. */
+    selectedPath?: string | null;
+    onSelectedPathChange?: (path: string | null) => void;
 }) {
     // * The file whose diff opens right under its row; the first of the list until one is picked (or when the picked one is gone); picking it again closes it.
-    const [picked, setPicked] = useState<string | null>(null);
-    const [isClosed, setIsClosed] = useState(false);
+    const [internalPicked, setInternalPicked] = useState<string | null>(null);
+    const [closedPath, setClosedPath] = useState<string | null>(null);
+    const isSelectionControlled = onSelectedPathChange !== undefined;
+    const picked = isSelectionControlled
+        ? (controlledSelectedPath ?? null)
+        : internalPicked;
     const selected = files?.find((file) => file.path === picked) ?? files?.[0];
+    const isClosed = selected?.path === closedPath;
+
+    const selectPath = (path: string | null) => {
+        if (isSelectionControlled) {
+            onSelectedPathChange(path);
+        } else {
+            setInternalPicked(path);
+        }
+    };
 
     const toggle = (path: string) => {
         if (selected?.path === path) {
-            setIsClosed((closed) => !closed);
+            setClosedPath(isClosed ? null : path);
 
             return;
         }
 
-        setPicked(path);
-        setIsClosed(false);
+        selectPath(path);
+        setClosedPath(null);
     };
 
     const show = (path: string) => {
-        setPicked(path);
-        setIsClosed(false);
+        selectPath(path);
+        setClosedPath(null);
     };
 
     const { confirm, dialog } = useConfirm();
@@ -184,7 +202,10 @@ export function LocalChanges({
 
     if (error !== null) {
         return (
-            <p role="alert" className="m-4 text-sm text-destructive">
+            <p
+                role="alert"
+                className="m-3 rounded-md border border-destructive/20 bg-destructive/5 px-3 py-4 text-center text-xs text-destructive"
+            >
                 {error}
             </p>
         );
@@ -196,7 +217,7 @@ export function LocalChanges({
 
     if (!git) {
         return (
-            <p className="m-4 text-sm text-muted-foreground">
+            <p className="m-3 rounded-md border border-dashed bg-sidebar/20 px-3 py-4 text-center text-xs text-muted-foreground">
                 {t('local_changes.this_folder_is_not')}
             </p>
         );
@@ -204,7 +225,7 @@ export function LocalChanges({
 
     if (files.length === 0) {
         return (
-            <p className="m-4 text-sm text-muted-foreground">
+            <p className="m-3 rounded-md border border-dashed bg-sidebar/20 px-3 py-4 text-center text-xs text-muted-foreground">
                 {t('local_changes.no_changes_since_the')}
             </p>
         );
@@ -248,8 +269,9 @@ export function LocalChanges({
                             >
                                 <div
                                     className={cn(
-                                        'flex items-center gap-1 pr-2 hover:bg-accent/50',
-                                        isSelected && 'bg-accent/60',
+                                        'flex items-center gap-1 pr-2 transition-colors hover:bg-accent/50',
+                                        isSelected &&
+                                            'bg-accent/60 ring-1 ring-inset ring-primary/25',
                                     )}
                                 >
                                     <button

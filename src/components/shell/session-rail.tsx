@@ -230,6 +230,7 @@ function GithubBlock({ github }: { github: RailGithub }) {
         no_cli: t('session_rail.github_no_cli'),
         signed_out: t('session_rail.github_signed_out'),
         no_remote: t('session_rail.github_no_remote'),
+        failed: t('github_pr.failed'),
     }[github.status];
 
     return (

@@ -14,10 +14,12 @@ pub mod language_server;
 pub mod plan;
 pub mod projects;
 pub mod remote;
+pub mod session_cleanup;
 pub mod session_rail;
 pub mod speech;
 mod state;
 pub mod storage;
+pub mod system;
 pub mod terminal;
 
 pub use state::{AppState, WORKSPACE_ENV};

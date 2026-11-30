@@ -1,7 +1,8 @@
 import { t } from '@/lib/i18n';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { FolderOpen } from 'lucide-react';
+import { FilePlus2, FolderOpen, Search } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { ResizeHandle } from '@/components/ai-chat/resize-handle';
 import { cn } from '@/lib/utils';
 import { QuickOpen } from '@/components/ai-chat/quick-open';
@@ -58,6 +59,7 @@ export function CodeViewer({
     aiSelection,
     onActiveFile,
     onEditorVisible,
+    onSendReviewNote,
     chatCollapsed = false,
     fillsColumn = false,
     active = true,
@@ -104,6 +106,8 @@ export function CodeViewer({
     onActiveFile?: (path: string | null) => void;
     /** * Whether the editor column (an open file or the change list) is showing; false leaves its room to the host. */
     onEditorVisible?: (visible: boolean) => void;
+    /** Sends a private review note to the current session, contextualized to the changed file. */
+    onSendReviewNote?: (path: string, note: string) => void;
     /** The chat is closed; when it opens again the columns make room for it. */
     chatCollapsed?: boolean;
     /** The host gives the viewer a column of its own width (a group of chats): an open file or the change list takes all of it next to the tree, and the host's handle sizes it. */
@@ -133,10 +137,38 @@ export function CodeViewer({
     // * No room is kept for the window buttons in fullscreen, nor where they are not over the window.
     const isFullscreen = useFullscreen() || !hasWindowButtons;
     const { copy: copyPath } = useCopyToClipboard();
+    const layoutRef = useRef<HTMLDivElement>(null);
+    const [availableWidth, setAvailableWidth] = useState(
+        () => window.innerWidth,
+    );
+    const [hasMeasuredWidth, setHasMeasuredWidth] = useState(false);
     const { fileWidth, changesWidth, treeWidth } = usePanelWidths(
         chatCollapsed,
+        availableWidth,
+        hasMeasuredWidth,
         treePlacement.placement === 'left' ? 'trailing' : 'leading',
     );
+
+    useEffect(() => {
+        const element = layoutRef.current;
+
+        if (element === null) {
+            return;
+        }
+
+        const observer = new ResizeObserver(([entry]) => {
+            const nextWidth = Math.floor(entry.contentRect.width);
+
+            setAvailableWidth((currentWidth) =>
+                currentWidth === nextWidth ? currentWidth : nextWidth,
+            );
+            setHasMeasuredWidth(true);
+        });
+
+        observer.observe(element);
+
+        return () => observer.disconnect();
+    }, []);
     const localRoot = repo.startsWith('local:') ? repo.slice(6) : null;
     // * The local repo is addressed by its full path; only the folder name is shown.
     const sourceName = localRoot
@@ -481,9 +513,7 @@ export function CodeViewer({
     // * The chat may be squeezed out by a wide file: give it its 22rem back before it takes the snippet.
     const askFromEditor = onAsk
         ? (reference: AskReference) => {
-              fileWidth.shrinkTo(
-                  window.innerWidth - 352 - 96 - treeWidth.width,
-              );
+              fileWidth.shrinkTo(availableWidth - 352 - 96 - treeWidth.width);
               onAsk(reference);
           }
         : undefined;
@@ -530,56 +560,217 @@ export function CodeViewer({
 
     return (
         <>
-            <span ref={viewerMarker} hidden />
-            {confirmDialog}
-            {removeDialog}
-            {treePlacement.placement === 'left' && treePanel}
-            <RenameDialog
-                path={renaming}
-                onClose={() => setRenaming(null)}
-                onRename={renameFile}
-            />
-            <QuickOpen
-                open={quickOpen}
-                onOpenChange={setQuickOpen}
-                paths={paths ?? []}
-                onPick={selectInTree}
-            />
-            {/* * Open file: its own column between the chat and the tree. */}
-            {showChanges && (
-                <ChangesPanel
-                    localRoot={localRoot}
-                    localChanges={localChanges}
-                    aiSelection={aiSelection}
-                    actions={fileActions}
-                    onOpenFile={openPath}
-                    width={changesWidth}
-                    isFilling={isFilling}
-                    startInset={
-                        tabsStart !== undefined &&
-                        (treePlacement.placement !== 'left' ||
-                            treeClosed === true) &&
-                        !isFullscreen
-                    }
-                    edge={
-                        treePlacement.placement === 'left'
-                            ? 'trailing'
-                            : 'leading'
-                    }
+            <div ref={layoutRef} className="flex min-h-0 min-w-0 flex-1">
+                <span ref={viewerMarker} hidden />
+                {confirmDialog}
+                {removeDialog}
+                {treePlacement.placement === 'left' && treePanel}
+                <RenameDialog
+                    path={renaming}
+                    onClose={() => setRenaming(null)}
+                    onRename={renameFile}
                 />
-            )}
-            {selected !== null && !showChanges && (
-                <section
-                    aria-label={t('code_viewer.file_content')}
-                    style={isFilling ? undefined : { width: fileWidth.width }}
-                    className={cn(
-                        '@container relative hidden min-h-0 max-w-full min-w-0 flex-col overflow-hidden lg:flex [&>*]:@max-[10rem]:hidden',
-                        // * With its own width it still gives way when the room is smaller (a group of chats, a wide column): it would spill over the chat otherwise.
-                        isFilling ? 'flex-1' : 'shrink',
-                        treePlacement.placement !== 'left' && 'border-l',
-                    )}
-                >
-                    {!isFilling && (
+                <QuickOpen
+                    open={quickOpen}
+                    onOpenChange={setQuickOpen}
+                    paths={paths ?? []}
+                    onPick={selectInTree}
+                />
+                {/* * Open file: its own column between the chat and the tree. */}
+                {showChanges && (
+                    <ChangesPanel
+                        localRoot={localRoot}
+                        branch={branch}
+                        localChanges={localChanges}
+                        aiSelection={aiSelection}
+                        actions={fileActions}
+                        onOpenFile={openPath}
+                        onSendReviewNote={onSendReviewNote}
+                        width={changesWidth}
+                        isFilling={isFilling}
+                        startInset={
+                            tabsStart !== undefined &&
+                            (treePlacement.placement !== 'left' ||
+                                treeClosed === true) &&
+                            !isFullscreen
+                        }
+                        edge={
+                            treePlacement.placement === 'left'
+                                ? 'trailing'
+                                : 'leading'
+                        }
+                    />
+                )}
+                {selected !== null && !showChanges && (
+                    <section
+                        aria-label={t('code_viewer.file_content')}
+                        style={
+                            isFilling ? undefined : { width: fileWidth.width }
+                        }
+                        className={cn(
+                            '@container relative hidden min-h-0 max-w-full min-w-0 flex-col overflow-hidden lg:flex [&>*]:@max-[10rem]:hidden',
+                            // * With its own width it still gives way when the room is smaller (a group of chats, a wide column): it would spill over the chat otherwise.
+                            isFilling ? 'flex-1' : 'shrink',
+                            treePlacement.placement !== 'left' && 'border-l',
+                        )}
+                    >
+                        {!isFilling && (
+                            <ResizeHandle
+                                label={t('code_viewer.resize_file_panel')}
+                                className={
+                                    treePlacement.placement === 'left'
+                                        ? 'right-0 left-auto translate-x-0'
+                                        : 'translate-x-0'
+                                }
+                                {...fileWidth.handleProps}
+                            />
+                        )}
+                        <FileTabs
+                            tabs={tabs}
+                            selected={selected}
+                            previewTab={previewTab}
+                            dirtyPaths={dirtyPaths}
+                            actions={fileActions}
+                            tabsStart={tabsStart}
+                            tabsEnd={tabsEnd}
+                            tools={
+                                <EditorToolbar
+                                    preview={preview}
+                                    onPreviewChange={setPreview}
+                                    showPreviewSwitch={
+                                        isMarkdown &&
+                                        content !== null &&
+                                        proposed === null
+                                    }
+                                    pendingEdit={pendingEdit}
+                                    appliedEdit={appliedEdit}
+                                    deciding={deciding}
+                                    onDecide={(kind) => void decideEdit(kind)}
+                                    showAsk={
+                                        Boolean(onInlineAsk) &&
+                                        content !== null &&
+                                        proposed === null &&
+                                        image === null &&
+                                        !(preview && isMarkdown)
+                                    }
+                                    assistant={assistant}
+                                    onAskTrigger={() => askTrigger.current?.()}
+                                    showBlame={
+                                        localRoot !== null &&
+                                        content !== null &&
+                                        proposed === null &&
+                                        image === null &&
+                                        !(preview && isMarkdown)
+                                    }
+                                    blameEnabled={blame.enabled}
+                                    cursorStore={cursorStore}
+                                    showCursor={
+                                        content !== null &&
+                                        proposed === null &&
+                                        image === null &&
+                                        !(preview && isMarkdown)
+                                    }
+                                    onBlameChange={blame.setEnabled}
+                                    optionsMenu={
+                                        <EditorOptionsMenu
+                                            options={editorOptions}
+                                            onOptionChange={setEditorOption}
+                                            onQuickOpen={openQuickOpen}
+                                            onCreate={
+                                                localRoot !== null
+                                                    ? requestCreate
+                                                    : undefined
+                                            }
+                                            treeClosed={treeClosed}
+                                            onTreeClosedChange={
+                                                onTreeClosedChange
+                                            }
+                                            treePlacement={treePlacement}
+                                            canCollapseAll={
+                                                effectiveOpen.size > 0
+                                            }
+                                            onCollapseAll={collapseAll}
+                                        />
+                                    }
+                                />
+                            }
+                            onOpen={openPath}
+                            onClose={closeOnePath}
+                            onCloseMany={closeManyPaths}
+                            onMove={moveOnePath}
+                            onKeepPreview={keepPreviewTab}
+                        />
+
+                        {saveError !== null && (
+                            <p
+                                role="alert"
+                                className="border-b px-3 py-1.5 text-xs text-destructive"
+                            >
+                                {saveError}
+                            </p>
+                        )}
+                        {/* * The comment boxes float in this layer: it stays put while the file reloads, so a box survives the diff opening. */}
+                        <div
+                            ref={boxHost}
+                            className="relative flex min-h-0 flex-1 flex-col"
+                        >
+                            <EditorBody
+                                selected={selected}
+                                fileError={fileError}
+                                content={content}
+                                image={image}
+                                preview={preview}
+                                isMarkdown={isMarkdown}
+                                proposed={proposed}
+                                base={base}
+                                editable={editable}
+                                typing={typing}
+                                draft={draft}
+                                revealAt={
+                                    jump !== null && jump.path === selected
+                                        ? {
+                                              line: jump.line,
+                                              count: 1,
+                                              id: jump.id,
+                                          }
+                                        : revealAt
+                                }
+                                languageServer={{
+                                    root: localRoot,
+                                    onOpenDefinition: openDefinition,
+                                }}
+                                revealed={revealed}
+                                baseline={baseline}
+                                blame={isBlameVisible ? blame.lines : null}
+                                editorOptions={editorOptions}
+                                cursorStore={cursorStore}
+                                boxHost={boxHost}
+                                assistant={assistant}
+                                askTrigger={askTrigger}
+                                onPreviewChange={setPreview}
+                                onDraftChange={setDraft}
+                                // * Ctrl/Cmd+S: applies the AI's edit when one is waiting, else saves the typed text now.
+                                onSave={() =>
+                                    void (pendingEdit !== undefined &&
+                                    revealed === null
+                                        ? decideEdit('apply')
+                                        : save())
+                                }
+                                onInlineAsk={onInlineAsk}
+                                onAsk={askFromEditor}
+                            />
+                        </div>
+                    </section>
+                )}
+                {showEmpty && (
+                    <section
+                        aria-label={t('code_viewer.file_content')}
+                        style={{ width: fileWidth.width }}
+                        className={cn(
+                            'relative hidden min-h-0 max-w-full shrink-0 flex-col overflow-hidden lg:flex',
+                            treePlacement.placement !== 'left' && 'border-l',
+                        )}
+                    >
                         <ResizeHandle
                             label={t('code_viewer.resize_file_panel')}
                             className={
@@ -589,177 +780,54 @@ export function CodeViewer({
                             }
                             {...fileWidth.handleProps}
                         />
-                    )}
-                    <FileTabs
-                        tabs={tabs}
-                        selected={selected}
-                        previewTab={previewTab}
-                        dirtyPaths={dirtyPaths}
-                        actions={fileActions}
-                        tabsStart={tabsStart}
-                        tabsEnd={tabsEnd}
-                        tools={
-                            <EditorToolbar
-                                preview={preview}
-                                onPreviewChange={setPreview}
-                                showPreviewSwitch={
-                                    isMarkdown &&
-                                    content !== null &&
-                                    proposed === null
-                                }
-                                pendingEdit={pendingEdit}
-                                appliedEdit={appliedEdit}
-                                deciding={deciding}
-                                onDecide={(kind) => void decideEdit(kind)}
-                                showAsk={
-                                    Boolean(onInlineAsk) &&
-                                    content !== null &&
-                                    proposed === null &&
-                                    image === null &&
-                                    !(preview && isMarkdown)
-                                }
-                                assistant={assistant}
-                                onAskTrigger={() => askTrigger.current?.()}
-                                showBlame={
-                                    localRoot !== null &&
-                                    content !== null &&
-                                    proposed === null &&
-                                    image === null &&
-                                    !(preview && isMarkdown)
-                                }
-                                blameEnabled={blame.enabled}
-                                cursorStore={cursorStore}
-                                showCursor={
-                                    content !== null &&
-                                    proposed === null &&
-                                    image === null &&
-                                    !(preview && isMarkdown)
-                                }
-                                onBlameChange={blame.setEnabled}
-                                optionsMenu={
-                                    <EditorOptionsMenu
-                                        options={editorOptions}
-                                        onOptionChange={setEditorOption}
-                                        onQuickOpen={openQuickOpen}
-                                        onCreate={
-                                            localRoot !== null
-                                                ? requestCreate
-                                                : undefined
-                                        }
-                                        treeClosed={treeClosed}
-                                        onTreeClosedChange={onTreeClosedChange}
-                                        treePlacement={treePlacement}
-                                        canCollapseAll={effectiveOpen.size > 0}
-                                        onCollapseAll={collapseAll}
-                                    />
-                                }
+                        {(tabsStart !== undefined || tabsEnd !== undefined) && (
+                            <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b px-2">
+                                <div className="flex items-center">
+                                    {tabsStart}
+                                </div>
+                                <div className="flex items-center gap-1">
+                                    {tabsEnd}
+                                </div>
+                            </div>
+                        )}
+                        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-6 text-center">
+                            <FolderOpen
+                                aria-hidden="true"
+                                className="size-9 text-muted-foreground/60"
                             />
-                        }
-                        onOpen={openPath}
-                        onClose={closeOnePath}
-                        onCloseMany={closeManyPaths}
-                        onMove={moveOnePath}
-                        onKeepPreview={keepPreviewTab}
-                    />
-
-                    {saveError !== null && (
-                        <p
-                            role="alert"
-                            className="border-b px-3 py-1.5 text-xs text-destructive"
-                        >
-                            {saveError}
-                        </p>
-                    )}
-                    {/* * The comment boxes float in this layer: it stays put while the file reloads, so a box survives the diff opening. */}
-                    <div
-                        ref={boxHost}
-                        className="relative flex min-h-0 flex-1 flex-col"
-                    >
-                        <EditorBody
-                            selected={selected}
-                            fileError={fileError}
-                            content={content}
-                            image={image}
-                            preview={preview}
-                            isMarkdown={isMarkdown}
-                            proposed={proposed}
-                            base={base}
-                            editable={editable}
-                            typing={typing}
-                            draft={draft}
-                            revealAt={
-                                jump !== null && jump.path === selected
-                                    ? { line: jump.line, count: 1, id: jump.id }
-                                    : revealAt
-                            }
-                            languageServer={{
-                                root: localRoot,
-                                onOpenDefinition: openDefinition,
-                            }}
-                            revealed={revealed}
-                            baseline={baseline}
-                            blame={isBlameVisible ? blame.lines : null}
-                            editorOptions={editorOptions}
-                            cursorStore={cursorStore}
-                            boxHost={boxHost}
-                            assistant={assistant}
-                            askTrigger={askTrigger}
-                            onPreviewChange={setPreview}
-                            onDraftChange={setDraft}
-                            // * Ctrl/Cmd+S: applies the AI's edit when one is waiting, else saves the typed text now.
-                            onSave={() =>
-                                void (pendingEdit !== undefined &&
-                                revealed === null
-                                    ? decideEdit('apply')
-                                    : save())
-                            }
-                            onInlineAsk={onInlineAsk}
-                            onAsk={askFromEditor}
-                        />
-                    </div>
-                </section>
-            )}
-            {showEmpty && (
-                <section
-                    aria-label={t('code_viewer.file_content')}
-                    style={{ width: fileWidth.width }}
-                    className={cn(
-                        'relative hidden min-h-0 max-w-full shrink-0 flex-col overflow-hidden lg:flex',
-                        treePlacement.placement !== 'left' && 'border-l',
-                    )}
-                >
-                    <ResizeHandle
-                        label={t('code_viewer.resize_file_panel')}
-                        className={
-                            treePlacement.placement === 'left'
-                                ? 'right-0 left-auto translate-x-0'
-                                : 'translate-x-0'
-                        }
-                        {...fileWidth.handleProps}
-                    />
-                    {(tabsStart !== undefined || tabsEnd !== undefined) && (
-                        <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b px-2">
-                            <div className="flex items-center">{tabsStart}</div>
-                            <div className="flex items-center gap-1">
-                                {tabsEnd}
+                            <p className="text-sm font-medium text-foreground">
+                                {t('code_viewer.empty_title')}
+                            </p>
+                            <p className="max-w-xs text-xs text-muted-foreground">
+                                {t('code_viewer.empty_hint')}
+                            </p>
+                            <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={openQuickOpen}
+                                >
+                                    <Search aria-hidden="true" />
+                                    {t('quick_open.find_file')}
+                                </Button>
+                                {localRoot !== null && (
+                                    <Button
+                                        type="button"
+                                        variant="secondary"
+                                        size="sm"
+                                        onClick={() => requestCreate(false)}
+                                    >
+                                        <FilePlus2 aria-hidden="true" />
+                                        {t('common.new_file')}
+                                    </Button>
+                                )}
                             </div>
                         </div>
-                    )}
-                    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-6 text-center">
-                        <FolderOpen
-                            aria-hidden="true"
-                            className="size-10 text-muted-foreground/60"
-                        />
-                        <p className="text-sm font-medium">
-                            {t('code_viewer.empty_title')}
-                        </p>
-                        <p className="max-w-xs text-xs text-muted-foreground">
-                            {t('code_viewer.empty_hint')}
-                        </p>
-                    </div>
-                </section>
-            )}
-            {treePlacement.placement !== 'left' && treePanel}
+                    </section>
+                )}
+                {treePlacement.placement !== 'left' && treePanel}
+            </div>
         </>
     );
 }

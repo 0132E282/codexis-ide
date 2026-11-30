@@ -201,7 +201,8 @@ export const Composer = memo(function Composer({
     return (
         <form
             onSubmit={submit}
-            className="relative mx-auto w-[min(100%-2rem,48rem)] pb-4"
+            data-testid="chat-composer"
+            className="relative mx-auto w-[min(100%-2rem,72rem)] pb-4"
         >
             {voiceReply && (listening || reading.active || dictationFailed) ? (
                 <VoicePopup
@@ -253,7 +254,8 @@ export const Composer = memo(function Composer({
                 </div>
             )}
             <div
-                className="relative @container cursor-text rounded-md border bg-card p-3"
+                data-testid="chat-composer-surface"
+                className="relative @container cursor-text rounded-xl bg-card p-3 transition-shadow focus-within:ring-2 focus-within:ring-primary/15"
                 onMouseDown={(event) => {
                     // * A click on the empty parts of the box (not a button or the text itself) lands in the message field.
                     if (

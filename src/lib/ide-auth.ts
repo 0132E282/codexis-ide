@@ -55,6 +55,9 @@ export const ideAuth = {
     /** Plan limits of a Claude account from the CLI's own `/usage`; null when unreadable. Slow: not for polling. */
     claudeUsage: (profile: number) =>
         invoke<LimitUsage[] | null>('claude_usage_profile', { profile }),
+    /** Current account rate limits reported by Codex app-server. */
+    codexUsage: (profile: number) =>
+        invoke<LimitUsage[] | null>('codex_usage_profile', { profile }),
     /** Profile of the GitHub account `gh` is signed in with (login, name, email, avatar). */
     githubProfile: () => invoke<GithubProfile>('github_profile'),
     /** Starts the tool's own login (opens the browser); GitHub resolves with the one-time code to type there, Antigravity with its sign-in URL (then asks for the code through `submitCode`). */

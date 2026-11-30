@@ -15,6 +15,7 @@ import {
     Check,
     ChevronDown,
     ChevronsDownUp,
+    FilePlus2,
     List,
     PanelRightOpen,
 } from 'lucide-react';
@@ -572,7 +573,7 @@ export function TreePanel({
                 role="toolbar"
                 aria-label={t('tree_panel.tools')}
                 className={cn(
-                    'flex h-12 shrink-0 items-center gap-0.5 border-b px-2',
+                    'flex h-12 shrink-0 items-center gap-0.5 border-b bg-sidebar/50 px-2',
                     // * On the left the tree is the leftmost column (the sidebar floats over it), so the window buttons sit over its toolbar: start after them.
                     onLeft &&
                         !isFullscreen &&
@@ -637,7 +638,7 @@ export function TreePanel({
                 </span>
             </div>
             {(repos.length > 1 || headerActions) && (
-                <header className="flex h-12 items-center gap-2 border-b px-3">
+                <header className="flex h-12 items-center gap-2 border-b bg-sidebar/30 px-3">
                     {repos.length > 1 ? (
                         <DropdownMenu>
                             <DropdownMenuTrigger asChild>
@@ -717,9 +718,25 @@ export function TreePanel({
                             {error}
                         </p>
                     ) : tree.length === 0 && creating === null ? (
-                        <p className="px-2 text-sm text-muted-foreground">
-                            {t('tree_panel.no_files')}
-                        </p>
+                        <div className="mx-1 flex flex-col items-center gap-2 rounded-md border border-dashed bg-sidebar/20 px-3 py-5 text-center">
+                            <FilePlus2
+                                aria-hidden="true"
+                                className="size-5 text-muted-foreground/70"
+                            />
+                            <p className="text-xs text-muted-foreground">
+                                {t('tree_panel.no_files')}
+                            </p>
+                            {isLocal && filter.trim() === '' && (
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="xs"
+                                    onClick={() => startCreate('', false)}
+                                >
+                                    {t('common.new_file')}
+                                </Button>
+                            )}
+                        </div>
                     ) : (
                         <TreeItems
                             nodes={tree}

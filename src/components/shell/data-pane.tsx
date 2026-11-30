@@ -19,7 +19,7 @@ export function DataPane({ root }: { root: string | undefined }) {
             <div
                 role="tablist"
                 aria-label={t('data_pane.title')}
-                className="flex shrink-0 gap-1 border-b px-2 py-1"
+                className="flex shrink-0 gap-1 border-b bg-sidebar/40 px-2 py-1"
             >
                 {tabs.map((item) => (
                     <button

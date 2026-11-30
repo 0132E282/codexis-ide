@@ -62,6 +62,8 @@ pub enum BackgroundChange {
         handle: String,
         label: String,
     },
+    /// Gắn `task_id` (`handle`) của CLI vào việc `id` đã có (workflow: hàng của nó đến từ sự kiện sub-agent của lời gọi), để nút dừng chỉ dừng việc đó.
+    Attach { id: String, handle: String },
     /// Việc có `handle` đã kết thúc.
     Finished { handle: String, state: TaskState },
     /// Các `handle` CLI còn giữ; việc shell Running không còn trong đó coi là đã xong.
@@ -232,6 +234,7 @@ impl BackgroundTasks {
                 }
                 added
             }
+            BackgroundChange::Attach { id, handle } => self.attach(id, handle),
             BackgroundChange::Finished { handle, state } => self
                 .find_by_handle(handle)
                 .is_some_and(|id| self.finish(&id, *state)),

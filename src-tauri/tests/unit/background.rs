@@ -215,3 +215,25 @@ fn remove_drops_one_task() {
     assert!(!tasks.remove("a"));
     assert_eq!(tasks.snapshot().len(), 1);
 }
+
+#[test]
+fn a_workflow_row_gets_its_cli_task_id_to_stop_it() {
+    let tasks = BackgroundTasks::new();
+
+    // * Its call added the row as a sub-agent; its `task_started` brings the CLI task id.
+    assert!(tasks.start("toolu_w", TaskKind::Subagent, "workflow: build"));
+    assert!(tasks.apply(&BackgroundChange::Attach {
+        id: "toolu_w".into(),
+        handle: "wds3vlikv".into()
+    }));
+    assert_eq!(tasks.stop_target("toolu_w"), Ok(Some("wds3vlikv".into())));
+    assert!(!tasks.apply(&BackgroundChange::Attach {
+        id: "missing".into(),
+        handle: "w2".into()
+    }));
+    assert!(tasks.apply(&BackgroundChange::Finished {
+        handle: "wds3vlikv".into(),
+        state: TaskState::Done
+    }));
+    assert_eq!(state_of(&tasks, "toolu_w"), TaskState::Done);
+}

@@ -57,7 +57,7 @@ function ContextRing({ percent }: { percent: number | null }) {
                 strokeLinecap="round"
                 strokeDasharray={circumference}
                 strokeDashoffset={circumference * (1 - filled)}
-                className="transition-[stroke-dashoffset] duration-300 motion-reduce:transition-none"
+                className="text-primary transition-[stroke-dashoffset] duration-300 motion-reduce:transition-none"
             />
         </svg>
     );
@@ -119,7 +119,7 @@ export function ContextPanel({ usage, className, onClick }: ContextPanelProps) {
                     className="h-2 overflow-hidden rounded-full bg-muted"
                 >
                     <div
-                        className="h-full rounded-full bg-foreground transition-[width] duration-300 motion-reduce:transition-none"
+                        className="h-full rounded-full bg-primary transition-[width] duration-300 motion-reduce:transition-none"
                         style={{ width: `${Math.min(percent ?? 0, 100)}%` }}
                     />
                 </div>

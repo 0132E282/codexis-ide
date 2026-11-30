@@ -68,6 +68,9 @@ export const shellChatEnglish: Record<string, string> = {
     'limit_usage.unit_minute': 'm',
     'message_list.send_amessage_to':
         'Send a message to work with the AI in this project.',
+    'chat_panel.starter_set_up': 'Set up this project for {project}',
+    'chat_panel.starter_next_steps': 'Suggest next steps for {project}',
+    'chat_panel.starter_instructions': 'Improve the agent instructions',
     'model_menu.choose_ai_and_model': 'Choose AI and model',
     'project_row.bypass_action': 'Use Bypass permissions',
     'project_row.bypass_description':

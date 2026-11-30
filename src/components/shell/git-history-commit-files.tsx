@@ -17,10 +17,12 @@ function FileDiffView({
     root,
     hash,
     path,
+    fillHeight = false,
 }: {
     root: string;
     hash: string;
     path: string;
+    fillHeight?: boolean;
 }) {
     const cacheKey = `${root}\n${hash}\n${path}`;
     const [request, setRequest] = useState<Request<GitFileDiff>>(() => {
@@ -78,7 +80,9 @@ function FileDiffView({
     }
 
     return (
-        <div className="max-h-80 overflow-auto border-t bg-background">
+        <div
+            className={`${fillHeight ? 'h-full min-h-0' : 'max-h-80'} overflow-auto border-t bg-background`}
+        >
             {request.value.diff.trim() === '' ? (
                 <p className="px-3 py-2 text-xs text-muted-foreground">
                     {t('history.diff_empty')}
@@ -105,11 +109,14 @@ export function CommitFiles({
     hash,
     indentClassName = 'pl-9',
     className = '',
+    layout = 'inline',
 }: {
     root: string;
     hash: string;
     indentClassName?: string;
     className?: string;
+    /** Shows the changed-file list and selected diff in adjacent columns. */
+    layout?: 'inline' | 'split';
 }) {
     const cacheKey = `${root}\n${hash}`;
     const [request, setRequest] = useState<Request<GitCommitFile[]>>(() => {
@@ -177,6 +184,61 @@ export function CommitFiles({
         );
     }
 
+    if (layout === 'split') {
+        return (
+            <div
+                className={`flex min-h-0 min-w-0 flex-1 max-[900px]:flex-col ${className}`}
+            >
+                <ul
+                    aria-label={t('history.files_label')}
+                    className="w-[min(36%,360px)] min-w-48 shrink-0 overflow-y-auto border-r border-border max-[900px]:max-h-48 max-[900px]:w-full max-[900px]:min-w-0 max-[900px]:border-r-0 max-[900px]:border-b"
+                >
+                    {request.value.map((file) => (
+                        <li key={file.path}>
+                            <button
+                                type="button"
+                                aria-pressed={openPath === file.path}
+                                onClick={() => setOpenPath(file.path)}
+                                className={`flex w-full items-center gap-2 px-2 py-1.5 text-left text-xs hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${openPath === file.path ? 'bg-accent/60' : ''}`}
+                            >
+                                <span
+                                    className="min-w-0 flex-1 truncate"
+                                    title={file.path}
+                                >
+                                    {file.path}
+                                </span>
+                                {file.additions !== null && (
+                                    <span className="shrink-0 text-green-600 tabular-nums">
+                                        +{file.additions}
+                                    </span>
+                                )}
+                                {file.deletions !== null && (
+                                    <span className="shrink-0 text-red-600 tabular-nums">
+                                        −{file.deletions}
+                                    </span>
+                                )}
+                            </button>
+                        </li>
+                    ))}
+                </ul>
+                <div className="h-full min-h-0 min-w-0 flex-1 overflow-auto">
+                    {openPath === null ? (
+                        <p className="px-3 py-2 text-xs text-muted-foreground">
+                            {t('history.select_file')}
+                        </p>
+                    ) : (
+                        <FileDiffView
+                            root={root}
+                            hash={hash}
+                            path={openPath}
+                            fillHeight
+                        />
+                    )}
+                </div>
+            </div>
+        );
+    }
+
     return (
         <ul
             aria-label={t('history.files_label')}
@@ -192,7 +254,7 @@ export function CommitFiles({
                                 openPath === file.path ? null : file.path,
                             )
                         }
-                        className="flex w-full items-center gap-2 px-2 py-0.5 text-left text-xs hover:bg-zinc-200/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dark:hover:bg-zinc-800/60"
+                        className="flex w-full items-center gap-2 px-2 py-0.5 text-left text-xs hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     >
                         <span className="w-4 shrink-0 font-mono font-medium text-muted-foreground">
                             {file.status}

@@ -1,13 +1,19 @@
 import {
+    Files,
+    FolderOpen,
+    GitCompareArrows,
     LayoutGrid,
     ListChecks,
     MessageSquare,
     MessagesSquare,
+    Terminal,
+    type LucideIcon,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { CodeViewer } from '@/components/code-viewer';
 import type { InlineAnswer } from '@/components/ai-chat/inline-ask';
+import { LocalBranchPopover } from '@/components/ai-chat/branch-popover';
 import { ChatHeaderActions } from '@/components/shell/chat-header-actions';
 import { ChatPanel } from '@/components/shell/chat-panel';
 import { useSideChat } from '@/components/shell/chat/use-side-chat';
@@ -27,6 +33,8 @@ import { api } from '@/lib/api';
 import type { AgentSelection } from '@/lib/ide';
 import { cn } from '@/lib/utils';
 import { t } from '@/lib/i18n';
+
+type MobileWorkspaceTab = 'chat' | 'files' | 'changes' | 'terminal';
 
 // * The viewer's "Hỏi AI về đoạn này" box: the Claude CLI answers about the picked lines, run in the project's folder.
 const askAssistant =
@@ -58,6 +66,7 @@ export function WorkspacePane({
     pane,
     state,
     active,
+    titlebarTarget,
     projects,
     terminalOpen,
     backgroundOpen,
@@ -81,6 +90,8 @@ export function WorkspacePane({
     state: PaneState;
     /** The pane of the open project: the only one that accepts the phone's messages. */
     active: boolean;
+    /** The global titlebar slot for the active chat's project and workspace controls. */
+    titlebarTarget?: HTMLElement;
     projects: { root: string; name: string }[];
     terminalOpen: boolean;
     backgroundOpen: boolean;
@@ -110,6 +121,8 @@ export function WorkspacePane({
 }) {
     // * Kept here, not in the pane state: it follows the pane (which stays mounted) and nothing else needs it.
     const [sideChatOpen, setSideChatOpen] = useState(false);
+    const [mobileTab, setMobileTab] = useState<MobileWorkspaceTab>('chat');
+    const [isNarrowViewport, setIsNarrowViewport] = useState(false);
     const [aiSelection, setAiSelection] = useState<AgentSelection>({
         cli: 'claude',
         model: null,
@@ -119,7 +132,7 @@ export function WorkspacePane({
     // * The session rail: open or not, the context usage the chat reports, a counter bumped when a turn was saved (the rail reads files, branch and pull request again) and the file the rail asked the viewer to open.
     const [railOpen, setRailOpen] = useState(false);
     // * Left of the editor moves the whole file area (tree and editor, with the side chat under them) in front of the main chat.
-    const treePlacement = usePanelPlacement('file-tree', 'right');
+    const treePlacement = usePanelPlacement('file-tree', 'left');
     const [railContext, setRailContext] = useState<ContextUsage | null>(null);
     const [railRefresh, setRailRefresh] = useState(0);
     const [openRequest, setOpenRequest] = useState<{
@@ -154,6 +167,10 @@ export function WorkspacePane({
     const filesLabel = t(
         filesHidden ? 'workspace_pane.show_files' : 'workspace_pane.hide_files',
     );
+    const projectName =
+        projects.find((project) => project.root === pane.root)?.name ??
+        pane.root.split('/').filter(Boolean).pop() ??
+        pane.root;
     const toggleFiles = () => {
         if (codeDetached) {
             onFocusCodeWindow();
@@ -173,13 +190,6 @@ export function WorkspacePane({
             ...(filesHidden ? {} : { chatCollapsed: false }),
         });
     };
-    // * Sidebar folded, tree on the left but closed, a file open: the file column is the leftmost one, so the window buttons sit over its tabs and the sidebar toggle goes there instead of in the chat header.
-    const filesLeadWindow =
-        sidebarCollapsed &&
-        treePlacement.placement === 'left' &&
-        !filesHidden &&
-        treeClosed &&
-        state.editorVisible;
     const changesViewer = {
         open: () => {
             if (codeDetached) {
@@ -195,7 +205,59 @@ export function WorkspacePane({
             }
         },
     };
+    const sendReviewNote = (path: string, note: string) => {
+        if (!active) {
+            return;
+        }
+
+        onPatch(pane.key, {
+            sendPrompt: {
+                text: `[Internal review note for the current session]\nFile: ${path}\nNote: ${note}\n\nTreat this as feedback for the current Codexis session. It is not a GitHub or pull request comment.`,
+                n: (state.sendPrompt?.n ?? 0) + 1,
+            },
+        });
+    };
     // * The open tree on the left is the leftmost column, so the window buttons sit over it; in any other layout the column holding the toggle is leftmost and the toggle starts after the buttons.
+    useEffect(() => {
+        const media = window.matchMedia('(max-width: 900px)');
+        const updateViewport = () => setIsNarrowViewport(media.matches);
+
+        updateViewport();
+        media.addEventListener('change', updateViewport);
+
+        return () => media.removeEventListener('change', updateViewport);
+    }, []);
+
+    const selectMobileTab = (tab: MobileWorkspaceTab) => {
+        setMobileTab(tab);
+
+        if (tab !== 'terminal' && terminalOpen && !codeDetached) {
+            onToggleTerminal();
+        }
+
+        if (tab === 'chat') {
+            onPatch(pane.key, { chatCollapsed: false });
+        } else if (tab === 'files') {
+            if (codeDetached) {
+                onFocusCodeWindow();
+            } else if (state.filesHidden) {
+                onPatch(pane.key, { filesHidden: false });
+            }
+        } else if (tab === 'changes') {
+            changesViewer.open();
+        } else if (codeDetached) {
+            onFocusCodeWindow();
+        } else {
+            if (state.filesHidden) {
+                onPatch(pane.key, { filesHidden: false });
+            }
+
+            if (!terminalOpen) {
+                onToggleTerminal();
+            }
+        }
+    };
+
     const treeLeadsWindow =
         treePlacement.placement === 'left' && !filesHidden && !treeClosed;
     const windowedSidebarToggle = (
@@ -208,10 +270,15 @@ export function WorkspacePane({
             {sidebarToggle}
         </span>
     );
-    // * Folded sidebar and the open tree is the leftmost column: the toggle heads the tree's toolbar (after the window buttons), not the chat header.
-    const toggleInTree = sidebarCollapsed && treeLeadsWindow;
+    // * The sidebar toggle sits in the file-tree toolbar while that tree leads the workspace.
+    const toggleInTree = treeLeadsWindow;
     const treeSidebarToggle = (
-        <span className={cn('flex', hasWindowButtons && 'pl-16')}>
+        <span
+            className={cn(
+                'flex',
+                sidebarCollapsed && hasWindowButtons && 'pl-16',
+            )}
+        >
             {sidebarToggle}
         </span>
     );
@@ -315,13 +382,17 @@ export function WorkspacePane({
                     refreshKey={railRefresh}
                     placementMenu={null}
                     onOpenSettings={onOpenSettings}
-                    onOpenFile={(path) =>
+                    onOpenFile={(path) => {
+                        if (state.filesHidden) {
+                            onPatch(pane.key, { filesHidden: false });
+                        }
+
                         setOpenRequest((current) => ({
                             repo: `local:${pane.root}`,
                             path,
                             id: (current?.id ?? 0) + 1,
-                        }))
-                    }
+                        }));
+                    }}
                     onShowHistory={() => onShowHistory()}
                     onClearContext={() => {
                         // * A new chat starts without the history, so the old context is no longer sent; the old chat stays in the list.
@@ -379,157 +450,247 @@ export function WorkspacePane({
     ];
 
     return (
-        <div className="relative flex min-h-0 min-w-0 flex-1">
+        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+            {!isNarrowViewport && !filesHidden && (
+                <header
+                    data-testid="workspace-project-header"
+                    className="flex h-12 shrink-0 items-center gap-2 border-b border-border bg-muted/30 px-4"
+                >
+                    <FolderOpen
+                        aria-hidden="true"
+                        className="size-4 shrink-0 text-muted-foreground"
+                    />
+                    <span className="truncate text-sm font-medium">
+                        {projectName}
+                    </span>
+                    <span
+                        className="h-4 w-px shrink-0 bg-border"
+                        aria-hidden="true"
+                    />
+                    <LocalBranchPopover root={pane.root} />
+                    <span
+                        className="hidden min-w-0 truncate text-xs text-muted-foreground md:block"
+                        title={pane.root}
+                    >
+                        {pane.root}
+                    </span>
+                </header>
+            )}
+            <nav
+                aria-label={t('workspace_pane.mobile_navigation')}
+                className="flex shrink-0 gap-1 overflow-x-auto border-b border-sidebar-border bg-sidebar/70 p-1 min-[601px]:h-9 min-[901px]:hidden"
+            >
+                {(
+                    [
+                        {
+                            id: 'chat',
+                            icon: MessageSquare,
+                            label: t('workspace_pane.mobile_chat'),
+                        },
+                        {
+                            id: 'files',
+                            icon: Files,
+                            label: t('workspace_pane.mobile_files'),
+                        },
+                        {
+                            id: 'changes',
+                            icon: GitCompareArrows,
+                            label: t('workspace_pane.mobile_changes'),
+                        },
+                        {
+                            id: 'terminal',
+                            icon: Terminal,
+                            label: t('workspace_pane.mobile_terminal'),
+                        },
+                    ] satisfies {
+                        id: MobileWorkspaceTab;
+                        icon: LucideIcon;
+                        label: string;
+                    }[]
+                ).map((tab) => (
+                    <button
+                        key={tab.id}
+                        type="button"
+                        aria-pressed={mobileTab === tab.id}
+                        onClick={() => selectMobileTab(tab.id)}
+                        className={cn(
+                            'flex min-h-11 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring min-[601px]:min-h-7',
+                            mobileTab === tab.id &&
+                                'bg-accent text-accent-foreground',
+                        )}
+                    >
+                        <tab.icon
+                            aria-hidden="true"
+                            className="size-4 shrink-0"
+                        />
+                        <span className="truncate">{tab.label}</span>
+                    </button>
+                ))}
+            </nav>
             <DockLayout
                 panels={dockPanels}
                 // * The file and change columns have their own width (dragged) and the chat takes the rest; with the chat folded away they take it all.
                 trailingGrows={
                     state.editorVisible && state.chatCollapsed && !filesHidden
                 }
-                trailingHidden={filesHidden}
+                trailingHidden={
+                    filesHidden || (isNarrowViewport && mobileTab === 'chat')
+                }
                 trailingEmpty={!state.editorVisible && treeClosed}
                 trailingFirst={treePlacement.placement === 'left'}
                 trailing={
-                    <CodeViewer
-                        alwaysShowEditor
-                        treeClosed={treeClosed}
-                        onTreeClosedChange={setTreeClosed}
-                        chatCollapsed={state.chatCollapsed}
-                        active={active}
-                        treePlacement={treePlacement}
-                        toolbarStart={
-                            toggleInTree ? treeSidebarToggle : undefined
-                        }
-                        tabsStart={
-                            (state.chatCollapsed && sidebarCollapsed) ||
-                            filesLeadWindow
-                                ? windowedSidebarToggle
-                                : undefined
-                        }
-                        tabsEnd={
-                            state.chatCollapsed ? (
-                                <>
-                                    {panelsMenu}
-                                    <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon-sm"
-                                        aria-label={t(
-                                            'workspace_pane.open_chat_panel',
-                                        )}
-                                        title={t(
-                                            'workspace_pane.open_chat_panel',
-                                        )}
-                                        onClick={() =>
-                                            onPatch(pane.key, {
-                                                chatCollapsed: false,
-                                            })
-                                        }
-                                        className="text-muted-foreground"
-                                    >
-                                        <MessageSquare
-                                            aria-hidden="true"
-                                            className="size-5"
-                                        />
-                                    </Button>
-                                </>
-                            ) : undefined
-                        }
-                        onAttachFile={(path) =>
-                            onPatch(pane.key, {
-                                attachFile: {
-                                    path,
-                                    n: (state.attachFile?.n ?? 0) + 1,
-                                },
-                            })
-                        }
-                        openRequest={openRequest}
-                        changesRequest={changesRequest}
-                        repo={`local:${pane.root}`}
-                        repos={[`local:${pane.root}`]}
-                        onViewRepo={noViewerChange}
-                        changes={[]}
-                        assistant={{ name: 'Codexis' }}
-                        aiSelection={aiSelection}
-                        onInlineAsk={askAssistant(pane.root)}
-                        onShowHistory={onShowHistory}
-                        onActiveFile={(file) =>
-                            onPatch(pane.key, { activeFile: file })
-                        }
-                        // * With no editor, the chat is shown despite a stored collapsed flag; opening a file must keep that visible layout.
-                        onEditorVisible={(visible) =>
-                            onPatch(pane.key, {
-                                editorVisible: visible,
-                                ...(visible &&
-                                state.chatCollapsed &&
-                                !isChatCollapsed
-                                    ? { chatCollapsed: false }
-                                    : {}),
-                            })
-                        }
-                    />
+                    <div
+                        className={cn(
+                            'flex min-h-0 min-w-0 flex-1 ring-1 ring-inset ring-border',
+                            isNarrowViewport &&
+                                mobileTab === 'terminal' &&
+                                'hidden',
+                        )}
+                    >
+                        <CodeViewer
+                            alwaysShowEditor
+                            treeClosed={treeClosed}
+                            onTreeClosedChange={setTreeClosed}
+                            chatCollapsed={state.chatCollapsed}
+                            active={active}
+                            treePlacement={treePlacement}
+                            toolbarStart={
+                                toggleInTree ? treeSidebarToggle : undefined
+                            }
+                            tabsStart={
+                                treeLeadsWindow
+                                    ? undefined
+                                    : windowedSidebarToggle
+                            }
+                            tabsEnd={
+                                state.chatCollapsed ? (
+                                    <>
+                                        {panelsMenu}
+                                        <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="icon-sm"
+                                            aria-label={t(
+                                                'workspace_pane.open_chat_panel',
+                                            )}
+                                            title={t(
+                                                'workspace_pane.open_chat_panel',
+                                            )}
+                                            onClick={() =>
+                                                onPatch(pane.key, {
+                                                    chatCollapsed: false,
+                                                })
+                                            }
+                                            className="text-muted-foreground"
+                                        >
+                                            <MessageSquare
+                                                aria-hidden="true"
+                                                className="size-5"
+                                            />
+                                        </Button>
+                                    </>
+                                ) : undefined
+                            }
+                            onAttachFile={(path) =>
+                                onPatch(pane.key, {
+                                    attachFile: {
+                                        path,
+                                        n: (state.attachFile?.n ?? 0) + 1,
+                                    },
+                                })
+                            }
+                            openRequest={openRequest}
+                            changesRequest={changesRequest}
+                            repo={`local:${pane.root}`}
+                            repos={[`local:${pane.root}`]}
+                            onViewRepo={noViewerChange}
+                            changes={[]}
+                            assistant={{ name: 'Codexis' }}
+                            aiSelection={aiSelection}
+                            onInlineAsk={askAssistant(pane.root)}
+                            onShowHistory={onShowHistory}
+                            onSendReviewNote={sendReviewNote}
+                            onActiveFile={(file) =>
+                                onPatch(pane.key, { activeFile: file })
+                            }
+                            // * With no editor, the chat is shown despite a stored collapsed flag; opening a file must keep that visible layout.
+                            onEditorVisible={(visible) =>
+                                onPatch(pane.key, {
+                                    editorVisible: visible,
+                                    ...(visible &&
+                                    state.chatCollapsed &&
+                                    !isChatCollapsed
+                                        ? { chatCollapsed: false }
+                                        : {}),
+                                })
+                            }
+                        />
+                    </div>
                 }
             >
-                <ChangesViewerContext.Provider value={changesViewer}>
-                    <ChatPanel
-                        root={pane.root}
-                        acceptsRemote={active}
-                        projects={projects}
-                        onSelectionChange={setAiSelection}
-                        fill
-                        headerStart={
-                            sidebarCollapsed &&
-                            !filesLeadWindow &&
-                            !toggleInTree
-                                ? windowedSidebarToggle
-                                : null
-                        }
-                        headerActions={
-                            <ChatHeaderActions
-                                onOpenInVscode={onOpenInVscode}
-                                terminalOpen={terminalOpen}
-                                onToggleTerminal={onToggleTerminal}
-                                railOpen={railOpen}
-                                onToggleRail={toggleRail}
-                                filesLabel={filesLabel}
-                                filesShown={!filesHidden}
-                                onToggleFiles={toggleFiles}
-                                menu={panelsMenu}
-                            />
-                        }
-                        canCollapse={!filesHidden}
-                        onTooNarrow={() =>
-                            onPatch(pane.key, { chatCollapsed: true })
-                        }
-                        attachFile={state.attachFile}
-                        sendRequest={state.sendPrompt}
-                        selectedFile={state.activeFile}
-                        viewSubagent={state.viewSubagent}
-                        onLeaveSubagent={() =>
-                            onPatch(pane.key, { viewSubagent: null })
-                        }
-                        popup={railPopup}
-                        onOpenRail={toggleRail}
-                        collapsed={isChatCollapsed}
-                        newChat={state.newChat}
-                        openConversation={state.picked}
-                        onConversation={(id) => {
-                            onPatch(pane.key, { conversation: id });
-                            onRefreshConversations(pane.root);
-                        }}
-                        onChanged={() => {
-                            onRefreshConversations(pane.root);
-                            setRailRefresh((count) => count + 1);
-                        }}
-                        onContext={setRailContext}
-                        onRunningPrompts={(runningPrompts) =>
-                            onPatch(pane.key, { runningPrompts })
-                        }
-                        onSubagents={(subagents) =>
-                            onPatch(pane.key, { subagents })
-                        }
-                    />
-                </ChangesViewerContext.Provider>
+                <div
+                    className={cn(
+                        'flex min-h-0 min-w-0 flex-1 ring-1 ring-inset ring-border',
+                        isNarrowViewport && mobileTab !== 'chat' && 'hidden',
+                    )}
+                >
+                    <ChangesViewerContext.Provider value={changesViewer}>
+                        <ChatPanel
+                            root={pane.root}
+                            headerPortalTarget={
+                                active ? titlebarTarget : undefined
+                            }
+                            acceptsRemote={active}
+                            projects={projects}
+                            onSelectionChange={setAiSelection}
+                            fill
+                            headerActions={
+                                <ChatHeaderActions
+                                    onOpenInVscode={onOpenInVscode}
+                                    terminalOpen={terminalOpen}
+                                    onToggleTerminal={onToggleTerminal}
+                                    railOpen={railOpen}
+                                    onToggleRail={toggleRail}
+                                    filesLabel={filesLabel}
+                                    filesShown={!filesHidden}
+                                    onToggleFiles={toggleFiles}
+                                    menu={panelsMenu}
+                                />
+                            }
+                            canCollapse={!filesHidden}
+                            onTooNarrow={() =>
+                                onPatch(pane.key, { chatCollapsed: true })
+                            }
+                            attachFile={state.attachFile}
+                            sendRequest={state.sendPrompt}
+                            selectedFile={state.activeFile}
+                            viewSubagent={state.viewSubagent}
+                            onLeaveSubagent={() =>
+                                onPatch(pane.key, { viewSubagent: null })
+                            }
+                            popup={railPopup}
+                            onOpenRail={toggleRail}
+                            collapsed={isChatCollapsed}
+                            newChat={state.newChat}
+                            openConversation={state.picked}
+                            onConversation={(id) => {
+                                onPatch(pane.key, { conversation: id });
+                                onRefreshConversations(pane.root);
+                            }}
+                            onChanged={() => {
+                                onRefreshConversations(pane.root);
+                                setRailRefresh((count) => count + 1);
+                            }}
+                            onContext={setRailContext}
+                            onRunningPrompts={(runningPrompts) =>
+                                onPatch(pane.key, { runningPrompts })
+                            }
+                            onSubagents={(subagents) =>
+                                onPatch(pane.key, { subagents })
+                            }
+                        />
+                    </ChangesViewerContext.Provider>
+                </div>
             </DockLayout>
         </div>
     );

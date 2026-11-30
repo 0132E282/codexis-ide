@@ -1,6 +1,7 @@
 import {
     LayoutGrid,
     ListChecks,
+    MessageSquare,
     PanelLeftOpen,
     PanelRightOpen,
 } from 'lucide-react';
@@ -164,7 +165,7 @@ export function ChatGrid({
         id: number;
     } | null>(null);
     const toggleRail = () => setRailOpen((open) => !open);
-    const treePlacement = usePanelPlacement('file-tree', 'right');
+    const treePlacement = usePanelPlacement('file-tree', 'left');
     // * The file tree closed with its X: the button that opens it again sits in the header, at the side of the tree.
     const [treeClosed, setTreeClosed] = useState(false);
     // * Whether a file (or the list of changes) is open next to the tree: then the width of the chats is the person's to drag.
@@ -306,9 +307,9 @@ export function ChatGrid({
                             <div
                                 key={group.root}
                                 data-testid="chat-grid-project"
-                                className="flex min-h-0 min-w-0 flex-col overflow-hidden bg-background"
+                                className="flex min-h-0 min-w-0 flex-col overflow-hidden bg-background ring-1 ring-inset ring-border"
                             >
-                                <div className="flex h-12 shrink-0 items-center border-b px-2">
+                                <div className="flex h-12 shrink-0 items-center border-b border-sidebar-border bg-sidebar/40 px-2">
                                     {/* * The button that unfolds the sidebar sits in the first bar, so the grid has no row of its own above it. */}
                                     {groupIndex === 0 &&
                                         !toggleInTree &&
@@ -318,6 +319,18 @@ export function ChatGrid({
                                         treePlacement.placement === 'left' &&
                                         groupIndex === 0 &&
                                         openTreeButton(PanelLeftOpen)}
+                                    <span
+                                        className="mr-2 flex shrink-0 items-center gap-1.5 border-r border-border pr-2 text-xs font-medium text-muted-foreground"
+                                        title={t('workspace_pane.mobile_chat')}
+                                    >
+                                        <MessageSquare
+                                            aria-hidden="true"
+                                            className="size-3.5"
+                                        />
+                                        <span className="hidden lg:inline">
+                                            {t('workspace_pane.mobile_chat')}
+                                        </span>
+                                    </span>
                                     <ProjectRow
                                         busy={false}
                                         projectName={nameOf(

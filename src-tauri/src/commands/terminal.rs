@@ -64,7 +64,14 @@ pub fn terminal_snapshot(
 }
 
 /// Tabs of the bottom panel a separate window can open on.
-const WINDOW_TABS: [&str; 5] = ["background", "terminal", "history", "plans", "data"];
+const WINDOW_TABS: [&str; 6] = [
+    "background",
+    "terminal",
+    "history",
+    "pull_requests",
+    "plans",
+    "data",
+];
 
 /// Opens (async, so building the window cannot deadlock on Windows) the separate operating-system window that holds the whole bottom panel, on `tab`, for the project folder; its shells end when it is closed. A window that is already open is only brought to the front.
 #[tauri::command]

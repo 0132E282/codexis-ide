@@ -1,5 +1,30 @@
 [
   {
+    "title": "Định hướng thiết kế tổng thể Codexis IDE theo trải nghiệm Paradev",
+    "description": "Đặc tả theo màn hình cho toàn bộ Codexis IDE: IA, wireframe desktop, luồng agent/review, editor/Git/terminal, Settings, onboarding, mobile companion, remote và design system.",
+    "tags": [
+      "product-design",
+      "ux",
+      "workspace",
+      "mobile",
+      "remote",
+      "roadmap"
+    ],
+    "path": "docs/plans/product-design-overhaul-20261127/plan.json"
+  },
+  {
+    "title": "Triển khai thiết kế toàn diện Codexis IDE",
+    "description": "Plan triển khai visual system đen-trắng-xám với cam nhấn cho Home, workspace/chat, editor/Changes, panel hỗ trợ, Settings và Usage; giữ phạm vi tính năng Codexis hiện có.",
+    "tags": [
+      "design-implementation",
+      "frontend",
+      "visual-system",
+      "workspace",
+      "accessibility"
+    ],
+    "path": "docs/plans/codexis-visual-design-implementation-20261128/plan.json"
+  },
+  {
     "title": "Kết nối OpenClaw với Codexis IDE qua MCP cục bộ",
     "description": "Kế hoạch cung cấp MCP server local cho OpenClaw truy cập workspace đang mở; bản đầu đề xuất chỉ đọc, không mở cổng mạng, quyền ghi/terminal cần chốt riêng.",
     "tags": ["openclaw", "mcp", "integration", "security"],

@@ -8,6 +8,7 @@ import {
     useState,
 } from 'react';
 import type { ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { ChoiceCard } from '@/components/ai-chat/choice-card';
 import { ResizeHandle } from '@/components/ai-chat/resize-handle';
 import { ProjectRow } from '@/components/shell/chat/project-row';
@@ -29,12 +30,14 @@ import {
     type ContextUsage,
 } from '@/components/shell/context-panel';
 import { Composer } from '@/components/shell/composer';
+import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { useResizableWidth } from '@/hooks/use-resizable-width';
 import { markChatActive } from '@/hooks/use-voice-preferences';
 import { findChoices } from '@/lib/choices-parser';
 import { pickFiles } from '@/lib/ide';
 import type { AgentCli, AgentSelection, Subagent } from '@/lib/ide';
+import { ideSettings, SETTINGS_SAVED_EVENT } from '@/lib/ide-settings';
 import { t } from '@/lib/i18n';
 
 // * The chat can be dragged this wide at most, so the file beside it keeps the larger share.
@@ -76,6 +79,7 @@ export function ChatPanel({
     selectedFile = null,
     headerStart,
     headerActions,
+    headerPortalTarget,
     showHeader = true,
     sharedOptions,
     onSelectionChange,
@@ -128,6 +132,8 @@ export function ChatPanel({
     headerStart?: ReactNode;
     /** Buttons for the right end of that bar (branch, editor, terminal). */
     headerActions?: ReactNode;
+    /** Mounts the active workspace header in the app titlebar instead of above the chat. */
+    headerPortalTarget?: HTMLElement;
     /** False in the chat grid, where one bar above all the chats stands in for the bar of each. */
     showHeader?: boolean;
     /** Chat grid: the settings come from the one row under the grid, and the chat shows no row of its own. */
@@ -137,13 +143,102 @@ export function ChatPanel({
 }) {
     const [text, setText] = useState('');
     const [cli, setCli] = useState<AgentCli>('claude');
+    const [ownWorktree, setWorktree] = useState(false);
+    const defaultCli = useRef<AgentCli>('claude');
+    const defaultWorktree = useRef(false);
+    const restoredConversationCli = useRef(false);
+    const userSelectedCli = useRef(false);
+    const restoredConversation = useRef(false);
+    const userSelectedWorktree = useRef(false);
+    const seenNewChat = useRef(newChat);
+
+    useEffect(() => {
+        let isInitialLoad = true;
+        const loadDefaultCli = () =>
+            void ideSettings
+                .get()
+                .then((settings) => {
+                    defaultCli.current = settings.defaultCli || 'claude';
+                    defaultWorktree.current = settings.defaultWorktree;
+
+                    if (
+                        isInitialLoad &&
+                        !restoredConversationCli.current &&
+                        !userSelectedCli.current
+                    ) {
+                        setCli(defaultCli.current);
+                    }
+
+                    isInitialLoad = false;
+                })
+                .catch(() => {
+                    isInitialLoad = false;
+                });
+
+        loadDefaultCli();
+        window.addEventListener(SETTINGS_SAVED_EVENT, loadDefaultCli);
+
+        return () => {
+            isInitialLoad = false;
+            window.removeEventListener(SETTINGS_SAVED_EVENT, loadDefaultCli);
+        };
+    }, []);
+
+    useEffect(() => {
+        let isInitialLoad = true;
+        const loadDefaultWorktree = () =>
+            void ideSettings
+                .get()
+                .then((settings) => {
+                    defaultWorktree.current = settings.defaultWorktree;
+
+                    if (
+                        isInitialLoad &&
+                        newChat &&
+                        openConversation === null &&
+                        !restoredConversation.current &&
+                        !userSelectedWorktree.current
+                    ) {
+                        setWorktree(settings.defaultWorktree);
+                    }
+
+                    isInitialLoad = false;
+                })
+                .catch(() => {
+                    isInitialLoad = false;
+                });
+
+        loadDefaultWorktree();
+        window.addEventListener(SETTINGS_SAVED_EVENT, loadDefaultWorktree);
+
+        return () => {
+            isInitialLoad = false;
+            window.removeEventListener(
+                SETTINGS_SAVED_EVENT,
+                loadDefaultWorktree,
+            );
+        };
+    }, [newChat, openConversation]);
+
+    useEffect(() => {
+        if (newChat === seenNewChat.current) {
+            return;
+        }
+
+        seenNewChat.current = newChat;
+        restoredConversationCli.current = false;
+        userSelectedCli.current = false;
+        restoredConversation.current = false;
+        userSelectedWorktree.current = false;
+        setCli(defaultCli.current);
+        setWorktree(defaultWorktree.current);
+    }, [newChat]);
     // * The model is picked per CLI; none means the CLI's own default.
     const [models, setModels] = useState<Partial<Record<AgentCli, string>>>({});
     const [ownModes, setModes] = useState(DEFAULT_MODES);
     // * Claude only: experimental agent teams.
     const [ownAgentTeam, setAgentTeam] = useState(false);
     // * Worktree: the turns run on their own git branch, in a copy of the project; off by default.
-    const [ownWorktree, setWorktree] = useState(false);
     // * Other projects the AI may also work in; kept for the whole chat, changed between messages.
     const [ownExtraRoots, setExtraRoots] = useState<string[]>([]);
     const modes = sharedOptions?.modes ?? ownModes;
@@ -192,7 +287,11 @@ export function ChatPanel({
         },
         onChanged,
         onSubagents,
-        onRestoreCli: setCli,
+        onRestoreCli: (restoredCli) => {
+            restoredConversationCli.current = true;
+            restoredConversation.current = true;
+            setCli(restoredCli);
+        },
         onReset: attachmentState.reset,
     });
     const { turns, busy, context, subagents } = session;
@@ -260,7 +359,14 @@ export function ChatPanel({
     const runCommand = useStableCallback((command: BuiltinCommand) => {
         switch (command) {
             case 'clear':
-                session.startNewChat();
+                if (session.startNewChat()) {
+                    restoredConversationCli.current = false;
+                    userSelectedCli.current = false;
+                    restoredConversation.current = false;
+                    userSelectedWorktree.current = false;
+                    setCli(defaultCli.current);
+                    setWorktree(defaultWorktree.current);
+                }
 
                 break;
             case 'compact':
@@ -372,6 +478,7 @@ export function ChatPanel({
     });
     const chooseModel = useCallback(
         (chosen: AgentCli, model: string | null) => {
+            userSelectedCli.current = true;
             setCli(chosen);
             setModels((all) => ({
                 ...all,
@@ -384,6 +491,10 @@ export function ChatPanel({
         () => waiting.map((item) => item.prompt),
         [waiting],
     );
+    const isNewEmptyChat =
+        turns.length === 0 &&
+        viewSubagent === null &&
+        waitingPrompts.length === 0;
 
     // * The choices the last, finished turn waits for an answer to: a popup above the message box (closed by the card itself), not part of the thread.
     const lastTurn = turns[turns.length - 1];
@@ -416,6 +527,90 @@ export function ChatPanel({
         () => projects.filter((project) => project.root !== root),
         [projects, root],
     );
+    const starterPrompts = [
+        t('chat_panel.starter_set_up', { project: projectName }),
+        t('chat_panel.starter_next_steps', { project: projectName }),
+        t('chat_panel.starter_instructions'),
+    ];
+    const composer = (
+        <Composer
+            project={null}
+            onClearProject={clearNoProject}
+            value={text}
+            onChange={setText}
+            onSubmit={send}
+            busy={busy}
+            onStop={stopTurns}
+            onCommand={runCommand}
+            cli={cli}
+            model={models[cli] ?? null}
+            onChoose={chooseModel}
+            onAddFiles={addFiles}
+            attachments={attachments}
+            attachError={attachError}
+            onPasteFiles={attachmentState.pasteFiles}
+            onPastePaths={attachmentState.pastePaths}
+            onPasteReference={attachmentState.pasteReference}
+            onRemoveAttachment={attachmentState.removeAttachment}
+            lastAnswer={lastAnswer}
+            freshAnswer={freshAnswer}
+            popup={popup ?? choicesPopup}
+        />
+    );
+
+    const chatHeader = showHeader ? (
+        <header
+            data-testid="chat-panel-header"
+            role={headerPortalTarget === undefined ? undefined : 'group'}
+            aria-label={
+                headerPortalTarget === undefined
+                    ? undefined
+                    : t('chat_panel.chat_with_ai')
+            }
+            className={cn(
+                'flex h-10 shrink-0 items-center justify-between gap-2 px-2 min-[901px]:h-12',
+                headerPortalTarget
+                    ? 'h-full w-full border-0 bg-transparent'
+                    : 'border-b border-sidebar-border bg-sidebar/50',
+            )}
+        >
+            {headerStart !== undefined && headerStart !== null && (
+                <span className="ml-2 flex items-center">{headerStart}</span>
+            )}
+            {/* * The project and the settings sit in the header, not under the message box; in the chat grid one bar above all chats stands in for it. */}
+            <div className="min-w-0 flex-1 overflow-hidden">
+                {sharedOptions === undefined && (
+                    <ProjectRow
+                        busy={busy}
+                        projectName={projectName}
+                        otherProjects={otherProjects}
+                        extraRoots={extraRoots}
+                        onExtraRootsChange={setExtraRoots}
+                        compact
+                        cli={cli}
+                        mode={mode}
+                        onModeChange={(next) =>
+                            setModes((current) => ({
+                                ...current,
+                                [cli]: next,
+                            }))
+                        }
+                        agentTeam={agentTeam}
+                        onAgentTeamChange={setAgentTeam}
+                        worktree={worktree}
+                        onWorktreeChange={(enabled) => {
+                            userSelectedWorktree.current = true;
+                            setWorktree(enabled);
+                        }}
+                    />
+                )}
+            </div>
+            <span className="flex shrink-0 items-center gap-0.5">
+                <ContextPanel usage={context} onClick={onOpenRail} />
+                {headerActions}
+            </span>
+        </header>
+    ) : null;
 
     return (
         <section
@@ -425,7 +620,7 @@ export function ChatPanel({
             aria-label={t('chat_panel.chat_with_ai')}
             style={fill ? undefined : { width: width.width }}
             className={cn(
-                'relative flex min-h-0 flex-col',
+                'relative flex min-h-0 flex-col bg-background',
                 collapsed
                     ? 'hidden'
                     : // * Shown again: it fades in from the side (the section stays mounted, display none to flex restarts the animation).
@@ -433,7 +628,7 @@ export function ChatPanel({
                 // * The chat gives way: when the editor or the file column is dragged out to the full width it shrinks away (and clips) instead of pushing the sidebar off the screen.
                 fill
                     ? 'max-w-full min-w-0 flex-1'
-                    : 'max-w-full min-w-0 border-r',
+                    : 'max-w-full min-w-0 border-r border-sidebar-border',
             )}
         >
             {!fill && (
@@ -443,80 +638,57 @@ export function ChatPanel({
                     {...width.handleProps}
                 />
             )}
-            {showHeader && (
-                <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b px-2">
-                    <span className="ml-2 flex items-center">
-                        {headerStart}
-                    </span>
-                    {/* * The project and the settings sit in the header, not under the message box; in the chat grid one bar for all the chats stands in for it. */}
-                    <div className="min-w-0 flex-1 overflow-hidden">
-                        {sharedOptions === undefined && (
-                            <ProjectRow
-                                busy={busy}
-                                projectName={projectName}
-                                otherProjects={otherProjects}
-                                extraRoots={extraRoots}
-                                onExtraRootsChange={setExtraRoots}
-                                compact
-                                cli={cli}
-                                mode={mode}
-                                onModeChange={(next) =>
-                                    setModes((current) => ({
-                                        ...current,
-                                        [cli]: next,
-                                    }))
-                                }
-                                agentTeam={agentTeam}
-                                onAgentTeamChange={setAgentTeam}
-                                worktree={worktree}
-                                onWorktreeChange={setWorktree}
-                            />
-                        )}
-                    </div>
-                    <span className="flex shrink-0 items-center gap-0.5">
-                        <ContextPanel usage={context} onClick={onOpenRail} />
-                        {headerActions}
-                    </span>
-                </header>
+            {chatHeader !== null &&
+                (headerPortalTarget === undefined
+                    ? chatHeader
+                    : createPortal(chatHeader, headerPortalTarget))}
+            <div className="flex min-h-0 flex-1 flex-col bg-background">
+                <ProjectRootContext.Provider value={root}>
+                    {isNewEmptyChat ? (
+                        <div className="flex min-h-0 flex-1 flex-col justify-center gap-3 px-3 py-4 sm:px-5">
+                            <div className="mx-auto w-full max-w-6xl">
+                                {composer}
+                            </div>
+                            <div
+                                data-testid="chat-empty-starters"
+                                className="mx-auto grid w-full max-w-6xl grid-cols-1 gap-1.5 px-2 sm:grid-cols-3"
+                            >
+                                {starterPrompts.map((prompt) => (
+                                    <Button
+                                        key={prompt}
+                                        type="button"
+                                        variant="ghost"
+                                        size="sm"
+                                        onClick={() => setText(prompt)}
+                                        className="h-auto min-h-8 justify-start whitespace-normal text-left text-xs text-muted-foreground"
+                                    >
+                                        {prompt}
+                                    </Button>
+                                ))}
+                            </div>
+                        </div>
+                    ) : (
+                        <MessageList
+                            ref={bottom}
+                            turns={turns}
+                            viewSubagent={viewSubagent}
+                            onLeaveSubagent={onLeaveSubagent}
+                            onChoose={choose}
+                            choicesInPopup
+                            onSwitchAccount={switchAccount}
+                            onPermission={answerPermission}
+                            projectName={projectName}
+                            waiting={waitingPrompts}
+                            runningSubagentCount={runningSubagentCount}
+                        />
+                    )}
+                </ProjectRootContext.Provider>
+            </div>
+            {!isNewEmptyChat && (
+                <footer className="shrink-0 border-t border-sidebar-border bg-sidebar/35 pt-3">
+                    {composer}
+                </footer>
             )}
-            <ProjectRootContext.Provider value={root}>
-                <MessageList
-                    ref={bottom}
-                    turns={turns}
-                    viewSubagent={viewSubagent}
-                    onLeaveSubagent={onLeaveSubagent}
-                    onChoose={choose}
-                    choicesInPopup
-                    onSwitchAccount={switchAccount}
-                    onPermission={answerPermission}
-                    projectName={projectName}
-                    waiting={waitingPrompts}
-                    runningSubagentCount={runningSubagentCount}
-                />
-            </ProjectRootContext.Provider>
-            <Composer
-                project={null}
-                onClearProject={clearNoProject}
-                value={text}
-                onChange={setText}
-                onSubmit={send}
-                busy={busy}
-                onStop={stopTurns}
-                onCommand={runCommand}
-                cli={cli}
-                model={models[cli] ?? null}
-                onChoose={chooseModel}
-                onAddFiles={addFiles}
-                attachments={attachments}
-                attachError={attachError}
-                onPasteFiles={attachmentState.pasteFiles}
-                onPastePaths={attachmentState.pastePaths}
-                onPasteReference={attachmentState.pasteReference}
-                onRemoveAttachment={attachmentState.removeAttachment}
-                lastAnswer={lastAnswer}
-                freshAnswer={freshAnswer}
-                popup={popup ?? choicesPopup}
-            />
         </section>
     );
 }

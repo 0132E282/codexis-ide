@@ -9,6 +9,7 @@ const TABS: BottomTab[] = [
     'background',
     'terminal',
     'history',
+    'pull_requests',
     'plans',
     'data',
 ];

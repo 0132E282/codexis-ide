@@ -1,0 +1,81 @@
+{
+  "title": "Màn Pull Requests của GitHub",
+  "description": "Bổ sung tab Pull Requests cạnh Lịch sử Git trong thanh tab của BottomPanel; biểu tượng AppRail mở tab này cho workspace đang chọn.",
+  "status": "PARTIAL",
+  "createdAt": "2026-11-28",
+  "requirements": [
+    {
+      "id": "REQ-GH-1",
+      "description": "Hiển thị PR từ origin GitHub thật, không dùng dữ liệu giả.",
+      "acceptanceCriteria": [
+        "AC-GH-1: Màn Pull Requests có All, Open và Merged cùng số lượng thực tế.",
+        "AC-GH-2: Tìm kiếm và chọn PR hiển thị preview; trạng thái trống, đang tải, lỗi, thiếu gh, đăng xuất và không có GitHub remote được xử lý rõ ràng."
+      ]
+    },
+    {
+      "id": "REQ-GH-2",
+      "description": "Giữ GitHub integration chỉ đọc và giới hạn vào repository đang chọn.",
+      "acceptanceCriteria": [
+        "AC-GH-3: Dữ liệu chỉ lấy từ `gh` với owner/repository phân tích từ origin, gọi bằng tham số riêng, không qua shell interpolation.",
+        "AC-GH-4: Tất cả liên kết PR chỉ chấp nhận https://github.com/; không thêm thao tác merge, approve, checkout hay ghi dữ liệu."
+      ]
+    },
+    {
+      "id": "REQ-GH-3",
+      "description": "Cho phép mở màn từ AppRail và giữ nguyên Git history/local changes hiện có.",
+      "acceptanceCriteria": [
+        "AC-GH-5: Điều hướng Pull Requests và trạng thái active/keyboard được kiểm thử bằng fixture Tauri mock.",
+        "AC-GH-6: Typecheck, scoped lint/format, targeted Playwright, cargo fmt, cargo test scope và diff-check đạt."
+      ]
+    }
+  ],
+  "scope": {
+    "inScope": [
+      "Một lệnh Tauri đọc danh sách PR và metadata cần cho preview thông qua gh CLI đã được tích hợp.",
+      "Biểu tượng Pull Requests trên AppRail mở tab Pull Requests cạnh Lịch sử trong BottomPanel; bộ lọc All/Open/Merged, search, danh sách và preview chi tiết; trạng thái tải/lỗi/thiếu auth/remote/CLI.",
+      "TypeScript API wrapper, Rust command/tests, i18n vi/en, Playwright mock/test và evidence screenshot."
+    ],
+    "outOfScope": [
+      "Merge, approve, comment, review submission, checkout, tạo PR, thay đổi GitHub hoặc repository.",
+      "Thêm dependency, OAuth hoặc GitHub REST API mới, thay đổi hợp đồng command hiện có."
+    ]
+  },
+  "tasks": [
+    {
+      "id": "TASK-GH-1",
+      "title": "Đọc danh sách Pull Requests qua gh",
+      "status": "PARTIAL",
+      "files": [
+        "src-tauri/src/commands/session_rail.rs",
+        "src-tauri/src/lib.rs",
+        "src/lib/ide-session-rail.ts"
+      ],
+      "doneWhen": "Một command mới, read-only, có validate workspace/repo/auth/URL."
+    },
+    {
+      "id": "TASK-GH-2",
+      "title": "Màn Pull Requests và điều hướng",
+      "status": "PARTIAL",
+      "files": [
+        "src/components/shell/",
+        "src/app.tsx",
+        "src/lib/i18n/en/",
+        "src/lib/i18n/vi/"
+      ],
+      "doneWhen": "Màn hình có danh sách, lọc/search, preview và trạng thái thật như thiết kế tham chiếu."
+    },
+    {
+      "id": "TASK-GH-3",
+      "title": "Kiểm thử và evidence",
+      "status": "SKIPPED",
+      "files": ["e2e/", "docs/plans/github-pull-requests-20261128/evidence/"],
+      "doneWhen": "Not run: task-level instruction prohibited adding/running tests; Vite cannot call the Tauri backend, so a real-data visual capture was not practical. Static checks are recorded in executionNotes."
+    }
+  ],
+  "executionNotes": [
+    "Implemented the Pull Requests tab in BottomPanel next to History. The AppRail GitHub icon selects that tab for the active workspace; refresh is in the panel toolbar. The bottom-panel detached window accepts the new tab.",
+    "Implemented read-only GitHub PR listing via gh using the validated owner/repository from origin; external links are filtered to https://github.com/. gh list is capped at 1000 PRs per request, so counts reflect that returned set.",
+    "Static checks: pnpm typecheck passed; scoped ESLint passed; pnpm build passed with existing large-chunk warnings; cargo fmt --check passed; cargo check passed; git diff --check passed.",
+    "No tests were added or run per the task instruction. No screenshot was captured because the available Vite browser has no Tauri command backend and there is no native app preview session available."
+  ]
+}

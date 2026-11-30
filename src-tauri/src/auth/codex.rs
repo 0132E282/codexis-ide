@@ -1,11 +1,17 @@
 //! Codex: sign-in state from the exit code of `codex login status`; the account email is read from the login's `id_token`.
 
-use super::{combined_text, detail, AuthTool, SignIn};
-use crate::cli::CliKind;
+use super::{combined_text, detail, AuthTool, LimitUsage, SignIn};
+use crate::cli::{command, locate, CliKind};
+use serde_json::{json, Value};
+use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
-use std::process::Output;
+use std::process::{Output, Stdio};
+use std::sync::mpsc;
+use std::time::Duration;
 
 pub struct CodexAuth;
+
+const APP_SERVER_TIMEOUT: Duration = Duration::from_secs(10);
 
 impl AuthTool for CodexAuth {
     fn kind(&self) -> CliKind {
@@ -37,6 +43,138 @@ impl AuthTool for CodexAuth {
                 .collect(),
         }
     }
+}
+
+impl CodexAuth {
+    /// Reads the signed-in account's rate limits through Codex app-server.
+    pub fn usage(&self, environment: &[(&'static str, String)]) -> Option<Vec<LimitUsage>> {
+        let program = locate(self.kind().program())?;
+        let mut child = command(&program, environment)
+            .current_dir(std::env::temp_dir())
+            .args(["app-server", "--listen", "stdio://"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .ok()?;
+        let mut stdin = child.stdin.take()?;
+        let stdout = child.stdout.take()?;
+        let (sender, receiver) = mpsc::channel();
+
+        std::thread::spawn(move || {
+            for line in BufReader::new(stdout).lines() {
+                if sender.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+
+        let initialize = json!({
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "clientInfo": { "name": "codexis-ide", "version": env!("CARGO_PKG_VERSION") }
+            }
+        });
+        let initialized = json!({ "method": "initialized" });
+        let usage = json!({
+            "id": 2,
+            "method": "account/rateLimits/read",
+            "params": {}
+        });
+
+        let response = if writeln!(stdin, "{initialize}").is_ok()
+            && stdin.flush().is_ok()
+            && app_server_response(&receiver, 1).is_some()
+            && writeln!(stdin, "{initialized}").is_ok()
+            && writeln!(stdin, "{usage}").is_ok()
+            && stdin.flush().is_ok()
+        {
+            app_server_response(&receiver, 2).and_then(|message| message.get("result").cloned())
+        } else {
+            None
+        };
+
+        drop(stdin);
+        let _ = child.kill();
+        let _ = child.wait();
+        response.and_then(|value| codex_limits(&value))
+    }
+}
+
+fn app_server_response(
+    receiver: &mpsc::Receiver<std::io::Result<String>>,
+    id: u64,
+) -> Option<Value> {
+    loop {
+        let line = receiver.recv_timeout(APP_SERVER_TIMEOUT).ok()?.ok()?;
+        let message = serde_json::from_str::<Value>(&line).ok()?;
+        if message["id"] == id {
+            return message.get("error").is_none().then_some(message);
+        }
+    }
+}
+
+fn codex_limits(response: &Value) -> Option<Vec<LimitUsage>> {
+    let rate_limits = response
+        .get("rateLimitsByLimitId")
+        .and_then(Value::as_object)
+        .and_then(|limits| limits.get("codex"))
+        .or_else(|| response.get("rateLimits"))?;
+    let windows = [("primary", "Primary"), ("secondary", "Secondary")];
+    let limits: Vec<LimitUsage> = windows
+        .into_iter()
+        .filter_map(|(key, fallback_label)| {
+            let window = rate_limits.get(key)?;
+            let duration = window.get("windowDurationMins").and_then(Value::as_i64);
+            let label = match duration {
+                Some(minutes) if minutes <= 5 * 60 => "Current session".to_string(),
+                Some(minutes) if minutes >= 24 * 60 => "Current week (all models)".to_string(),
+                Some(minutes) => format!("{minutes}-minute limit"),
+                None => fallback_label.to_string(),
+            };
+            let percent = window.get("usedPercent")?.as_i64()?;
+            let percent = u8::try_from(percent.clamp(0, 100)).ok()?;
+            let resets = window
+                .get("resetsAt")
+                .and_then(Value::as_i64)
+                .and_then(unix_timestamp_label);
+
+            Some(LimitUsage {
+                label,
+                percent,
+                resets,
+            })
+        })
+        .collect();
+
+    (!limits.is_empty()).then_some(limits)
+}
+
+fn unix_timestamp_label(timestamp: i64) -> Option<String> {
+    let days = timestamp.div_euclid(86_400);
+    let seconds = timestamp.rem_euclid(86_400);
+    let shifted_days = days.checked_add(719_468)?;
+    let era = if shifted_days >= 0 {
+        shifted_days
+    } else {
+        shifted_days - 146_096
+    } / 146_097;
+    let day_of_era = shifted_days - era * 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let year = year_of_era + era * 400;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_prime = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_prime + 2) / 5 + 1;
+    let month = month_prime + if month_prime < 10 { 3 } else { -9 };
+    let year = year + i64::from(month <= 2);
+    let hour = seconds / 3_600;
+    let minute = (seconds % 3_600) / 60;
+
+    Some(format!(
+        "{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:00Z"
+    ))
 }
 
 /// Email in the `id_token` of the Codex login: `<CODEX_HOME>/auth.json`, or `~/.codex/auth.json` for the default account. Only the email claim is read; tokens are never returned.

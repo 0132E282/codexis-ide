@@ -22,6 +22,18 @@ export type CliUsage = {
 };
 export type UsageStats = { clis: CliUsage[] };
 
+/** Live system and Codexis IDE CPU and memory readings. */
+export type MachineResourcesSnapshot = {
+    cpuPercent: number;
+    processCpuPercent: number | null;
+    totalMemoryBytes: number;
+    usedMemoryBytes: number;
+    availableMemoryBytes: number;
+    processMemoryBytes: number | null;
+    cpuCores: number;
+    loadAverage1m: number | null;
+};
+
 export const ideUsage = {
     /** Records a finished chat turn: sizes only, never the text. Resolves to whether the turn ended on a limit error. */
     record: (turn: {
@@ -35,4 +47,6 @@ export const ideUsage = {
     /** Usage of one account of a CLI, active or not. */
     statsProfile: (cli: AgentCli, profile: number) =>
         invoke<CliUsage>('usage_stats_profile', { cli, profile }),
+    machineResources: () =>
+        invoke<MachineResourcesSnapshot>('machine_resources_snapshot'),
 };

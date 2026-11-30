@@ -45,6 +45,10 @@ export type ChatSettings = {
     storageWarnings: boolean;
     /** The storage warning limits are multiplied by this (1 to 100). */
     storageWarnMultiplier: number;
+    /** Terminal text size in points (10–24). */
+    terminalFontSize: number;
+    /** Whether new chats should start in an isolated Git worktree. */
+    defaultWorktree: boolean;
 };
 
 export const DEFAULT_PLANS_DIR = 'docs/plans';
@@ -82,6 +86,8 @@ export const defaultChatSettings: ChatSettings = {
     plansDir: DEFAULT_PLANS_DIR,
     storageWarnings: true,
     storageWarnMultiplier: 1,
+    terminalFontSize: 12,
+    defaultWorktree: false,
 };
 
 /** Plans each CLI can be marked with; the `value` is what is saved. */
@@ -109,6 +115,13 @@ const withSpeechDefaults = (settings: ChatSettings): ChatSettings => ({
     plansDir: settings.plansDir || DEFAULT_PLANS_DIR,
     storageWarnings: settings.storageWarnings !== false,
     storageWarnMultiplier: settings.storageWarnMultiplier || 1,
+    terminalFontSize:
+        Number.isInteger(settings.terminalFontSize) &&
+        settings.terminalFontSize >= 10 &&
+        settings.terminalFontSize <= 24
+            ? settings.terminalFontSize
+            : 12,
+    defaultWorktree: settings.defaultWorktree === true,
 });
 
 /** Raised on `window` after settings are saved, so a reader (the speech output) can pick the new ones up. */

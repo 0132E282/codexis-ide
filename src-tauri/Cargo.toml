@@ -27,6 +27,7 @@ futures-util = { version = "0.3", features = ["sink"] }
 sea-query = { version = "1", default-features = false, features = ["backend-sqlite"] }
 garde = { version = "0.23.0", features = ["derive"] }
 tauri-plugin-updater = "2.14.1"
+sysinfo = { version = "0.37.2", default-features = false, features = ["system"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
