@@ -16,7 +16,6 @@ const REGIONS = ['north', 'central', 'south', ''] as const;
 const SELECT_CLASS =
     'h-9 min-w-0 w-full rounded-sm border border-input bg-card px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50';
 
-/** Settings of how answers are read aloud: the engine (system voice or a local VieNeu-TTS server), its address and voice with a connection check, the speed, and how to run the server. */
 export function SpeechEngineSection({
     settings,
     onChange,
@@ -26,7 +25,6 @@ export function SpeechEngineSection({
 }) {
     const [checking, setChecking] = useState(false);
     const [previewing, setPreviewing] = useState(false);
-    // * `null`: not checked yet.
     const [reachable, setReachable] = useState<boolean | null>(null);
     const [voices, setVoices] = useState<SpeechVoice[]>([]);
     const [error, setError] = useState('');
@@ -99,7 +97,7 @@ export function SpeechEngineSection({
                             onClick={() =>
                                 onChange({ ...settings, voiceEngine: engine })
                             }
-                            className={`h-9 rounded-md border px-3 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
+                            className={`h-9 rounded-md border px-3 text-sm transition-colors duration-150 motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
                                 settings.voiceEngine === engine
                                     ? 'border-primary bg-accent'
                                     : 'hover:bg-muted'
@@ -113,7 +111,7 @@ export function SpeechEngineSection({
             </Field>
             {vieneu && (
                 <>
-                    <Field>
+                    <Field className="animate-in duration-150 ease-out fade-in-0 motion-reduce:animate-none">
                         <FieldLabel htmlFor="settings-vieneu-url">
                             {t('speech_engine.url')}
                         </FieldLabel>
@@ -145,7 +143,7 @@ export function SpeechEngineSection({
                         {reachable !== null && (
                             <p
                                 role="status"
-                                className={`text-sm ${reachable ? 'text-green-600' : 'text-amber-500'}`}
+                                className={`animate-in text-sm duration-150 fade-in-0 motion-reduce:animate-none ${reachable ? 'text-green-600' : 'text-amber-500'}`}
                             >
                                 {reachable
                                     ? t('speech_engine.connected', {
@@ -161,7 +159,7 @@ export function SpeechEngineSection({
                             {t('speech_engine.license')}
                         </FieldDescription>
                     </Field>
-                    <Field>
+                    <Field className="animate-in duration-150 ease-out fade-in-0 motion-reduce:animate-none">
                         <FieldLabel htmlFor="settings-vieneu-voice">
                             {t('speech_engine.voice')}
                         </FieldLabel>

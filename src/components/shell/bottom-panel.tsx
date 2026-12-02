@@ -21,7 +21,6 @@ import type {
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
-/** What the Terminal menu of the menu bar asks of the terminal tab. */
 export type TerminalCommand = {
     action: 'new' | 'split';
     isFresh: boolean;
@@ -33,7 +32,6 @@ export type BottomTab =
 const ACTION_STYLE =
     'size-7 text-muted-foreground hover:bg-accent hover:text-foreground';
 
-/** The panel under the project: one tab bar (background tasks, terminal, git history) over the tab shown, like an editor's bottom panel. */
 export function BottomPanel({
     tab,
     root,
@@ -53,30 +51,20 @@ export function BottomPanel({
     onDetach,
 }: {
     tab: BottomTab;
-    /** Folder of the open project. */
     root: string | undefined;
-    /** The background tasks of the open project (one source, shared with the sidebar shortcuts). */
     background: ReturnType<typeof useBackgroundTasks>;
-    /** Where the panel sits: under the work area, filling it, or floating over it. */
     placement: PanelPlacement;
     dockedPlacement: DockedPlacement;
-    /** The file the Lịch sử tab is limited to (null: the whole project). */
     historyPath: string | null;
     onPlacementChange: (placement: PanelPlacement) => void;
     onClearHistoryPath: () => void;
     onTabChange: (tab: BottomTab) => void;
     onClose: () => void;
-    /** Opens the sub-agent view of the background task with this id. */
     onOpenSubagent: (id: string) => void;
-    /** Opens a file of the project (path relative to it) in the editor. */
     onOpenFile: (path: string) => void;
-    /** Sends a message to the chat of the open project. */
     onSendPrompt: (text: string) => void;
-    /** Prompts of the turns running in the chat of the open project. */
     runningPrompts: string[];
-    /** A Terminal menu choice to carry out (a new object per choice); `isFresh`: the panel was opened by it, so its first terminal is the new one. */
     terminalCommand?: TerminalCommand | null;
-    /** Moves the whole panel into a separate window; absent in that window itself (and then the placement menu is hidden too). */
     onDetach?: () => void;
 }) {
     const { confirm, dialog } = useConfirm();
@@ -121,9 +109,10 @@ export function BottomPanel({
             sessions.add();
         }
     }
+
     const { tasks, failed, stopTask, clearFinished } = background;
     const hasFinished = tasks.some((task) => task.state !== 'running');
-    // * The shells start with the first visit to the Terminal tab and then stay alive while another tab is shown.
+
     if (tab === 'terminal' && !terminalStarted) {
         setTerminalStarted(true);
     }
@@ -159,7 +148,7 @@ export function BottomPanel({
                             aria-selected={tab === item.id}
                             onClick={() => onTabChange(item.id)}
                             className={cn(
-                                'flex h-full min-w-0 shrink items-center truncate border-b-2 px-1.5 text-muted-foreground @md:px-2 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                                'flex h-full min-w-0 shrink items-center truncate border-b-2 px-1.5 text-muted-foreground transition-colors duration-150 @md:px-2 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none',
                                 tab === item.id
                                     ? 'border-primary font-medium text-foreground'
                                     : 'border-transparent',

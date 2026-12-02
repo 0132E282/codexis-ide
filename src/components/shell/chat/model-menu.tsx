@@ -13,9 +13,9 @@ import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
 const FAVORITES_KEY = 'codexis.chat.model-favorites';
+const CLI_LABELS = new Map(CLIS.map((option) => [option.value, option.label]));
 type ModelChoice = { cli: AgentCli; value: string | null; label: string };
 
-/** The models each AI offers: fixed choices until a CLI reports its account's available models. */
 function useModels() {
     const [models, setModels] = useState(MODELS);
 
@@ -73,7 +73,6 @@ function isModelSelected(
     );
 }
 
-/** Compact provider and model picker, shown above the message composer. */
 export function ModelMenu({
     busy,
     cli,
@@ -82,7 +81,6 @@ export function ModelMenu({
 }: {
     busy: boolean;
     cli: AgentCli;
-    /** Model of the chosen CLI (null: that CLI's default). */
     model: string | null;
     onChoose: (cli: AgentCli, model: string | null) => void;
 }) {
@@ -91,8 +89,9 @@ export function ModelMenu({
     const [activeTab, setActiveTab] = useState<AgentCli | 'favorites'>(cli);
     const [query, setQuery] = useState('');
     const [favorites, setFavorites] = useState<string[]>(readFavorites);
-    const availableClis = CLIS.filter(
-        (option) => models[option.value].length > 0,
+    const availableClis = useMemo(
+        () => CLIS.filter((option) => models[option.value].length > 0),
+        [models],
     );
     const choices = useMemo<ModelChoice[]>(() => {
         const uniqueChoices = new Map<string, ModelChoice>();
@@ -128,13 +127,13 @@ export function ModelMenu({
         isModelSelected(choice, cli, model),
     );
     const search = query.trim().toLocaleLowerCase();
+    const favoriteKeys = new Set(favorites);
     const visibleChoices = choices.filter((choice) => {
         const matchesTab =
             activeTab === 'favorites'
-                ? favorites.includes(modelKey(choice))
+                ? favoriteKeys.has(modelKey(choice))
                 : choice.cli === activeTab;
-        const providerName =
-            CLIS.find((option) => option.value === choice.cli)?.label ?? '';
+        const providerName = CLI_LABELS.get(choice.cli) ?? '';
 
         return (
             matchesTab &&
@@ -194,9 +193,7 @@ export function ModelMenu({
                         return <Icon aria-hidden="true" className="size-5" />;
                     })()}
                     <span className="truncate">
-                        {selected?.label ??
-                            model ??
-                            CLIS.find((item) => item.value === cli)?.label}
+                        {selected?.label ?? model ?? CLI_LABELS.get(cli)}
                     </span>
                 </Button>
             </PopoverTrigger>
@@ -232,7 +229,7 @@ export function ModelMenu({
                         title={t('model_menu.favorites')}
                         onClick={() => setActiveTab('favorites')}
                         className={cn(
-                            'inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                            'inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none',
                             activeTab === 'favorites' &&
                                 'bg-accent text-foreground',
                         )}
@@ -253,7 +250,7 @@ export function ModelMenu({
                                 title={option.label}
                                 onClick={() => setActiveTab(option.value)}
                                 className={cn(
-                                    'inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                                    'inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none',
                                     active && 'bg-accent text-foreground',
                                 )}
                             >
@@ -280,7 +277,7 @@ export function ModelMenu({
                                     cli,
                                     model,
                                 );
-                                const isFavorite = favorites.includes(
+                                const isFavorite = favoriteKeys.has(
                                     modelKey(choice),
                                 );
                                 const Icon = CLI_ICONS[choice.cli];
@@ -288,7 +285,7 @@ export function ModelMenu({
                                 return (
                                     <li
                                         key={modelKey(choice)}
-                                        className="flex items-center rounded-md hover:bg-accent focus-within:bg-accent"
+                                        className="flex items-center rounded-md transition-colors duration-150 hover:bg-accent focus-within:bg-accent motion-reduce:transition-none"
                                     >
                                         <button
                                             type="button"
@@ -311,13 +308,7 @@ export function ModelMenu({
                                                 {choice.label}
                                             </span>
                                             <span className="sr-only">
-                                                {
-                                                    CLIS.find(
-                                                        (item) =>
-                                                            item.value ===
-                                                            choice.cli,
-                                                    )?.label
-                                                }
+                                                {CLI_LABELS.get(choice.cli)}
                                             </span>
                                         </button>
                                         <button
@@ -332,7 +323,7 @@ export function ModelMenu({
                                             onClick={() =>
                                                 toggleFavorite(choice)
                                             }
-                                            className="mr-1 inline-flex size-7 shrink-0 items-center justify-center rounded text-muted-foreground hover:text-amber-500 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                            className="mr-1 inline-flex size-7 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors duration-150 hover:text-amber-500 motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                                         >
                                             <Star
                                                 aria-hidden="true"

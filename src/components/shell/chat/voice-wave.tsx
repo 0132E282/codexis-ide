@@ -8,11 +8,9 @@ const BAR_WIDTH = 4;
 const BAR_GAP = 3;
 const SAMPLES = 24;
 
-/** The color of a design token as the canvas takes it. */
 const primaryColor = (canvas: HTMLCanvasElement) =>
     getComputedStyle(canvas).getPropertyValue('--primary').trim() || '#2f6fed';
 
-/** Draws round vertical bars across the whole canvas, taller with the voice. At rest they are low but clear and breathe a little. Measures the canvas itself (and again when it is resized), and stops drawing while the page is hidden; with reduced motion one still frame is drawn. */
 function startDrawing(canvas: HTMLCanvasElement) {
     const context = canvas.getContext('2d');
 
@@ -81,7 +79,6 @@ function startDrawing(canvas: HTMLCanvasElement) {
     const draw = (now: number) => {
         const quiet = !voiceLevel.isSpeaking() && !voiceLevel.isListening();
 
-        // * At rest a few frames per second are enough for the breathing.
         if (quiet && now - last < 60) {
             frame = requestAnimationFrame(draw);
 
@@ -125,7 +122,6 @@ function startDrawing(canvas: HTMLCanvasElement) {
     };
 }
 
-/** Popup above the message box while listening (dictation) or reading aloud: a label, a close button and bars that jump with the voice across the whole width. Shown only for those moments, so it does not push the layout. */
 export function VoicePopup({
     label,
     failed,
@@ -133,9 +129,7 @@ export function VoicePopup({
     onClose,
 }: {
     label: string;
-    /** The label is a warning (listening failed). */
     failed: boolean;
-    /** The AI is reading aloud (the popup then has a clear Stop button). */
     reading: boolean;
     onClose: () => void;
 }) {

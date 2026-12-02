@@ -30,25 +30,20 @@ const OVERSCAN_ROWS = 6;
 const LOAD_MORE_DISTANCE = 400;
 const FILTER_DELAY_MS = 150;
 
-/** Git history of the project (or of one file): branch picker, filter, the commits (only the rows in view are drawn), and each commit's files and diffs. */
 export function GitHistoryPane({
     root,
     filePath,
     onClearFile,
     fullWorkspace = false,
 }: {
-    /** Folder of the open project. */
     root: string | undefined;
-    /** The file the history is limited to (null: the whole branch). */
     filePath: string | null;
     onClearFile: () => void;
-    /** Shows commits beside the selected commit's files and diff. */
     fullWorkspace?: boolean;
 }) {
     const [branches, setBranches] = useState<GitBranchesInfo | null>(
         () => (root === undefined ? null : branchesCache.get(root)) ?? null,
     );
-    // * null follows the current branch.
     const [branch, setBranch] = useState<string | null>(null);
     const [compare, setCompare] = useState<GitBranchCompare | null>(null);
     const [commits, setCommits] = useState<GitCommit[]>([]);
@@ -63,15 +58,11 @@ export function GitHistoryPane({
         root: string;
         hash: string;
     } | null>(null);
-    // * Height of what the open commit shows under its row, measured; the list keeps it to place the rows below.
     const [expandedExtra, setExpandedExtra] = useState(0);
     const [scrollTop, setScrollTop] = useState(0);
     const [viewportHeight, setViewportHeight] = useState(0);
-    // * Bumped when a checkout, merge or pull dropped the caches: the lists are read again.
     const [refreshTick, setRefreshTick] = useState(0);
-    // * Signed-in GitHub profile: its picture stands in for commits of that person whose email is not a GitHub one.
     const [profile, setProfile] = useState<GithubProfile | null>(null);
-    // * Bumped on every new query so a slow answer of an earlier one is dropped.
     const generation = useRef(0);
     const scroller = useRef<HTMLDivElement>(null);
     const expandedObserver = useRef<ResizeObserver | null>(null);
@@ -107,7 +98,6 @@ export function GitHistoryPane({
 
         let current = true;
 
-        // * Shown from the cache at once, then replaced by what git says now.
         setBranches(branchesCache.get(root) ?? null);
         ide.gitBranchesInfo(root).then(
             (info) => {
@@ -148,7 +138,6 @@ export function GitHistoryPane({
         setError(null);
         setExpanded(null);
 
-        // * Stale-while-revalidate: the cached list is shown now and read again in the background.
         if (cached === undefined) {
             setLoading(true);
         } else {
@@ -207,7 +196,6 @@ export function GitHistoryPane({
         const compareKey = `${root}\n${currentBranch}\n${branch}`;
         const cached = compareCache.get(compareKey);
 
-        // * One request per pair of branches until a checkout, merge or pull.
         if (cached !== undefined) {
             setCompare(cached);
 
@@ -283,18 +271,30 @@ export function GitHistoryPane({
         selectedCommit !== null && selectedCommit.root === root
             ? selectedCommit.hash
             : null;
-    const displayedCommit = fullWorkspace
-        ? (visibleCommits.find(
-              (commit) => commit.hash === currentSelectedCommitHash,
-          ) ??
-          visibleCommits[0] ??
-          null)
-        : null;
+    const displayedCommit = useMemo(
+        () =>
+            fullWorkspace
+                ? (visibleCommits.find(
+                      (commit) => commit.hash === currentSelectedCommitHash,
+                  ) ??
+                  visibleCommits[0] ??
+                  null)
+                : null,
+        [fullWorkspace, visibleCommits, currentSelectedCommitHash],
+    );
 
     const toggleCommit = useCallback(
         (hash: string) =>
             setExpanded((current) => (current === hash ? null : hash)),
         [],
+    );
+    const selectCommit = useCallback(
+        (hash: string) => {
+            if (root !== undefined) {
+                setSelectedCommit({ root, hash });
+            }
+        },
+        [root],
     );
 
     useEffect(() => {
@@ -314,7 +314,6 @@ export function GitHistoryPane({
         return () => observer.disconnect();
     }, [root]);
 
-    // * Keeps `expandedExtra` equal to the height of the block under the open commit's row.
     const measureExpanded = useCallback((element: HTMLDivElement | null) => {
         expandedObserver.current?.disconnect();
         expandedObserver.current = null;
@@ -354,8 +353,8 @@ export function GitHistoryPane({
     }
 
     const notRepository = error === NOT_REPOSITORY;
+    const shownBranch = branch ?? currentBranch;
 
-    // * Windowing: workspace rows are taller to show author and time under the subject; inline rows can expand to show their files and diff.
     const rowHeight = fullWorkspace ? WORKSPACE_ROW_HEIGHT : ROW_HEIGHT;
     const openIndex =
         expanded === null
@@ -408,7 +407,7 @@ export function GitHistoryPane({
                         <>
                             <InputSelect
                                 options={branchOptions}
-                                value={branch ?? currentBranch}
+                                value={shownBranch}
                                 placeholder={t('history.branch')}
                                 className={
                                     fullWorkspace
@@ -444,7 +443,7 @@ export function GitHistoryPane({
                                 aria-label={t('history.clear_file')}
                                 title={t('history.clear_file')}
                                 onClick={onClearFile}
-                                className="rounded-full p-0.5 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                className="rounded-full p-0.5 transition-colors duration-150 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none"
                             >
                                 <X aria-hidden="true" className="size-3" />
                             </button>
@@ -527,13 +526,10 @@ export function GitHistoryPane({
                                         }
                                         isOpen={isOpen}
                                         selectionMode={fullWorkspace}
-                                        onToggle={(hash) =>
+                                        onToggle={
                                             fullWorkspace
-                                                ? setSelectedCommit({
-                                                      root,
-                                                      hash,
-                                                  })
-                                                : toggleCommit(hash)
+                                                ? selectCommit
+                                                : toggleCommit
                                         }
                                     />
                                     {isOpen && !fullWorkspace && (
@@ -576,7 +572,10 @@ export function GitHistoryPane({
                                   : t('history.empty')}
                         </div>
                     ) : (
-                        <>
+                        <div
+                            key={`${root}:${displayedCommit.hash}`}
+                            className="flex min-h-0 min-w-0 flex-1 animate-in flex-col duration-150 ease-out fade-in motion-reduce:animate-none"
+                        >
                             <header className="shrink-0 border-b border-border px-3 py-2">
                                 <h2 className="truncate text-sm font-semibold">
                                     {displayedCommit.subject}
@@ -592,18 +591,18 @@ export function GitHistoryPane({
                                             displayedCommit.timestamp * 1000,
                                         ).toLocaleString()}
                                     </time>
-                                    {(branch ?? currentBranch) !== null && (
+                                    {shownBranch !== null && (
                                         <span
                                             className="inline-flex min-w-0 items-center gap-1"
-                                            aria-label={`${t('history.branch')}: ${branch ?? currentBranch}`}
-                                            title={`${t('history.branch')}: ${branch ?? currentBranch}`}
+                                            aria-label={`${t('history.branch')}: ${shownBranch}`}
+                                            title={`${t('history.branch')}: ${shownBranch}`}
                                         >
                                             <GitBranch
                                                 aria-hidden="true"
                                                 className="size-3 shrink-0"
                                             />
                                             <span className="max-w-48 truncate">
-                                                {branch ?? currentBranch}
+                                                {shownBranch}
                                             </span>
                                         </span>
                                     )}
@@ -617,14 +616,13 @@ export function GitHistoryPane({
                                 </div>
                             </header>
                             <CommitFiles
-                                key={`${root}:${displayedCommit.hash}`}
                                 root={root}
                                 hash={displayedCommit.hash}
                                 indentClassName=""
                                 layout="split"
                                 className="min-h-0"
                             />
-                        </>
+                        </div>
                     )}
                 </section>
             )}

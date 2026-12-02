@@ -16,7 +16,6 @@ import { t } from '@/lib/i18n';
 import type { PlanTask } from '@/lib/ide';
 import { cn } from '@/lib/utils';
 
-/** One task of a plan in a rectangular popup: its facts on top, and a box at the bottom to ask the AI about it (the question goes to the chat of the project together with the task). */
 export function PlanTaskDialog({
     root,
     planPath,
@@ -26,13 +25,10 @@ export function PlanTaskDialog({
     onSendPrompt,
 }: {
     root: string | undefined;
-    /** Path of the plan file, relative to the project. */
     planPath: string;
-    /** The task shown; null keeps the panel closed. */
     task: PlanTask | null;
     onClose: () => void;
     onOpenFile: (path: string) => void;
-    /** Sends a message to the chat of the project. */
     onSendPrompt: (text: string) => void;
 }) {
     const [message, setMessage] = useState('');

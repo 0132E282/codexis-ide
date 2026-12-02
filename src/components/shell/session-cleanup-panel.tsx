@@ -1,5 +1,5 @@
 import { ChevronRight, Sparkles } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -29,7 +29,6 @@ const PROVIDER_LABELS: Record<SessionCleanupCli, string> = {
     codex: 'Codex',
 };
 
-/** Labels of the reasons the local rules give; thresholds match `session_cleanup.rs`. */
 const REASON_LABEL_KEYS: Record<SessionSuggestionReason, string> = {
     temp_project: 'usage_page.session_cleanup_reason_temp_project',
     missing_project: 'usage_page.session_cleanup_reason_missing_project',
@@ -38,7 +37,6 @@ const REASON_LABEL_KEYS: Record<SessionSuggestionReason, string> = {
     temp_file: 'usage_page.session_cleanup_reason_temp_file',
 };
 
-/** State of a select-all box: every listed row, some of them, or none. */
 function selectAllState(
     selectedCount: number,
     totalCount: number,
@@ -49,7 +47,6 @@ function selectAllState(
     return selectedCount === totalCount ? true : 'indeterminate';
 }
 
-/** `current` with `key` added or removed. */
 function toggleKey(
     current: Set<string>,
     key: string,
@@ -64,24 +61,19 @@ function toggleKey(
     return next;
 }
 
-/** A box with only some rows selected: filled like a checked box, with a dash instead of the tick. */
 const INDETERMINATE_CHECKBOX =
     'data-[state=indeterminate]:grid data-[state=indeterminate]:place-content-center data-[state=indeterminate]:border-primary data-[state=indeterminate]:bg-primary dark:data-[state=indeterminate]:bg-primary data-[state=indeterminate]:after:h-0.5 data-[state=indeterminate]:after:w-2 data-[state=indeterminate]:after:rounded-full data-[state=indeterminate]:after:bg-primary-foreground data-[state=indeterminate]:after:content-[""] data-[state=indeterminate]:[&_[data-slot=checkbox-indicator]]:hidden';
 
-/** Group key of every session whose Claude project is a system temp folder; real keys never start with `:`. */
 const TEMP_GROUP_KEY = ':temp';
 
 type SessionGroup = {
     key: string;
-    /** Readable name; empty for the temp group and for files at the top (labelled at render time). */
     label: string;
-    /** Full folder names, shown on hover. */
     title: string;
     sessions: SessionFile[];
     sizeBytes: number;
 };
 
-/** Sessions by project (all temp-folder projects together), the largest group first. */
 function groupSessions(sessions: SessionFile[]): SessionGroup[] {
     const groups = new Map<string, SessionGroup & { folders: Set<string> }>();
 
@@ -112,12 +104,17 @@ function groupSessions(sessions: SessionFile[]): SessionGroup[] {
         .sort((left, right) => right.sizeBytes - left.sizeBytes);
 }
 
-/** The backend's error key translated, or the message of an error raised in the panel itself (such as a reply an older backend shapes differently), so the real reason is shown. */
 function describeError(caught: unknown): string {
     return caught instanceof Error
         ? caught.message
         : translateError(errorText(caught));
 }
+
+const profileKeyOf = (profile: { cli: string; id: number }) =>
+    `${profile.cli}:${profile.id}`;
+
+const sumBytes = (items: { sizeBytes: number }[]) =>
+    items.reduce((total, item) => total + item.sizeBytes, 0);
 
 function isSessionProfile(profile: Profile): profile is Profile & {
     cli: SessionCleanupCli;
@@ -132,7 +129,6 @@ function formatModifiedAt(seconds: number, language: string): string {
     });
 }
 
-/** Lists and removes selected old Codex or Claude session files. */
 export function SessionCleanupPanel({ active }: { active: boolean }) {
     const language = useLanguage();
     const [profiles, setProfiles] = useState<
@@ -174,7 +170,7 @@ export function SessionCleanupPanel({ active }: { active: boolean }) {
     const profileKeyRef = useRef(profileKey);
 
     const selectedProfile = profiles.find(
-        (profile) => `${profile.cli}:${profile.id}` === profileKey,
+        (profile) => profileKeyOf(profile) === profileKey,
     );
     const sessions =
         inventory?.profileKey === profileKey ? inventory.sessions : null;
@@ -186,10 +182,7 @@ export function SessionCleanupPanel({ active }: { active: boolean }) {
         () => sessions?.filter((session) => selectedIds.has(session.id)) ?? [],
         [sessions, selectedIds],
     );
-    const selectedBytes = selectedSessions.reduce(
-        (total, session) => total + session.sizeBytes,
-        0,
-    );
+    const selectedBytes = sumBytes(selectedSessions);
     const suggestionReasons =
         suggestions?.profileKey === profileKey ? suggestions.reasons : null;
     const suggestedSessions = useMemo(
@@ -201,19 +194,13 @@ export function SessionCleanupPanel({ active }: { active: boolean }) {
                   ) ?? []),
         [sessions, suggestionReasons],
     );
-    const suggestedBytes = suggestedSessions.reduce(
-        (total, session) => total + session.sizeBytes,
-        0,
-    );
+    const suggestedBytes = sumBytes(suggestedSessions);
     const selectedTempFiles = useMemo(
         () =>
             tempFiles?.filter((file) => selectedTempNames.has(file.name)) ?? [],
         [tempFiles, selectedTempNames],
     );
-    const selectedTempBytes = selectedTempFiles.reduce(
-        (total, file) => total + file.sizeBytes,
-        0,
-    );
+    const selectedTempBytes = sumBytes(selectedTempFiles);
     const selectedTempInChat = selectedTempFiles.filter(
         (file) => file.inChat,
     ).length;
@@ -226,11 +213,22 @@ export function SessionCleanupPanel({ active }: { active: boolean }) {
                   ) ?? []),
         [tempFiles, tempSuggestions],
     );
-    const suggestedTempBytes = suggestedTempFiles.reduce(
-        (total, file) => total + file.sizeBytes,
-        0,
-    );
+    const suggestedTempBytes = sumBytes(suggestedTempFiles);
     const busy = loading || refreshing || deleting || suggesting;
+
+    const applyTempFiles = useCallback((files: TempFile[]) => {
+        setTempFiles(files);
+        setSelectedTempNames(new Set());
+        setTempSuggestions(null);
+        setTempFailure(null);
+    }, []);
+
+    const applySessions = useCallback((key: string, listed: SessionFile[]) => {
+        setInventory({ profileKey: key, sessions: listed });
+        setSelectedIds(new Set());
+        setSuggestions(null);
+        setFailure(null);
+    }, []);
 
     useEffect(() => {
         profileKeyRef.current = profileKey;
@@ -251,9 +249,7 @@ export function SessionCleanupPanel({ active }: { active: boolean }) {
                 const available = all.filter(isSessionProfile);
                 setProfiles(available);
                 setProfileKey((key) =>
-                    available.some(
-                        (profile) => `${profile.cli}:${profile.id}` === key,
-                    )
+                    available.some((profile) => profileKeyOf(profile) === key)
                         ? key
                         : `${available[0]?.cli ?? 'codex'}:${available[0]?.id ?? 0}`,
                 );
@@ -282,10 +278,7 @@ export function SessionCleanupPanel({ active }: { active: boolean }) {
             .tempList()
             .then((result) => {
                 if (current) {
-                    setTempFiles(result.files);
-                    setSelectedTempNames(new Set());
-                    setTempSuggestions(null);
-                    setTempFailure(null);
+                    applyTempFiles(result.files);
                 }
             })
             .catch((caught: unknown) => {
@@ -297,7 +290,7 @@ export function SessionCleanupPanel({ active }: { active: boolean }) {
         return () => {
             current = false;
         };
-    }, [active]);
+    }, [active, applyTempFiles]);
 
     useEffect(() => {
         if (!active || selectedProfile === undefined) {
@@ -309,10 +302,7 @@ export function SessionCleanupPanel({ active }: { active: boolean }) {
             .list(selectedProfile.cli, selectedProfile.id)
             .then((result) => {
                 if (current) {
-                    setInventory({ profileKey, sessions: result.sessions });
-                    setSelectedIds(new Set());
-                    setSuggestions(null);
-                    setFailure(null);
+                    applySessions(profileKey, result.sessions);
                 }
             })
             .catch((caught: unknown) => {
@@ -327,36 +317,25 @@ export function SessionCleanupPanel({ active }: { active: boolean }) {
         return () => {
             current = false;
         };
-    }, [active, profileKey, selectedProfile]);
+    }, [active, applySessions, profileKey, selectedProfile]);
 
     const refreshTempFiles = () =>
         ideSessionCleanup
             .tempList()
-            .then((result) => {
-                setTempFiles(result.files);
-                setSelectedTempNames(new Set());
-                setTempSuggestions(null);
-                setTempFailure(null);
-            })
+            .then((result) => applyTempFiles(result.files))
             .catch((caught: unknown) => setTempFailure(describeError(caught)));
 
     const refreshSessions = () => {
         if (selectedProfile === undefined) {
             return;
         }
-        const requestedProfileKey = `${selectedProfile.cli}:${selectedProfile.id}`;
+        const requestedProfileKey = profileKeyOf(selectedProfile);
         setRefreshing(true);
         ideSessionCleanup
             .list(selectedProfile.cli, selectedProfile.id)
-            .then((result) => {
-                setInventory({
-                    profileKey: requestedProfileKey,
-                    sessions: result.sessions,
-                });
-                setSelectedIds(new Set());
-                setSuggestions(null);
-                setFailure(null);
-            })
+            .then((result) =>
+                applySessions(requestedProfileKey, result.sessions),
+            )
             .catch((caught: unknown) =>
                 setFailure({
                     key: requestedProfileKey,
@@ -371,12 +350,11 @@ export function SessionCleanupPanel({ active }: { active: boolean }) {
         void refreshTempFiles();
     };
 
-    /** Pre-selects the sessions and temp files the local rules suggest; the user still reviews and confirms the deletion. */
     const suggest = () => {
         if (selectedProfile === undefined || sessions === null) {
             return;
         }
-        const requestedProfileKey = `${selectedProfile.cli}:${selectedProfile.id}`;
+        const requestedProfileKey = profileKeyOf(selectedProfile);
         const listedIds = new Set(sessions.map((session) => session.id));
         const listedTempNames = new Set(
             tempFiles?.map((file) => file.name) ?? [],
@@ -513,8 +491,8 @@ export function SessionCleanupPanel({ active }: { active: boolean }) {
                     >
                         {profiles.map((profile) => (
                             <option
-                                key={`${profile.cli}:${profile.id}`}
-                                value={`${profile.cli}:${profile.id}`}
+                                key={profileKeyOf(profile)}
+                                value={profileKeyOf(profile)}
                             >
                                 {PROVIDER_LABELS[profile.cli]} · {profile.name}
                             </option>
@@ -570,7 +548,7 @@ export function SessionCleanupPanel({ active }: { active: boolean }) {
                 <>
                     {suggestionReasons !== null &&
                         suggestedSessions.length > 0 && (
-                            <div className="border-b bg-primary/5 px-4 py-2">
+                            <div className="animate-in border-b bg-primary/5 px-4 py-2 duration-200 fade-in-0 motion-reduce:animate-none">
                                 <p className="flex items-center gap-1.5 text-sm font-medium">
                                     <Sparkles className="size-3.5 text-primary" />
                                     {t(
@@ -734,12 +712,10 @@ function SessionGroupList({
     ) => void;
 }) {
     const groups = useMemo(() => groupSessions(sessions), [sessions]);
-    // * Share bars are relative to the largest group, as in the process table.
     const largestGroupBytes = Math.max(
         1,
         ...groups.map((group) => group.sizeBytes),
     );
-    // * Every group starts collapsed, so a list of thousands of sessions renders only its group headers.
     const [expandedKeys, setExpandedKeys] = useState<Set<string>>(
         () => new Set(),
     );
@@ -766,7 +742,7 @@ function SessionGroupList({
 
                 return (
                     <li key={group.key}>
-                        <div className="flex min-w-0 items-center gap-3 px-4 py-1.5 hover:bg-muted/30">
+                        <div className="flex min-w-0 items-center gap-3 px-4 py-1.5 transition-colors duration-150 hover:bg-muted/30 motion-reduce:transition-none">
                             <Checkbox
                                 className={INDETERMINATE_CHECKBOX}
                                 checked={selectAllState(
@@ -809,7 +785,7 @@ function SessionGroupList({
                                 <ChevronRight
                                     aria-hidden="true"
                                     className={cn(
-                                        'size-4 shrink-0 text-muted-foreground transition-transform',
+                                        'size-4 shrink-0 text-muted-foreground transition-transform duration-150 ease-out motion-reduce:transition-none',
                                         isExpanded && 'rotate-90',
                                     )}
                                 />
@@ -841,7 +817,7 @@ function SessionGroupList({
                                     className="hidden w-24 shrink-0 sm:block"
                                 >
                                     <span
-                                        className="block h-1 rounded-full bg-muted-foreground/40"
+                                        className="block h-1 rounded-full bg-muted-foreground/40 transition-[width] duration-300 ease-out motion-reduce:transition-none"
                                         style={{
                                             width: `${Math.max(2, (group.sizeBytes / largestGroupBytes) * 100)}%`,
                                         }}
@@ -850,7 +826,10 @@ function SessionGroupList({
                             </button>
                         </div>
                         {isExpanded && (
-                            <ul id={listId} className="border-y bg-muted/10">
+                            <ul
+                                id={listId}
+                                className="animate-in border-y bg-muted/10 duration-150 ease-out fade-in-0 slide-in-from-top-1 motion-reduce:animate-none"
+                            >
                                 {group.sessions.map((session) => (
                                     <SessionRow
                                         key={session.id}
@@ -951,7 +930,6 @@ function SelectAllRow({
                 id={id}
                 checked={state}
                 className={INDETERMINATE_CHECKBOX}
-                // * From "some selected" a click selects every row, like most file managers.
                 onCheckedChange={(value) => onCheckedChange(value !== false)}
             />
             <label
@@ -964,7 +942,6 @@ function SelectAllRow({
     );
 }
 
-/** Pasted chat attachments in the app cache: a separate group with its own selection and delete button. */
 function TempFilesSection({
     files,
     failure,
@@ -994,8 +971,7 @@ function TempFilesSection({
     ) => void;
     onDelete: () => void;
 }) {
-    const totalBytes =
-        files?.reduce((total, file) => total + file.sizeBytes, 0) ?? 0;
+    const totalBytes = files === null ? 0 : sumBytes(files);
     const selectAll = () =>
         onSelectedNamesChange(
             () => new Set(files?.map((file) => file.name) ?? []),
@@ -1048,7 +1024,7 @@ function TempFilesSection({
             ) : (
                 <>
                     {suggestions !== null && suggestedCount > 0 && (
-                        <div className="border-b bg-primary/5 px-4 py-2">
+                        <div className="animate-in border-b bg-primary/5 px-4 py-2 duration-200 fade-in-0 motion-reduce:animate-none">
                             <p className="flex items-center gap-1.5 text-sm font-medium">
                                 <Sparkles className="size-3.5 text-primary" />
                                 {t(
@@ -1129,7 +1105,7 @@ function TempFileRow({
     const id = `temp-file-${file.name}`;
 
     return (
-        <li className="flex min-w-0 items-start gap-3 px-4 py-1.5 hover:bg-muted/30">
+        <li className="flex min-w-0 items-start gap-3 px-4 py-1.5 transition-colors duration-150 hover:bg-muted/30 motion-reduce:transition-none">
             <Checkbox
                 id={id}
                 checked={checked}

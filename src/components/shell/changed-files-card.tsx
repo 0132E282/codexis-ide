@@ -1,5 +1,5 @@
 import { FileDiff, HardDrive, Play, Undo2 } from 'lucide-react';
-import { useContext, useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { FileIcon } from '@/components/ai-chat/file-icon';
 import { UnifiedDiff } from '@/components/ai-chat/unified-diff';
@@ -16,7 +16,6 @@ import type { ChangedFile, Step } from '@/lib/ide';
 import { findRunnableCommands } from '@/lib/runnable-files';
 import type { ProjectFileReader, RunnableCommand } from '@/lib/runnable-files';
 
-// * A turn in worktree mode edits a copy kept in the app's data folder: the part up to the copy's own root is noise.
 const WORKTREE_PREFIX = /^.*\/worktrees\/[^/]+\/[^/]+\//;
 
 const STATUS_KEY = {
@@ -25,7 +24,6 @@ const STATUS_KEY = {
     D: 'changed_files.deleted',
 } as const;
 
-/** The edit calls of the turn by the file they changed, to show a diff without asking git again. */
 function changesByPath(steps: Step[]) {
     const changes = new Map<string, { before: string; after: string }>();
 
@@ -38,7 +36,6 @@ function changesByPath(steps: Step[]) {
     return changes;
 }
 
-/** Diff of a file whose edit the turn did not record (a shell command wrote it): read from git `HEAD` and from the disk. */
 function GitFileDiff({ file }: { file: ChangedFile }) {
     const root = useContext(ProjectRootContext);
     const [sides, setSides] = useState<{
@@ -87,15 +84,12 @@ function GitFileDiff({ file }: { file: ChangedFile }) {
     );
 }
 
-// * Colors, cursor moves and title sequences of the shell: the output is shown as plain text.
 const TERMINAL_ESCAPE =
     // eslint-disable-next-line no-control-regex
     /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-_]|\r/g;
 
-/** The files read to tell a project's migration tools, by project folder and path: each is read once for the life of the window. */
 const projectFileCache = new Map<string, Promise<string | undefined>>();
 
-/** A reader of the files of one project folder: the text of a file, '' when it is there but not text (binary, too large), undefined when it is missing. */
 function projectFileReader(root: string | undefined): ProjectFileReader {
     return (path) => {
         const key = `${root ?? ''}\n${path}`;
@@ -117,13 +111,11 @@ function projectFileReader(root: string | undefined): ProjectFileReader {
     };
 }
 
-/** The commands the changed files ask for; none until the project's tools are known. */
 function useRunnableCommands(
     files: ChangedFile[],
     root: string | undefined,
 ): RunnableCommand[] {
     const [commands, setCommands] = useState<RunnableCommand[]>([]);
-    // * The effect follows the paths, not the array, which is a new one on every render of the thread.
     const filesKey = files
         .map((file) => `${file.status} ${file.path}`)
         .join('\n');
@@ -144,16 +136,14 @@ function useRunnableCommands(
         return () => {
             cancelled = true;
         };
-        // eslint-disable-next-line react-hooks/exhaustive-deps
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the paths: `files` is a new array on every render
     }, [filesKey, root]);
 
     return commands;
 }
 
-/** One run of a command in a shell of its own, as the card shows it. */
 type CommandRun = { command: string; output: string; isRunning: boolean };
 
-/** The buttons that run what the changed files ask for (migrate, seed) in the project folder, and the output of the last run. */
 function RunnableCommands({ commands }: { commands: RunnableCommand[] }) {
     const root = useContext(ProjectRootContext);
     const { confirm, dialog } = useConfirm();
@@ -162,7 +152,6 @@ function RunnableCommands({ commands }: { commands: RunnableCommand[] }) {
 
     useEffect(() => () => stopRun.current?.(), []);
 
-    // * Asks first, since a migration or a seed writes to the database; the shell starts in the project folder and leaves when the command ends.
     const runCommand = async (command: string) => {
         if (
             !(await confirm({
@@ -174,7 +163,6 @@ function RunnableCommands({ commands }: { commands: RunnableCommand[] }) {
             return;
         }
 
-        // * Shell ids are shared by every window: a random one never meets a shell of another card or window.
         const sessionId = `run-${crypto.randomUUID().slice(0, 8)}`;
         const append = (text: string) =>
             setRun((current) =>
@@ -185,7 +173,7 @@ function RunnableCommands({ commands }: { commands: RunnableCommand[] }) {
 
         setRun({ command, output: '', isRunning: true });
 
-        // * Listens before the shell opens, so nothing it prints first is missed.
+        // * Listen before the shell opens so its first output is not missed.
         const stops = await Promise.all([
             onTerminalData((event) => {
                 if (event.id === sessionId) {
@@ -240,7 +228,7 @@ function RunnableCommands({ commands }: { commands: RunnableCommand[] }) {
                 ))}
             </div>
             {run !== null && (
-                <div className="overflow-hidden rounded-md border bg-background">
+                <div className="animate-in overflow-hidden rounded-md border bg-background duration-150 ease-out fade-in motion-reduce:animate-none">
                     <p
                         className="truncate border-b px-3 py-1.5 text-xs text-muted-foreground"
                         aria-live="polite"
@@ -263,7 +251,6 @@ function RunnableCommands({ commands }: { commands: RunnableCommand[] }) {
     );
 }
 
-/** The card after a turn: the files the AI changed, each with what happened to it, and the actions to review or undo them. */
 export function ChangedFilesCard({
     files,
     steps,
@@ -279,7 +266,7 @@ export function ChangedFilesCard({
     const { confirm, dialog } = useConfirm();
     const changesViewer = useContext(ChangesViewerContext);
     const root = useContext(ProjectRootContext);
-    const changes = changesByPath(steps);
+    const changes = useMemo(() => changesByPath(steps), [steps]);
     const runnableCommands = useRunnableCommands(files, root);
 
     const toggleReview = (filePath: string) =>
@@ -289,7 +276,6 @@ export function ChangedFilesCard({
                 : [...current, filePath],
         );
 
-    // * Puts every file back as git `HEAD` has it (a new file is removed); asks first, since the edits are lost.
     const undo = async () => {
         if (
             !(await confirm({
@@ -377,7 +363,6 @@ export function ChangedFilesCard({
                     const status =
                         STATUS_KEY[file.status as keyof typeof STATUS_KEY] ??
                         STATUS_KEY.M;
-
                     const isReviewing = reviewingPaths.includes(file.path);
 
                     return (
@@ -387,7 +372,7 @@ export function ChangedFilesCard({
                         >
                             <button
                                 type="button"
-                                className="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left outline-none hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                                className="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left outline-none transition-colors duration-150 hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset motion-reduce:transition-none"
                                 aria-expanded={isReviewing}
                                 aria-label={`${t('changed_files.review')}: ${path}`}
                                 onClick={() => toggleReview(file.path)}
@@ -407,7 +392,7 @@ export function ChangedFilesCard({
                                 </span>
                             </button>
                             {isReviewing && (
-                                <div className="max-h-72 overflow-auto border-t">
+                                <div className="max-h-72 animate-in overflow-auto border-t duration-150 ease-out fade-in motion-reduce:animate-none">
                                     {change !== undefined ? (
                                         <UnifiedDiff
                                             before={change.before}

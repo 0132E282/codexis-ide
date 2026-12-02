@@ -12,7 +12,6 @@ import { t } from '@/lib/i18n';
 import { ide } from '@/lib/ide';
 import type { GitCommitFile, GitFileDiff } from '@/lib/ide';
 
-/** The diff of one file of one commit. */
 function FileDiffView({
     root,
     hash,
@@ -81,7 +80,7 @@ function FileDiffView({
 
     return (
         <div
-            className={`${fillHeight ? 'h-full min-h-0' : 'max-h-80'} overflow-auto border-t bg-background`}
+            className={`${fillHeight ? 'h-full min-h-0' : 'max-h-80'} animate-in overflow-auto border-t bg-background duration-150 ease-out fade-in motion-reduce:animate-none`}
         >
             {request.value.diff.trim() === '' ? (
                 <p className="px-3 py-2 text-xs text-muted-foreground">
@@ -103,7 +102,6 @@ function FileDiffView({
     );
 }
 
-/** The files one commit changed; picking a file shows its diff under it. */
 export function CommitFiles({
     root,
     hash,
@@ -115,7 +113,6 @@ export function CommitFiles({
     hash: string;
     indentClassName?: string;
     className?: string;
-    /** Shows the changed-file list and selected diff in adjacent columns. */
     layout?: 'inline' | 'split';
 }) {
     const cacheKey = `${root}\n${hash}`;
@@ -199,7 +196,7 @@ export function CommitFiles({
                                 type="button"
                                 aria-pressed={openPath === file.path}
                                 onClick={() => setOpenPath(file.path)}
-                                className={`flex w-full items-center gap-2 px-2 py-1.5 text-left text-xs hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${openPath === file.path ? 'bg-accent/60' : ''}`}
+                                className={`flex w-full items-center gap-2 px-2 py-1.5 text-left text-xs transition-colors duration-150 hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none ${openPath === file.path ? 'bg-accent/60' : ''}`}
                             >
                                 <span
                                     className="min-w-0 flex-1 truncate"
@@ -228,6 +225,7 @@ export function CommitFiles({
                         </p>
                     ) : (
                         <FileDiffView
+                            key={openPath}
                             root={root}
                             hash={hash}
                             path={openPath}
@@ -242,7 +240,7 @@ export function CommitFiles({
     return (
         <ul
             aria-label={t('history.files_label')}
-            className={`pb-1 ${indentClassName} ${className}`.trimEnd()}
+            className={`animate-in pb-1 duration-150 ease-out fade-in motion-reduce:animate-none ${indentClassName} ${className}`.trimEnd()}
         >
             {request.value.map((file) => (
                 <li key={file.path}>
@@ -254,7 +252,7 @@ export function CommitFiles({
                                 openPath === file.path ? null : file.path,
                             )
                         }
-                        className="flex w-full items-center gap-2 px-2 py-0.5 text-left text-xs hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                        className="flex w-full items-center gap-2 px-2 py-0.5 text-left text-xs transition-colors duration-150 hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none"
                     >
                         <span className="w-4 shrink-0 font-mono font-medium text-muted-foreground">
                             {file.status}

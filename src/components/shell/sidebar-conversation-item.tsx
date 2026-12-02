@@ -18,7 +18,6 @@ import { beginSplitDrag } from '@/lib/split-drag';
 import { cn } from '@/lib/utils';
 import { t } from '@/lib/i18n';
 
-/** One conversation of the open project: open it, drag it onto the main area (or pick "Mở trong màn hình chia") to split the screen, delete it. Memoized so a change of one conversation does not redraw the others. */
 export const SidebarConversationItem = memo(function SidebarConversationItem({
     conversation,
     isCurrent,
@@ -29,11 +28,9 @@ export const SidebarConversationItem = memo(function SidebarConversationItem({
 }: {
     conversation: ChatConversation;
     isCurrent: boolean;
-    /** Folder of the open project; null for the start-up folder, whose chats cannot join the split. */
     activeRoot: string | null;
     onOpenConversation: (id: number) => void;
     onDeleteConversation: (id: number) => void;
-    /** Adds the chat to the split screen, laid out evenly: the keyboard and menu way to what a drag does. */
     onOpenInSplit: (root: string, conversation: number, title: string) => void;
 }) {
     const canSplit = activeRoot !== null;
@@ -66,7 +63,7 @@ export const SidebarConversationItem = memo(function SidebarConversationItem({
                             }}
                             onClick={() => onOpenConversation(conversation.id)}
                             className={cn(
-                                'flex w-full items-center rounded-sm py-1.5 pr-14 pl-2.5 text-left text-sm text-muted-foreground hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                                'flex w-full items-center rounded-sm py-1.5 pr-14 pl-2.5 text-left text-sm text-muted-foreground transition-colors duration-150 hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none',
                                 isCurrent && 'bg-accent/60 text-foreground',
                             )}
                         >
@@ -84,7 +81,7 @@ export const SidebarConversationItem = memo(function SidebarConversationItem({
                                     aria-label={t('chat_split.more_actions')}
                                     title={t('chat_split.more_actions')}
                                     disabled={!canSplit}
-                                    className="absolute top-1/2 right-7 -translate-y-1/2 text-muted-foreground opacity-0 group-focus-within/chat:opacity-100 group-hover/chat:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
+                                    className="absolute top-1/2 right-7 -translate-y-1/2 text-muted-foreground opacity-0 transition-opacity duration-150 group-focus-within/chat:opacity-100 group-hover/chat:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 motion-reduce:transition-none"
                                 >
                                     <MoreHorizontal aria-hidden="true" />
                                 </Button>
@@ -105,7 +102,7 @@ export const SidebarConversationItem = memo(function SidebarConversationItem({
                             onClick={() =>
                                 onDeleteConversation(conversation.id)
                             }
-                            className="absolute top-1/2 right-1 -translate-y-1/2 text-muted-foreground opacity-0 group-focus-within/chat:opacity-100 group-hover/chat:opacity-100 hover:text-destructive focus-visible:opacity-100"
+                            className="absolute top-1/2 right-1 -translate-y-1/2 text-muted-foreground opacity-0 transition-opacity duration-150 group-focus-within/chat:opacity-100 group-hover/chat:opacity-100 hover:text-destructive focus-visible:opacity-100 motion-reduce:transition-none"
                         >
                             <Trash2 aria-hidden="true" />
                         </Button>

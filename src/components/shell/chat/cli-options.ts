@@ -7,7 +7,6 @@ import {
 } from '@/icons';
 import type { AgentCli } from '@/lib/ide';
 
-// * Just the brand icon, with no tile behind it.
 export const CLI_ICONS = {
     claude: ClaudeIcon,
     codex: CodexIcon,
@@ -24,7 +23,6 @@ export const CLIS: { value: AgentCli; label: string; vendor: string }[] = [
     { value: 'openclaw', label: 'OpenClaw', vendor: 'openclaw' },
 ];
 
-// * Fixed lists: they name aliases / models each CLI accepts for `--model` / `-m`; none picked (null) runs the CLI's own default and the button shows the CLI's name.
 export const MODELS: Record<
     AgentCli,
     { value: string | null; label: string }[]
@@ -38,11 +36,8 @@ export const MODELS: Record<
         { value: 'gpt-5', label: 'GPT-5' },
         { value: 'gpt-5-codex', label: 'GPT-5 Codex' },
     ],
-    // * No fixed list: only models installed locally and reported by `ollama ls` are offered.
     ollama: [],
-    // * No fixed list: the models are the ones `agy models` lists, and only when it is signed in (empty = not offered).
     antigravity: [],
-    // * One entry, the agent's own default: the menu lists only the AIs that have a model to pick.
     openclaw: [{ value: null, label: 'OpenClaw' }],
 };
 
@@ -51,11 +46,9 @@ type ModeOption = {
     label: string;
     hint: string;
     recommended?: boolean;
-    /** Needs the person to confirm before it is used (accepts every permission). */
     dangerous?: boolean;
 };
 
-// * Each CLI has different execution controls; a missing flag keeps its own default.
 export const MODES: Record<AgentCli, ModeOption[]> = {
     claude: [
         {

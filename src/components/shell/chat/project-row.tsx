@@ -31,7 +31,6 @@ import { useConfirm } from '@/hooks/use-confirm';
 import type { AgentCli } from '@/lib/ide';
 import { t } from '@/lib/i18n';
 
-// * An icon for each permission mode in the Settings menu.
 const MODE_ICONS: Record<string, LucideIcon> = {
     auto: Zap,
     manual: CircleHelp,
@@ -45,7 +44,6 @@ const MODE_ICONS: Record<string, LucideIcon> = {
     'approve-for-me': Zap,
 };
 
-/** The row under the message box: projects, execution mode, worktree and Claude agent team. */
 export function ProjectRow({
     busy,
     projectName,
@@ -62,21 +60,16 @@ export function ProjectRow({
     onWorktreeChange,
 }: {
     busy: boolean;
-    /** Name of the project this chat belongs to. */
     projectName: string;
-    /** Saved projects other than the one this chat belongs to. */
     otherProjects: { root: string; name: string }[];
-    /** Folders of the other projects the AI may also work in. */
     extraRoots: string[];
     onExtraRootsChange: (roots: string[]) => void;
-    /** One "Settings" menu holds the execution mode and agent team, so the row stays short. */
     compact?: boolean;
     cli: AgentCli;
     mode: string;
     onModeChange: (mode: string) => void;
     agentTeam: boolean;
     onAgentTeamChange: (on: boolean) => void;
-    /** Worktree (off by default): the AI works on its own git branch, in a copy of the project. */
     worktree: boolean;
     onWorktreeChange: (on: boolean) => void;
 }) {
@@ -85,11 +78,12 @@ export function ProjectRow({
         modes.find((option) => option.value === mode)?.label ?? mode,
     );
     const [projectSearch, setProjectSearch] = useState('');
+    const projectNeedle = projectSearch.trim().toLowerCase();
+    const extraRootSet = new Set(extraRoots);
     const { confirm, dialog } = useConfirm();
     const [modeMenuOpen, setModeMenuOpen] = useState(false);
     const [settingsMenuOpen, setSettingsMenuOpen] = useState(false);
 
-    // * A mode that accepts every permission is used only after the person confirms, every time it is picked.
     const chooseMode = async (next: string) => {
         if (next === mode) {
             return;
@@ -109,7 +103,6 @@ export function ProjectRow({
         onModeChange(next);
     };
 
-    // * The number on each row picks it.
     const pickModeByNumber = (
         event: KeyboardEvent<HTMLElement>,
         closeMenu: () => void,
@@ -118,13 +111,11 @@ export function ProjectRow({
 
         if (picked !== undefined) {
             event.preventDefault();
-            // * The menu closes first, so the confirmation is not drawn over an open menu.
             closeMenu();
             void chooseMode(picked.value);
         }
     };
 
-    // * Every mode with its hint, the Recommended tag, its number and a ✓ on the current one (the Settings menu and the mode menu share it).
     const modeItems = modes.map((option, index) => {
         const Icon = MODE_ICONS[option.value];
 
@@ -208,14 +199,12 @@ export function ProjectRow({
                     )}
                     {otherProjects
                         .filter((other) =>
-                            other.name
-                                .toLowerCase()
-                                .includes(projectSearch.trim().toLowerCase()),
+                            other.name.toLowerCase().includes(projectNeedle),
                         )
                         .map((other) => (
                             <DropdownMenuCheckboxItem
                                 key={other.root}
-                                checked={extraRoots.includes(other.root)}
+                                checked={extraRootSet.has(other.root)}
                                 onSelect={(event) => event.preventDefault()}
                                 onCheckedChange={(on) => {
                                     onExtraRootsChange(
@@ -226,7 +215,6 @@ export function ProjectRow({
                                               ),
                                     );
 
-                                    // * Picking more projects lets the AI read, edit and delete in them without asking.
                                     if (on && cli === 'claude') {
                                         onModeChange('bypassPermissions');
                                     }
@@ -253,7 +241,6 @@ export function ProjectRow({
                             className="ml-1 shrink-0 gap-1.5 text-muted-foreground"
                         >
                             <Settings2 aria-hidden="true" />
-                            {/* * The label gives way to the icon when the bar is narrow (a narrow chat or a chat of the grid). */}
                             <span className="hidden @[22rem]:inline">
                                 {t('project_row.settings')}
                             </span>

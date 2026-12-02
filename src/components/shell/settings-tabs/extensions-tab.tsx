@@ -38,7 +38,6 @@ const STATE_VARIANT: Record<
     error: 'destructive',
 };
 
-/** A fixed backend key (`language_server.*`) in the language of the interface; anything else is shown as it is. */
 const reason = (key: string) => {
     const text = t(`errors.${key}`);
 
@@ -48,7 +47,6 @@ const reason = (key: string) => {
 const originLabel = (origin: ServerCandidate['origin']) =>
     t(`extensions_tab.origin_${origin}`);
 
-/** The candidate the server uses now (or at its next start); null when none is usable. */
 const selectedCandidate = (info: LanguageServerInfo) =>
     info.selected === null ? null : (info.candidates[info.selected] ?? null);
 
@@ -102,7 +100,7 @@ function ServerDetail({
     };
 
     return (
-        <div className="flex flex-col gap-3 p-3">
+        <div className="flex animate-in flex-col gap-3 p-3 duration-150 ease-out fade-in-0 slide-in-from-top-1 motion-reduce:animate-none">
             <div className="flex flex-wrap items-end gap-3">
                 <Field>
                     <FieldLabel htmlFor={`${idPrefix}-source`}>
@@ -286,7 +284,7 @@ function ServerDetail({
             {log !== null && (
                 <pre
                     aria-label={t('extensions_tab.log')}
-                    className="max-h-48 overflow-auto rounded-md border bg-muted/40 p-2 font-mono text-xs"
+                    className="max-h-48 animate-in overflow-auto rounded-md border bg-muted/40 p-2 font-mono text-xs duration-150 fade-in-0 motion-reduce:animate-none"
                 >
                     {log.length === 0
                         ? t('extensions_tab.log_empty')
@@ -297,7 +295,6 @@ function ServerDetail({
     );
 }
 
-/** Settings tab "Extensions": the language servers the app can drive (rust-analyzer, Intelephense, csharp-ls), found in the VS Code extensions already installed or on PATH. */
 export function ExtensionsTab() {
     const [servers, setServers] = useState<LanguageServerInfo[] | null>(null);
     const [error, setError] = useState<string | null>(null);
@@ -320,7 +317,6 @@ export function ExtensionsTab() {
 
         void load();
 
-        // * A server that started, stopped or failed changes its row. Outside Tauri `listen` fails and the tab keeps what it loaded.
         try {
             void ideLanguageServer
                 .onStatus(() => void load())
@@ -381,7 +377,6 @@ export function ExtensionsTab() {
         });
 
     const toggle = async (info: LanguageServerInfo, enabled: boolean) => {
-        // * A server runs the project's own build scripts, proc-macros and MSBuild tasks: switching it on is a decision.
         if (
             enabled &&
             !(await confirm({
@@ -451,7 +446,7 @@ export function ExtensionsTab() {
                             return (
                                 <Fragment key={info.id}>
                                     <tr
-                                        className="cursor-pointer border-t hover:bg-muted/30"
+                                        className="cursor-pointer border-t transition-colors duration-150 hover:bg-muted/30 motion-reduce:transition-none"
                                         onClick={() =>
                                             setOpenId(open ? null : info.id)
                                         }

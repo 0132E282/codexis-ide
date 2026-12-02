@@ -4,7 +4,6 @@ import { backgroundApi, type BackgroundTask } from '@/lib/api';
 import { translateError } from '@/lib/i18n';
 import { errorText } from '@/lib/ide';
 
-/** The background tasks of one project, kept by the backend: loaded on open and again whenever the backend says the table changed. */
 export function useBackgroundTasks(root: string | undefined) {
     const [tasks, setTasks] = useState<BackgroundTask[]>([]);
     const [failed, setFailed] = useState(false);
@@ -20,7 +19,6 @@ export function useBackgroundTasks(root: string | undefined) {
             setTasks((await backgroundApi.list(root)).tasks);
             setFailed(false);
         } catch {
-            // * The command may be missing or the project closed: the pane shows a short notice instead of stale rows.
             setFailed(true);
         }
     }, [root]);
@@ -43,7 +41,6 @@ export function useBackgroundTasks(root: string | undefined) {
                 await backgroundApi.stop(root, id);
                 await refresh();
             } catch (failure) {
-                // * The task may be gone or the turn over (`background.stop_failed`): a toast, the table is left as it is.
                 toast.error(translateError(errorText(failure)));
             }
         },

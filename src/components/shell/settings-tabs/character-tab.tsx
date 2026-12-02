@@ -19,7 +19,6 @@ import { errorText } from '@/lib/ide';
 import { MAX_NAME_LENGTH } from '@/lib/ide-settings';
 import type { ChatSettings } from '@/lib/ide-settings';
 
-/** Reads a short sentence with the device voice `name`, so it can be judged before it is chosen. */
 function previewVoice(name: string) {
     if (!('speechSynthesis' in window)) {
         return;
@@ -40,25 +39,21 @@ function previewVoice(name: string) {
     window.speechSynthesis.speak(utterance);
 }
 
-/** Chat profile and voice settings, including the name and avatar from GitHub. */
 export function CharacterTab({
     settings,
     loaded,
     onChange,
 }: {
     settings: ChatSettings;
-    /** True once the saved settings are in `settings`. */
     loaded: boolean;
     onChange: (settings: ChatSettings) => void;
 }) {
     const [avatarError, setAvatarError] = useState<string | null>(null);
-    // * Email of the GitHub profile, once read (it is often private and then empty).
     const [githubEmail, setGithubEmail] = useState('');
     const { statuses } = useAuthStatus(false);
     const voices = useDeviceVoices();
     const github = statuses?.find((status) => status.provider === 'github');
 
-    // * Fills the picture and the name the AI calls the person from the signed-in GitHub profile, which the backend reads (display name, else the login). A profile without a picture still fills the name.
     const fillFromGithub = async () => {
         setAvatarError(null);
 
@@ -84,10 +79,8 @@ export function CharacterTab({
         }
     };
 
-    // * First time the tab opens with no picture and no name, they are taken from the signed-in GitHub account (kept only when saved).
     const autoFilled = useRef(false);
     const githubAccount = github?.loggedIn ? github.account : null;
-    // * Only the email of the GitHub profile (empty when it is private): the email of another account, such as Claude's, is not the person's GitHub email.
     const email = githubEmail || null;
 
     useEffect(() => {

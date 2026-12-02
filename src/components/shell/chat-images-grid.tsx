@@ -18,7 +18,6 @@ import { cn } from '@/lib/utils';
 
 const PAGE_SIZE = 100;
 
-/** The source of a picture: its small copy when the database sent one (`thumbnailBase64`), else null and the picture is read when shown. */
 function useImageUrl(image: ChatImage): string | null {
     const [fetched, setFetched] = useState<string | null>(null);
     const embedded =
@@ -64,7 +63,7 @@ function ImageTile({
     return (
         <li
             className={cn(
-                'group relative aspect-square overflow-hidden rounded-md border bg-muted',
+                'group relative aspect-square overflow-hidden rounded-md border bg-muted transition-shadow duration-150 motion-reduce:transition-none',
                 checked && 'ring-2 ring-primary',
             )}
         >
@@ -133,7 +132,6 @@ function ImageViewer({
     );
 }
 
-/** The pictures of the chat kept in the database: a grid with a large view and deletion of the picked ones. */
 export function ChatImagesGrid({ root }: { root: string | undefined }) {
     const [images, setImages] = useState<ChatImage[]>([]);
     const [total, setTotal] = useState(0);

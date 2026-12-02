@@ -90,7 +90,6 @@ const MARKDOWN_STYLE_LABELS: Record<MarkdownStyle, string> = {
     document: 'appearance_tab.markdown_document',
 };
 
-/** A label above a control, for the typography grid. */
 function GridField({
     label,
     htmlFor,
@@ -110,7 +109,6 @@ function GridField({
     );
 }
 
-/** Settings section "Appearance": theme (built-in or imported), language, Markdown style, and the code editor's colors and typography with one preview. The theme, the language and the code colors apply and are kept at once; the rest waits for Save. */
 export function AppearanceTab({
     settings,
     onChange,
@@ -150,7 +148,6 @@ export function AppearanceTab({
     const keepTheme = (changes: Partial<ChatSettings>) => {
         onChange({ ...settings, ...changes });
         setKeepError(null);
-        // * The settings file is where the choice is kept; the browser storage only speeds up the first paint.
         void ideSettings
             .update(changes)
             .catch((caught: unknown) => setKeepError(errorText(caught)));
@@ -284,7 +281,7 @@ export function AppearanceTab({
                         (themes.length > 0 ||
                             themeError !== null ||
                             themeStatus !== null) && (
-                            <div className="flex flex-col gap-2">
+                            <div className="flex animate-in flex-col gap-2 duration-150 ease-out fade-in-0 motion-reduce:animate-none">
                                 {themeError !== null && (
                                     <p
                                         role="alert"

@@ -4,7 +4,6 @@ import { t } from '@/lib/i18n';
 
 export const NOT_AVAILABLE = 'inert_button.not_available_in_the';
 
-/** An icon button that is shown but cannot be used yet. */
 export function Inert({
     label,
     className,

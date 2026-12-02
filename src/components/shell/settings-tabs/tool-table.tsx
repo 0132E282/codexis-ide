@@ -10,11 +10,8 @@ import { cn } from '@/lib/utils';
 
 export type ToolColumn<T> = {
     header: string;
-    /** `detail` is true on the detail page, where nothing is shortened. */
     cell: (row: T, detail?: boolean) => ReactNode;
-    /** Shorten the cell to two lines in the table; false for cells that lay out their own blocks. Default true. */
     clamp?: boolean;
-    /** Takes the width the other columns leave, so the table never outgrows the dialog. Use it on one long-text column. */
     grow?: boolean;
 };
 
@@ -23,7 +20,6 @@ const SCOPE_LABEL: Record<ToolScope, string> = {
     machine: 'tool_table.this_machine',
 };
 
-/** Source cell: scope badge, file path and, for project files, an "open in VS Code" button. */
 export function SourceCell({
     scope,
     path,
@@ -33,7 +29,6 @@ export function SourceCell({
     scope: ToolScope;
     path: string;
     relativePath?: string | null;
-    /** Table cell: just the scope badge. The detail page shows the path and the VS Code button. */
     compact?: boolean;
 }) {
     return (
@@ -76,7 +71,6 @@ export function SourceCell({
     );
 }
 
-/** Loads a read-only listing once when the tab opens and shows it as a filterable table. */
 export function ToolTable<T>({
     load,
     columns,
@@ -91,7 +85,6 @@ export function ToolTable<T>({
     const [listing, setListing] = useState<ToolListing<T> | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [filter, setFilter] = useState('');
-    // * The row opened on its own page; the table is left until "Quay lại".
     const [selected, setSelected] = useState<T | null>(null);
 
     useEffect(() => {

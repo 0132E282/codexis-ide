@@ -23,6 +23,13 @@ import { t } from '@/lib/i18n';
 import { beginSplitDrag } from '@/lib/split-drag';
 import { cn } from '@/lib/utils';
 
+const getRailButtonClass = (isActive: boolean) =>
+    cn(
+        'relative rounded-lg text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
+        isActive &&
+            'bg-sidebar-accent text-sidebar-accent-foreground before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-r before:bg-primary',
+    );
+
 export function AppRail({
     isProjectsActive,
     isProjectsOpen,
@@ -68,11 +75,7 @@ export function AppRail({
                     aria-current={isProjectsActive ? 'page' : undefined}
                     title={t('app.home')}
                     onClick={onOpenProjects}
-                    className={cn(
-                        'relative rounded-lg text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
-                        isProjectsActive &&
-                            'bg-sidebar-accent text-sidebar-accent-foreground before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-r before:bg-primary',
-                    )}
+                    className={getRailButtonClass(isProjectsActive)}
                 >
                     <House aria-hidden="true" />
                 </Button>
@@ -84,11 +87,7 @@ export function AppRail({
                     aria-current={isGitOpen ? 'page' : undefined}
                     title={t('app.git')}
                     onClick={onOpenGit}
-                    className={cn(
-                        'relative rounded-lg text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
-                        isGitOpen &&
-                            'bg-sidebar-accent text-sidebar-accent-foreground before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-r before:bg-primary',
-                    )}
+                    className={getRailButtonClass(isGitOpen)}
                 >
                     <GitBranch aria-hidden="true" />
                 </Button>
@@ -100,11 +99,7 @@ export function AppRail({
                     aria-current={isUsageOpen ? 'page' : undefined}
                     title={t('sidebar.statistics')}
                     onClick={onOpenUsage}
-                    className={cn(
-                        'relative rounded-lg text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
-                        isUsageOpen &&
-                            'bg-sidebar-accent text-sidebar-accent-foreground before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-r before:bg-primary',
-                    )}
+                    className={getRailButtonClass(isUsageOpen)}
                 >
                     <ChartColumn aria-hidden="true" />
                 </Button>
@@ -159,24 +154,31 @@ export function HomeScreen({
     const runningProjects = projects.filter((project) =>
         project.folders.some((folder) => runningRoots.has(folder)),
     );
+    const runningProjectIds = new Set(
+        runningProjects.map((project) => project.id),
+    );
     const activeProject = projects.find(
         (project) => project.id === activeProjectId,
+    );
+    const hasRecentSessions =
+        activeProject !== undefined && conversations.length > 0;
+    const dateFormatter = new Intl.DateTimeFormat(
+        document.documentElement.lang === 'en' ? 'en' : 'vi',
+        { dateStyle: 'medium', timeStyle: 'short' },
     );
     const projectList = (
         <ul className="flex flex-col gap-1">
             {projects.map((project) => {
-                const isRunning = project.folders.some((folder) =>
-                    runningRoots.has(folder),
-                );
+                const isRunning = runningProjectIds.has(project.id);
 
                 return (
                     <li key={project.id}>
                         <button
                             type="button"
                             onClick={() => onOpenProject(project.id)}
-                            className="group flex w-full min-w-0 items-center gap-3 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                            className="group flex w-full min-w-0 items-center gap-3 rounded-md px-2.5 py-2 text-left transition-colors duration-150 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-reduce:transition-none"
                         >
-                            <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground transition-colors group-hover:bg-background">
+                            <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground transition-colors duration-150 group-hover:bg-background motion-reduce:transition-none">
                                 <FolderOpen
                                     aria-hidden="true"
                                     className="size-4"
@@ -216,7 +218,7 @@ export function HomeScreen({
             className="flex min-h-0 w-full flex-1 flex-col overflow-y-auto bg-background"
         >
             {isProjectsView ? (
-                <div className="flex min-h-0 flex-1 flex-col px-5 py-6">
+                <div className="flex min-h-0 flex-1 animate-in flex-col px-5 py-6 duration-200 ease-out fade-in motion-reduce:animate-none">
                     <header className="mb-5 flex items-center justify-between gap-3">
                         <div>
                             <h1
@@ -267,13 +269,11 @@ export function HomeScreen({
                     )}
                 </div>
             ) : (
-                <div className="flex min-h-0 flex-1 flex-col px-6 sm:px-10">
+                <div className="flex min-h-0 flex-1 animate-in flex-col px-6 duration-200 ease-out fade-in sm:px-10 motion-reduce:animate-none">
                     <div
                         className={cn(
                             'mx-auto flex w-full max-w-3xl flex-1 flex-col items-center py-10 text-center',
-                            runningProjects.length > 0 ||
-                                (activeProject !== undefined &&
-                                    conversations.length > 0)
+                            runningProjects.length > 0 || hasRecentSessions
                                 ? 'justify-start'
                                 : 'justify-center',
                         )}
@@ -334,7 +334,7 @@ export function HomeScreen({
                                                 onClick={() =>
                                                     onOpenProject(project.id)
                                                 }
-                                                className="flex min-h-12 w-full items-center justify-between gap-4 px-3 py-2 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                                                className="flex min-h-12 w-full items-center justify-between gap-4 px-3 py-2 text-left transition-colors duration-150 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-reduce:transition-none"
                                             >
                                                 <span className="min-w-0 truncate text-sm font-medium text-foreground">
                                                     {project.name}
@@ -350,102 +350,84 @@ export function HomeScreen({
                                 </ul>
                             </section>
                         )}
-                        {activeProject !== undefined &&
-                            conversations.length > 0 && (
-                                <section
-                                    aria-labelledby="home-recent-title"
-                                    className="mt-10 w-full max-w-2xl text-left"
-                                >
-                                    <header className="mb-3 flex items-center gap-2">
-                                        <Clock3
-                                            aria-hidden="true"
-                                            className="size-4 text-muted-foreground"
-                                        />
-                                        <h2
-                                            id="home-recent-title"
-                                            className="text-sm font-medium text-foreground"
-                                        >
-                                            {t('app.home_recent_sessions', {
-                                                project: activeProject.name,
-                                            })}
-                                        </h2>
-                                    </header>
-                                    <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card/35">
-                                        {conversations
-                                            .slice(0, 5)
-                                            .map((conversation) => (
-                                                <li key={conversation.id}>
-                                                    <button
-                                                        type="button"
-                                                        data-testid="home-recent-session"
-                                                        // * A recent session dragged onto the main area opens or splits like a sidebar chat; a click still opens it.
-                                                        onPointerDown={(
-                                                            event,
-                                                        ) => {
-                                                            const root =
-                                                                activeProject
-                                                                    .folders[0];
+                        {hasRecentSessions && (
+                            <section
+                                aria-labelledby="home-recent-title"
+                                className="mt-10 w-full max-w-2xl text-left"
+                            >
+                                <header className="mb-3 flex items-center gap-2">
+                                    <Clock3
+                                        aria-hidden="true"
+                                        className="size-4 text-muted-foreground"
+                                    />
+                                    <h2
+                                        id="home-recent-title"
+                                        className="text-sm font-medium text-foreground"
+                                    >
+                                        {t('app.home_recent_sessions', {
+                                            project: activeProject.name,
+                                        })}
+                                    </h2>
+                                </header>
+                                <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card/35">
+                                    {conversations
+                                        .slice(0, 5)
+                                        .map((conversation) => (
+                                            <li key={conversation.id}>
+                                                <button
+                                                    type="button"
+                                                    data-testid="home-recent-session"
+                                                    onPointerDown={(event) => {
+                                                        const root =
+                                                            activeProject
+                                                                .folders[0];
 
-                                                            if (
-                                                                root !==
-                                                                undefined
-                                                            ) {
-                                                                beginSplitDrag(
-                                                                    event,
-                                                                    {
-                                                                        kind: 'chat',
-                                                                        chat: {
-                                                                            workspace:
-                                                                                root,
-                                                                            conversation:
-                                                                                conversation.id,
-                                                                            title: conversation.title,
-                                                                        },
-                                                                    },
-                                                                );
-                                                            }
-                                                        }}
-                                                        onClick={() =>
-                                                            onOpenConversation(
-                                                                conversation.id,
-                                                            )
-                                                        }
-                                                        className="flex min-h-12 w-full items-center justify-between gap-4 px-3 py-2 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                                                    >
-                                                        <span className="min-w-0 truncate text-sm text-foreground">
-                                                            {conversation.title}
-                                                        </span>
-                                                        <time
-                                                            className="shrink-0 text-xs text-muted-foreground"
-                                                            dateTime={new Date(
-                                                                conversation.updatedAt *
-                                                                    1000,
-                                                            ).toISOString()}
-                                                        >
-                                                            {new Intl.DateTimeFormat(
-                                                                document
-                                                                    .documentElement
-                                                                    .lang ===
-                                                                    'en'
-                                                                    ? 'en'
-                                                                    : 'vi',
+                                                        if (
+                                                            root !== undefined
+                                                        ) {
+                                                            beginSplitDrag(
+                                                                event,
                                                                 {
-                                                                    dateStyle:
-                                                                        'medium',
-                                                                    timeStyle:
-                                                                        'short',
+                                                                    kind: 'chat',
+                                                                    chat: {
+                                                                        workspace:
+                                                                            root,
+                                                                        conversation:
+                                                                            conversation.id,
+                                                                        title: conversation.title,
+                                                                    },
                                                                 },
-                                                            ).format(
-                                                                conversation.updatedAt *
-                                                                    1000,
-                                                            )}
-                                                        </time>
-                                                    </button>
-                                                </li>
-                                            ))}
-                                    </ul>
-                                </section>
-                            )}
+                                                            );
+                                                        }
+                                                    }}
+                                                    onClick={() =>
+                                                        onOpenConversation(
+                                                            conversation.id,
+                                                        )
+                                                    }
+                                                    className="flex min-h-12 w-full items-center justify-between gap-4 px-3 py-2 text-left transition-colors duration-150 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-reduce:transition-none"
+                                                >
+                                                    <span className="min-w-0 truncate text-sm text-foreground">
+                                                        {conversation.title}
+                                                    </span>
+                                                    <time
+                                                        className="shrink-0 text-xs text-muted-foreground"
+                                                        dateTime={new Date(
+                                                            conversation.updatedAt *
+                                                                1000,
+                                                        ).toISOString()}
+                                                    >
+                                                        {dateFormatter.format(
+                                                            conversation.updatedAt *
+                                                                1000,
+                                                        )}
+                                                    </time>
+                                                </button>
+                                            </li>
+                                        ))}
+                                </ul>
+                            </section>
+                        )}
                     </div>
                 </div>
             )}

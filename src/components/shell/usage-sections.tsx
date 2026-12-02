@@ -38,7 +38,6 @@ export const CLI_LABELS: Record<AgentCli, string> = {
     openclaw: 'OpenClaw',
 };
 
-// * Theme chart tokens, so the series follow the light, dark or imported theme.
 const CLI_COLORS: Record<AgentCli, { text: string; background: string }> = {
     claude: { text: 'text-chart-1', background: 'bg-chart-1' },
     codex: { text: 'text-chart-2', background: 'bg-chart-2' },
@@ -58,14 +57,12 @@ const CLI_ICONS: Record<AgentCli, ComponentType<{ className?: string }>> = {
 const DAY_MILLISECONDS = 24 * 60 * 60 * 1000;
 const WORKSPACES_SHOWN = 7;
 
-/** Days since 1970-01-01 in the local time zone, the way the backend groups the history. */
 const localToday = () =>
     Math.floor(
         (Date.now() - new Date().getTimezoneOffset() * 60_000) /
             DAY_MILLISECONDS,
     );
 
-/** Tokens of one CLI, model and workspace on one local day. */
 export type UsageRow = {
     day: number;
     cli: AgentCli;
@@ -75,14 +72,9 @@ export type UsageRow = {
     cacheWrite: number;
     cacheRead: number;
     output: number;
-    /** Counted from the length of the text (about 4 characters per token), not read from a CLI log. */
     isEstimated: boolean;
 };
 
-/**
- * Claude Code and Codex come from their session logs (real counts); the other CLIs from the IDE's own estimate.
- * When the logs cannot be read, every CLI falls back to the estimate. Null while nothing has arrived yet.
- */
 export function buildUsageRows(
     logs: SessionLogUsage[] | null,
     hasLogsFailed: boolean,
@@ -122,11 +114,9 @@ export function buildUsageRows(
     return hasLogsFailed && history !== null ? history.map(estimated) : null;
 }
 
-/** Tokens and API-rate cost of one group; `cost` is null when nothing in it has a known price. */
 type Group = {
     tokens: number;
     cost: number | null;
-    /** Some of it was priced by an assumed family, or its tokens are estimated. */
     isAssumed: boolean;
 };
 
@@ -250,7 +240,6 @@ function summarize(
         start,
         today,
         ...totals,
-        // * "All" has no earlier period to compare with.
         previousCost: fixedDays === undefined ? null : totals.previousCost,
         providers: [...providers.entries()]
             .map(([cli, group]) => ({ cli, ...group }))
@@ -281,7 +270,7 @@ function useFormatters() {
             maximumFractionDigits: 0,
             signDisplay: 'exceptZero',
         });
-        // * The dollar sign always leads ("$1.788" in Vietnamese too, where the currency style puts "US$" after); the digits follow the app language.
+        // * Not the currency style: Vietnamese would put "US$" after the digits.
         const cents = new Intl.NumberFormat(language, {
             minimumFractionDigits: 2,
             maximumFractionDigits: 2,
@@ -299,7 +288,6 @@ function useFormatters() {
             tokens: (value: number) => compact.format(value),
             percent: (value: number) => percent.format(value),
             change: (value: number) => signedPercent.format(value),
-            // * Whole dollars from $100 up, as the reference shows; cents below.
             usd: (value: number) =>
                 '$' +
                 (Math.abs(value) >= 100
@@ -312,7 +300,6 @@ function useFormatters() {
 
 type Formatters = ReturnType<typeof useFormatters>;
 
-/** A cost with "~" when part of it rests on an assumed price or estimated tokens, "—" when it has no price. */
 const costText = (group: Group, format: Formatters) =>
     group.cost === null
         ? '—'
@@ -343,7 +330,7 @@ function SegmentedControl<Value extends string>({
                     aria-checked={value === option.value}
                     onClick={() => onChange(option.value)}
                     className={cn(
-                        'h-7 rounded-sm px-3 text-xs font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                        'h-7 rounded-sm px-3 text-xs font-medium transition-[color,background-color,box-shadow] duration-150 ease-out focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none',
                         value === option.value
                             ? 'bg-background text-foreground shadow-xs'
                             : 'text-muted-foreground hover:text-foreground',
@@ -360,7 +347,6 @@ const CHART_WIDTH = 720;
 const CHART_HEIGHT = 200;
 const CHART_TICKS = [0, 1 / 3, 2 / 3, 1];
 
-/** A smooth curve through the points (Catmull-Rom as cubic Béziers), its control points kept inside the chart. */
 function smoothPath(points: [number, number][], move: boolean): string {
     const clampY = (y: number) => Math.min(CHART_HEIGHT, Math.max(0, y));
     const parts = points.map(([x, y], index) => {
@@ -378,7 +364,6 @@ function smoothPath(points: [number, number][], move: boolean): string {
     return parts.join(' ');
 }
 
-/** Stacked smooth area chart per provider, of the daily cost or tokens. */
 function DailyChart({
     summary,
     metric,
@@ -390,53 +375,54 @@ function DailyChart({
 }) {
     const { length, start, providers } = summary;
     const series = metric === 'cost' ? summary.dailyCost : summary.dailyTokens;
-    const totals = Array.from({ length }, (_, index) =>
-        providers.reduce(
-            (sum, provider) => sum + (series.get(provider.cli)?.[index] ?? 0),
-            0,
-        ),
-    );
-    const largest = Math.max(metric === 'cost' ? 0.01 : 1, ...totals);
-    const pointX = (index: number) =>
-        length === 1 ? CHART_WIDTH / 2 : (index / (length - 1)) * CHART_WIDTH;
+    const { largest, bands } = useMemo(() => {
+        const totals = Array.from({ length }, (_, index) =>
+            providers.reduce(
+                (sum, provider) =>
+                    sum + (series.get(provider.cli)?.[index] ?? 0),
+                0,
+            ),
+        );
+        const peak = Math.max(metric === 'cost' ? 0.01 : 1, ...totals);
+        const toPoint = (value: number, index: number): [number, number] => [
+            length === 1
+                ? CHART_WIDTH / 2
+                : (index / (length - 1)) * CHART_WIDTH,
+            CHART_HEIGHT - (value / peak) * CHART_HEIGHT,
+        ];
+        const lower = new Array<number>(length).fill(0);
+        const stacked = [...providers]
+            .sort((left, right) => right.tokens - left.tokens)
+            .map((provider) => {
+                const values = series.get(provider.cli) ?? [];
+                const bottom = [...lower];
+                const top = bottom.map(
+                    (value, index) => value + (values[index] ?? 0),
+                );
+
+                top.forEach((value, index) => {
+                    lower[index] = value;
+                });
+
+                const upper = top.map(toPoint);
+                const base = bottom.map(toPoint).reverse();
+                const line = smoothPath(upper, true);
+
+                return {
+                    cli: provider.cli,
+                    area: `${line} ${smoothPath(base, false)} Z`,
+                    line,
+                };
+            });
+
+        return { largest: peak, bands: stacked };
+    }, [length, providers, series, metric]);
     const pointY = (value: number) =>
         CHART_HEIGHT - (value / largest) * CHART_HEIGHT;
     const valueText =
         metric === 'cost'
             ? (value: number) => format.usd(value)
             : (value: number) => format.tokens(value);
-    const lower = new Array<number>(length).fill(0);
-    // * The largest provider at the bottom, each band laid on the ones below it.
-    const bands = [...providers]
-        .sort((left, right) => right.tokens - left.tokens)
-        .map((provider) => {
-            const values = series.get(provider.cli) ?? [];
-            const bottom = [...lower];
-            const top = bottom.map(
-                (value, index) => value + (values[index] ?? 0),
-            );
-
-            top.forEach((value, index) => {
-                lower[index] = value;
-            });
-
-            const upper = top.map((value, index): [number, number] => [
-                pointX(index),
-                pointY(value),
-            ]);
-            const base = bottom
-                .map((value, index): [number, number] => [
-                    pointX(index),
-                    pointY(value),
-                ])
-                .reverse();
-
-            return {
-                cli: provider.cli,
-                area: `${smoothPath(upper, true)} ${smoothPath(base, false)} Z`,
-                line: smoothPath(upper, true),
-            };
-        });
     const labelDays = [
         ...new Set([0, Math.floor((length - 1) / 2), length - 1]),
     ];
@@ -528,10 +514,6 @@ function Stat({ label, value }: { label: string; value: string }) {
 const SECTION_TITLE =
     'text-xs font-medium tracking-wide text-muted-foreground uppercase';
 
-/**
- * Tokens over a chosen range and what they would cost at API rates: header, cost and providers beside a daily chart, stats strip, and the model and workspace tables.
- * Claude Code and Codex counts are read from their session logs; the other CLIs are estimated by the IDE.
- */
 export function TokenAnalytics({
     rows,
     failure,
@@ -539,7 +521,6 @@ export function TokenAnalytics({
     prices,
     plans,
 }: {
-    /** Null while nothing has been read yet. */
     rows: UsageRow[] | null;
     failure: string | null;
     isScanning: boolean;
@@ -554,13 +535,23 @@ export function TokenAnalytics({
             rows === null ? null : summarize(rows, range, localToday(), prices),
         [rows, range, prices],
     );
+    const sortedProviders = useMemo(
+        () =>
+            summary === null
+                ? []
+                : [...summary.providers].sort((left, right) =>
+                      metric === 'cost'
+                          ? (right.cost ?? -1) - (left.cost ?? -1)
+                          : right.tokens - left.tokens,
+                  ),
+        [summary, metric],
+    );
     const change =
         summary === null ||
         summary.previousCost === null ||
         summary.previousCost === 0
             ? null
             : (summary.cost - summary.previousCost) / summary.previousCost;
-    // * Subscription plans pay no per-token price: shown only when every CLI with a cost has a plan chosen in the settings.
     const isCostToYouZero =
         summary !== null &&
         plans !== null &&
@@ -592,7 +583,7 @@ export function TokenAnalytics({
                         >
                             <LoaderCircle
                                 aria-hidden="true"
-                                className="size-3.5 animate-spin"
+                                className="size-3.5 animate-spin motion-reduce:animate-none"
                             />
                             {t('usage_cost.scanning')}
                         </span>
@@ -683,66 +674,54 @@ export function TokenAnalytics({
                                 )}
                             </div>
                             <ul className="flex flex-col gap-2 text-sm">
-                                {summary.providers
-                                    .sort((left, right) =>
+                                {sortedProviders.map((provider) => {
+                                    const Icon = CLI_ICONS[provider.cli];
+                                    const share =
                                         metric === 'cost'
-                                            ? (right.cost ?? -1) -
-                                              (left.cost ?? -1)
-                                            : right.tokens - left.tokens,
-                                    )
-                                    .map((provider) => {
-                                        const Icon = CLI_ICONS[provider.cli];
-                                        const share =
-                                            metric === 'cost'
-                                                ? summary.cost === 0 ||
-                                                  provider.cost === null
-                                                    ? null
-                                                    : provider.cost /
-                                                      summary.cost
-                                                : provider.tokens /
-                                                  summary.processed;
+                                            ? summary.cost === 0 ||
+                                              provider.cost === null
+                                                ? null
+                                                : provider.cost / summary.cost
+                                            : provider.tokens /
+                                              summary.processed;
 
-                                        return (
-                                            <li
-                                                key={provider.cli}
-                                                className="grid grid-cols-[auto_minmax(0,1fr)_auto_2.5rem] items-center gap-2"
-                                            >
-                                                <span className="flex items-center gap-2">
-                                                    <span
-                                                        aria-hidden="true"
-                                                        className={cn(
-                                                            'size-2 rounded-[2px]',
-                                                            CLI_COLORS[
-                                                                provider.cli
-                                                            ].background,
-                                                        )}
-                                                    />
-                                                    <Icon
-                                                        aria-hidden="true"
-                                                        className="size-3.5"
-                                                    />
-                                                </span>
-                                                <span className="truncate">
-                                                    {CLI_LABELS[provider.cli]}
-                                                </span>
-                                                <span className="tabular-nums">
-                                                    {metric === 'cost'
-                                                        ? costText(
-                                                              provider,
-                                                              format,
-                                                          )
-                                                        : format.tokens(
-                                                              provider.tokens,
-                                                          )}
-                                                </span>
-                                                <span className="text-right text-muted-foreground tabular-nums">
-                                                    {share === null
-                                                        ? '—'
-                                                        : format.percent(share)}
-                                                </span>
-                                            </li>
-                                        );
-                                    })}
+                                    return (
+                                        <li
+                                            key={provider.cli}
+                                            className="grid grid-cols-[auto_minmax(0,1fr)_auto_2.5rem] items-center gap-2"
+                                        >
+                                            <span className="flex items-center gap-2">
+                                                <span
+                                                    aria-hidden="true"
+                                                    className={cn(
+                                                        'size-2 rounded-[2px]',
+                                                        CLI_COLORS[provider.cli]
+                                                            .background,
+                                                    )}
+                                                />
+                                                <Icon
+                                                    aria-hidden="true"
+                                                    className="size-3.5"
+                                                />
+                                            </span>
+                                            <span className="truncate">
+                                                {CLI_LABELS[provider.cli]}
+                                            </span>
+                                            <span className="tabular-nums">
+                                                {metric === 'cost'
+                                                    ? costText(provider, format)
+                                                    : format.tokens(
+                                                          provider.tokens,
+                                                      )}
+                                            </span>
+                                            <span className="text-right text-muted-foreground tabular-nums">
+                                                {share === null
+                                                    ? '—'
+                                                    : format.percent(share)}
+                                            </span>
+                                        </li>
+                                    );
+                                })}
                             </ul>
                         </div>
                         <DailyChart
@@ -801,7 +780,7 @@ export function TokenAnalytics({
                         {summary.unpricedTokens > 0 &&
                             ` ${t('usage_cost.unpriced_note', {
                                 tokens: format.tokens(summary.unpricedTokens),
-                                names: summary.providers
+                                names: sortedProviders
                                     .filter(
                                         (provider) => provider.cost === null,
                                     )
@@ -933,7 +912,10 @@ function WorkspaceTable({
     format: Formatters;
 }) {
     const [isExpanded, setIsExpanded] = useState(false);
-    const sorted = sortGroups(summary.workspaces, metric);
+    const sorted = useMemo(
+        () => sortGroups(summary.workspaces, metric),
+        [summary.workspaces, metric],
+    );
     const shown = isExpanded ? sorted : sorted.slice(0, WORKSPACES_SHOWN);
     const sizeOf = (row: Group) =>
         metric === 'cost' ? (row.cost ?? 0) : row.tokens;
@@ -949,7 +931,7 @@ function WorkspaceTable({
                             type="button"
                             aria-expanded={isExpanded}
                             onClick={() => setIsExpanded((value) => !value)}
-                            className="inline-flex items-center gap-1 rounded-sm whitespace-nowrap hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                            className="inline-flex items-center gap-1 rounded-sm whitespace-nowrap transition-colors duration-150 hover:text-foreground motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                         >
                             {isExpanded ? (
                                 <>
@@ -1005,7 +987,7 @@ function WorkspaceTable({
                             </span>
                             <span
                                 aria-hidden="true"
-                                className="h-0.5 rounded-full bg-muted-foreground/40"
+                                className="h-0.5 rounded-full bg-muted-foreground/40 transition-[width] duration-300 ease-out motion-reduce:transition-none"
                                 style={{
                                     width: `${Math.max(1, (sizeOf(row) / largest) * 100)}%`,
                                 }}

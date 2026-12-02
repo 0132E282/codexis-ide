@@ -1,5 +1,5 @@
 import { Asterisk, ChevronRight } from 'lucide-react';
-import { memo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { ChoiceHandlers } from '@/components/ai-chat/choice-card';
 import { ChatImage } from '@/components/ai-chat/chat-image';
@@ -22,7 +22,6 @@ const DOT_CLASS = {
 
 const SHELL_TOKEN = /("[^"]*"|'[^']*'|\s+|&&|\|\||[|;<>&]+|[^\s|;<>&"']+)/g;
 
-/** A shell command with its program, flags and quoted strings in their own colours, so a long line is easier to read. */
 function ShellCommand({ command }: { command: string }) {
     let expectProgram = true;
 
@@ -59,7 +58,6 @@ function ShellCommand({ command }: { command: string }) {
     });
 }
 
-/** A labelled row of a tool card (`IN` / `OUT`); a long value scrolls instead of growing the card. */
 function ToolRow({ label, children }: { label: string; children: ReactNode }) {
     return (
         <div className="flex gap-3 px-3 py-2 [&:not(:first-child)]:border-t">
@@ -73,10 +71,7 @@ function ToolRow({ label, children }: { label: string; children: ReactNode }) {
     );
 }
 
-// * Memoised: a streamed piece changes the steps array but not the earlier tool calls, whose diffs must not be drawn again.
-/** One tool call: a single line (name and what it works on) that opens into its command, result or diff. */
 const ToolView = memo(function ToolView({ step }: { step: ToolStep }) {
-    // * A failed call opens by itself: that is the one worth reading.
     const [toggled, setToggled] = useState<boolean | null>(null);
     const open = toggled ?? step.status === 'error';
     const summary = step.description || step.input;
@@ -97,7 +92,7 @@ const ToolView = memo(function ToolView({ step }: { step: ToolStep }) {
                 <ChevronRight
                     aria-hidden="true"
                     className={cn(
-                        'size-3.5 shrink-0 translate-y-0.5 text-muted-foreground transition-transform',
+                        'size-3.5 shrink-0 translate-y-0.5 text-muted-foreground transition-transform duration-150 ease-out motion-reduce:transition-none',
                         open && 'rotate-90',
                         !hasDetail && 'invisible',
                     )}
@@ -107,12 +102,11 @@ const ToolView = memo(function ToolView({ step }: { step: ToolStep }) {
                     {summary}
                 </span>
             </button>
-            {/* A picture the call returned (a screenshot) is shown at once, not hidden in the details. */}
             {step.images?.map((source, index) => (
                 <ChatImage key={index} src={source} alt={step.name} />
             ))}
             {open && hasDetail && (
-                <div className="mt-2 overflow-hidden rounded-lg border bg-card">
+                <div className="mt-2 animate-in overflow-hidden rounded-lg border bg-card duration-150 ease-out fade-in slide-in-from-top-1 motion-reduce:animate-none">
                     {step.change !== undefined ? (
                         <div className="max-h-72 overflow-auto">
                             {step.input !== '' && (
@@ -145,7 +139,6 @@ const ToolView = memo(function ToolView({ step }: { step: ToolStep }) {
     );
 });
 
-/** The AI that speaks in the steps below, in a turn relayed between AIs. */
 function SpeakerLabel({ cli }: { cli: AgentCli }) {
     const Icon = CLI_ICONS[cli];
 
@@ -157,10 +150,8 @@ function SpeakerLabel({ cli }: { cli: AgentCli }) {
     );
 }
 
-// * The AI's own memory notes live in the Claude folder of the user's home, outside the project: they are not a change to it.
 const MEMORY_FILE = /\/\.claude\/projects\/[^/]+\/memory\//;
 
-/** The files the AI edited or wrote in the turn (calls that carry a change), each once, in order. */
 function editedFiles(steps: Step[]): string[] {
     const paths = steps.flatMap((step) =>
         step.kind === 'tool' &&
@@ -175,7 +166,6 @@ function editedFiles(steps: Step[]): string[] {
     return [...new Set(paths)];
 }
 
-/** The turn as a timeline: the AI's words and every tool call as one line that opens into the details, a dot per step coloured by how it went. */
 export const TurnSteps = memo(function TurnSteps({
     steps,
     running,
@@ -186,28 +176,28 @@ export const TurnSteps = memo(function TurnSteps({
 }: {
     steps: Step[];
     running: boolean;
-    /** What git says the turn changed; without it the files of the edit calls are listed. */
     changed?: ChangedFile[];
     choices: ChoiceHandlers;
-    /** Name of the project shown on the card of changed files. */
     projectName?: string;
-    /** Sub-agents still working: when the last step is the AI's own words, the turn only waits for them. */
     waitingSubagentCount?: number;
 }) {
-    // * Once the turn ends, its last words are the result: shown below the timeline, not as a step of it.
     const last = steps[steps.length - 1];
     const result = !running && last?.kind === 'text' ? last.text : null;
     const isWaitingForSubagents =
         running && waitingSubagentCount > 0 && last?.kind === 'text';
-    const edited: ChangedFile[] = running
-        ? []
-        : (changed ??
-          editedFiles(steps).map((path) => ({
-              path,
-              status: 'M',
-              added: null,
-              removed: null,
-          })));
+    const edited = useMemo<ChangedFile[]>(
+        () =>
+            running
+                ? []
+                : (changed ??
+                  editedFiles(steps).map((path) => ({
+                      path,
+                      status: 'M',
+                      added: null,
+                      removed: null,
+                  }))),
+        [running, changed, steps],
+    );
     const timeline = result === null ? steps : steps.slice(0, -1);
 
     return (

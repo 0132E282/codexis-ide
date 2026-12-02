@@ -28,7 +28,6 @@ const ACTIONS: FileEventAction[] = [
 const SELECT_CLASS =
     'h-8 rounded-sm border border-input bg-card px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
-/** The log of file edits (who changed which file, when, how many lines): filters, pages of 100, and deletion of picked rows or of everything (before a date). */
 export function FileEventsTable({ root }: { root: string | undefined }) {
     const [path, setPath] = useState('');
     const [action, setAction] = useState<FileEventAction | ''>('');

@@ -26,7 +26,6 @@ const columns: ToolColumn<ToolEntry>[] = [
 ];
 const name = (row: ToolEntry) => row.name;
 
-/** Settings tab "Skill": read-only list of the skills of the open project and this machine. */
 export function SkillTab() {
     return (
         <ToolTable

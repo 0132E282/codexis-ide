@@ -6,7 +6,6 @@ import {
 } from '@/components/shell/chat/attachment';
 import { t } from '@/lib/i18n';
 
-/** The files waiting to be sent, as thumbnails with a button to drop each, and the reason the last paste was refused. */
 export function AttachmentList({
     attachments,
     attachError,
@@ -23,7 +22,6 @@ export function AttachmentList({
                     {attachments.map((attachment) =>
                         attachment.selected === true ||
                         attachment.lines !== undefined ? (
-                            // * The file selected in the tree: a slim rectangle (file-type icon, name, remove) instead of a thumbnail.
                             <li
                                 key={attachment.id}
                                 title={

@@ -4,11 +4,8 @@ import { ShellTerminal } from '@/components/ai-chat/activity-terminal';
 import { ideSettings, SETTINGS_SAVED_EVENT } from '@/lib/ide-settings';
 import { paneIdOfTab, useAllTerminalTabs } from '@/lib/workbench-tabs';
 
-/**
- * Terminal tabs keep their shell while hidden: each one is drawn once, here, into a node of its own, and whichever view shows the tab (the single view or a split pane) takes that node in. Moving the node never unmounts the terminal, so xterm and the shell are not made again.
- */
+// * Each terminal renders once into its own node that views adopt; moving the node never unmounts xterm or the shell.
 const hosts = new Map<string, HTMLDivElement>();
-// * A terminal starts its shell the first time it is shown: tabs kept from the last run do not all open a shell at start-up.
 let started = new Set<string>();
 const listeners = new Set<() => void>();
 
@@ -41,7 +38,6 @@ const subscribe = (listener: () => void) => {
     };
 };
 
-/** The place a terminal tab is shown: it takes in the tab's node (and starts its shell on the first visit). */
 export function TerminalSlot({
     root,
     tabKey,
@@ -49,7 +45,6 @@ export function TerminalSlot({
 }: {
     root: string;
     tabKey: string;
-    /** A slot kept mounted while hidden (the split behind another tab) takes the node back when it is shown again. */
     isShown?: boolean;
 }) {
     const id = idOf(root, tabKey);
@@ -101,13 +96,11 @@ function useTerminalFontSize() {
 
 const ignoreEnded = () => undefined;
 
-/** Draws the shell of every terminal tab that was shown once, into its node; closing the tab unmounts it, which ends its shell. */
 export function TerminalTabsHost() {
     const terminals = useAllTerminalTabs();
     const shown = useSyncExternalStore(subscribe, () => started);
     const fontSize = useTerminalFontSize();
 
-    // * A closed tab's node is let go after its shell was unmounted.
     useEffect(() => {
         const live = new Set(
             terminals.map((terminal) => idOf(terminal.root, terminal.key)),
@@ -129,7 +122,6 @@ export function TerminalTabsHost() {
             ? [
                   createPortal(
                       <ShellTerminal
-                          // * A shell ended by `exit` stays on screen with its note; the tab closes it.
                           terminalId={-paneIdOfTab(terminal.root, terminal.key)}
                           adoptedId={undefined}
                           root={terminal.root}

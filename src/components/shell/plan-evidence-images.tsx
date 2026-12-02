@@ -15,7 +15,6 @@ const GROUP_TEXT = {
     other: 'plans.evidence_other',
 } as const;
 
-/** Which side of a change a picture shows, from its file name (`before`/`truoc` or `after`/`sau` as a word of the name). */
 function evidenceGroup(path: string): EvidenceGroup {
     const name = path.split('/').pop() ?? path;
 
@@ -28,12 +27,10 @@ function evidenceGroup(path: string): EvidenceGroup {
 
 const IMAGE_PATH = /[\w./-]+\.(?:png|jpe?g|gif|webp)\b/gi;
 
-/** The picture paths written in a text (a plan's `result` or criterion note), each once. */
 export function imagePaths(text: string | null): string[] {
     return text === null ? [] : [...new Set(text.match(IMAGE_PATH) ?? [])];
 }
 
-/** `text` without the paths of the pictures that are shown, and without the empty brackets and commas they leave behind. */
 function withoutShownPaths(text: string, shown: string[]): string {
     return shown
         .reduce((rest, path) => rest.split(path).join(''), text)
@@ -44,7 +41,6 @@ function withoutShownPaths(text: string, shown: string[]): string {
         .trim();
 }
 
-/** A plan's `result` or criterion note: the pictures it names are read from the project and embedded as small thumbnails under the text (the text keeps the path of a picture that cannot be read). */
 export function PlanEvidenceText({
     root,
     text,
@@ -52,7 +48,6 @@ export function PlanEvidenceText({
 }: {
     root: string | undefined;
     text: string;
-    /** `thumbnails`: small pictures side by side; `slides`: one large picture with previous and next buttons. */
     variant?: 'thumbnails' | 'slides';
 }) {
     const paths = imagePaths(text);
@@ -60,7 +55,6 @@ export function PlanEvidenceText({
     const [opened, setOpened] = useState<string | null>(null);
     const [slide, setSlide] = useState(0);
     const [group, setGroup] = useState<EvidenceGroup>('before');
-    // * Which way the slide moved last: the next picture comes in from that side.
     const [direction, setDirection] = useState<1 | -1>(1);
     const key = paths.join('\n');
 
@@ -83,7 +77,6 @@ export function PlanEvidenceText({
                         }));
                     }
                 })
-                // * A picture that is missing or not readable is just not shown; the path stays in the text.
                 .catch(() => undefined);
         }
 
@@ -98,17 +91,17 @@ export function PlanEvidenceText({
         return <>{text}</>;
     }
 
-    // * The slides split into "before" and "after" the change when the names say so (`<task>-before.png`, `<task>-after.png`); each tab steps through its own pictures.
-    const groups = EVIDENCE_GROUPS.filter((name) =>
-        shown.some((path) => evidenceGroup(path) === name),
+    const groupByPath = new Map(
+        shown.map((path) => [path, evidenceGroup(path)]),
     );
+    const presentGroups = new Set(groupByPath.values());
+    const groups = EVIDENCE_GROUPS.filter((name) => presentGroups.has(name));
     const isSplit = variant === 'slides' && groups.length > 1;
     const activeGroup = groups.includes(group) ? group : groups[0];
     const list = isSplit
-        ? shown.filter((path) => evidenceGroup(path) === activeGroup)
+        ? shown.filter((path) => groupByPath.get(path) === activeGroup)
         : shown;
 
-    // * The slide and the zoomed picture both step through the list pictures, wrapping around at the ends.
     const step = (from: string | number, by: number) =>
         ((typeof from === 'number' ? from : list.indexOf(from)) +
             by +
@@ -160,7 +153,6 @@ export function PlanEvidenceText({
                     className="relative mt-2 flex items-center justify-center overflow-hidden rounded-md border bg-muted/40 p-2 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 >
                     <button
-                        // * A new key remounts the picture, which plays the slide-in.
                         key={current}
                         type="button"
                         title={current}
@@ -214,7 +206,7 @@ export function PlanEvidenceText({
                             type="button"
                             title={path}
                             onClick={() => setOpened(path)}
-                            className="block cursor-zoom-in rounded focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                            className="block cursor-zoom-in rounded transition-opacity duration-150 hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none"
                         >
                             <img
                                 src={sources[path]}

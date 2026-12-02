@@ -27,7 +27,6 @@ const columns: ToolColumn<HookEntry>[] = [
 ];
 const name = (row: HookEntry) => row.event;
 
-/** Settings tab "Hook": read-only list of the hooks of the open project and this machine. */
 export function HookTab() {
     return (
         <ToolTable

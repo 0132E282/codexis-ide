@@ -1,11 +1,10 @@
-import { ChevronDown, ChevronRight, GitCommitHorizontal } from 'lucide-react';
+import { ChevronRight, GitCommitHorizontal } from 'lucide-react';
 import { memo, useState } from 'react';
 import { getLanguage } from '@/lib/i18n';
 import type { GitCommit } from '@/lib/ide';
 import type { GithubProfile } from '@/lib/ide-auth';
 import { cn } from '@/lib/utils';
 
-// * Fixed row height (px) so the list can show only the rows in view.
 export const ROW_HEIGHT = 28;
 export const WORKSPACE_ROW_HEIGHT = 48;
 
@@ -18,11 +17,22 @@ const TIME_UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
     ['minute', 60],
 ];
 
+const relativeTimeFormatters = new Map<string, Intl.RelativeTimeFormat>();
+
+function getRelativeTimeFormatter(language: string) {
+    let formatter = relativeTimeFormatters.get(language);
+
+    if (formatter === undefined) {
+        formatter = new Intl.RelativeTimeFormat(language, { numeric: 'auto' });
+        relativeTimeFormatters.set(language, formatter);
+    }
+
+    return formatter;
+}
+
 function formatRelativeTime(timestamp: number): string {
     const seconds = timestamp - Date.now() / 1000;
-    const formatter = new Intl.RelativeTimeFormat(getLanguage(), {
-        numeric: 'auto',
-    });
+    const formatter = getRelativeTimeFormatter(getLanguage());
 
     for (const [unit, size] of TIME_UNITS) {
         if (Math.abs(seconds) >= size) {
@@ -42,7 +52,6 @@ const REF_STYLE: Record<string, string> = {
 
 const NOREPLY_EMAIL = /^(?:(\d+)\+)?([^@+\s]+)@users\.noreply\.github\.com$/i;
 
-/** Login and numeric id (when the email has one) of a GitHub noreply email; null for any other email. */
 export function parseGithubAuthor(
     email: string,
 ): { login: string; id: string | undefined } | null {
@@ -51,7 +60,6 @@ export function parseGithubAuthor(
     return match === null ? null : { id: match[1], login: match[2] };
 }
 
-/** GitHub avatar address of a commit author, or null when the email is not a GitHub one. */
 function getGithubAvatarUrl(email: string): string | null {
     const author = parseGithubAuthor(email);
 
@@ -64,7 +72,6 @@ function getGithubAvatarUrl(email: string): string | null {
         : `https://github.com/${author.login}.png?size=40`;
 }
 
-/** Whether the commit was written by the signed-in GitHub account (same email, display name or login). */
 export function isProfileAuthor(
     commit: GitCommit,
     profile: GithubProfile,
@@ -81,7 +88,6 @@ export function isProfileAuthor(
     );
 }
 
-/** The author's GitHub picture (`ownAvatar` for the signed-in account), or the first letter of the name when there is none or it fails to load. */
 export function CommitAvatar({
     name,
     email,
@@ -125,7 +131,6 @@ export function CommitAvatar({
     );
 }
 
-/** One commit row. Memoized: scrolling or typing in the filter re-renders only the rows whose props changed. */
 export const CommitRow = memo(function CommitRow({
     commit,
     ownAvatar,
@@ -136,10 +141,13 @@ export const CommitRow = memo(function CommitRow({
     commit: GitCommit;
     ownAvatar: string;
     isOpen: boolean;
-    /** Selects a commit for the workspace detail pane instead of expanding it inline. */
     selectionMode?: boolean;
     onToggle: (hash: string) => void;
 }) {
+    const authorLabel =
+        parseGithubAuthor(commit.authorEmail)?.login ?? commit.authorName;
+    const relativeTime = formatRelativeTime(commit.timestamp);
+
     return (
         <button
             type="button"
@@ -150,23 +158,20 @@ export const CommitRow = memo(function CommitRow({
                 height: selectionMode ? WORKSPACE_ROW_HEIGHT : ROW_HEIGHT,
             }}
             className={cn(
-                'flex w-full items-center gap-2 px-2 text-left hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                'flex w-full items-center gap-2 px-2 text-left transition-colors duration-150 hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none',
                 selectionMode && 'py-1',
                 isOpen && 'bg-accent/60',
             )}
         >
-            {!selectionMode &&
-                (isOpen ? (
-                    <ChevronDown
-                        aria-hidden="true"
-                        className="size-3.5 shrink-0"
-                    />
-                ) : (
-                    <ChevronRight
-                        aria-hidden="true"
-                        className="size-3.5 shrink-0"
-                    />
-                ))}
+            {!selectionMode && (
+                <ChevronRight
+                    aria-hidden="true"
+                    className={cn(
+                        'size-3.5 shrink-0 transition-transform duration-150 ease-out motion-reduce:transition-none',
+                        isOpen && 'rotate-90',
+                    )}
+                />
+            )}
             <CommitAvatar
                 key={commit.authorEmail}
                 name={commit.authorName}
@@ -177,13 +182,8 @@ export const CommitRow = memo(function CommitRow({
                 <span className="flex min-w-0 flex-1 flex-col justify-center gap-0.5">
                     <span className="truncate">{commit.subject}</span>
                     <span className="flex min-w-0 items-center gap-2 text-muted-foreground">
-                        <span className="min-w-0 truncate">
-                            {parseGithubAuthor(commit.authorEmail)?.login ??
-                                commit.authorName}
-                        </span>
-                        <span className="shrink-0">
-                            {formatRelativeTime(commit.timestamp)}
-                        </span>
+                        <span className="min-w-0 truncate">{authorLabel}</span>
+                        <span className="shrink-0">{relativeTime}</span>
                     </span>
                 </span>
             ) : (
@@ -209,11 +209,10 @@ export const CommitRow = memo(function CommitRow({
                         title={commit.authorName}
                         className="max-w-32 shrink-0 truncate text-muted-foreground"
                     >
-                        {parseGithubAuthor(commit.authorEmail)?.login ??
-                            commit.authorName}
+                        {authorLabel}
                     </span>
                     <span className="w-24 shrink-0 text-right text-muted-foreground">
-                        {formatRelativeTime(commit.timestamp)}
+                        {relativeTime}
                     </span>
                 </>
             )}

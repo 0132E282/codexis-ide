@@ -20,10 +20,8 @@ import { t } from '@/lib/i18n';
 const tabElementId = (id: string) => `${id}-tab`;
 const PANEL_ID = 'side-chat-panel';
 
-// * A side chat answers questions only: nothing to choose, switch or allow.
 const ignoreChoice = () => undefined;
 
-/** The side chat of a project: tabs of quick, read-only questions to the AI beside the main chat. It stays mounted while hidden, so an answer being written is not lost. The frame (edge, size, fill) comes from DockLayout. */
 export function SideChatDock({
     chat,
     projectName,
@@ -36,22 +34,15 @@ export function SideChatDock({
     onClose,
     onOpenChat,
 }: {
-    /** The state of the tabs, kept by the owner so it survives the panel moving to another edge. */
     chat: ReturnType<typeof useSideChat>;
     projectName: string;
     open: boolean;
-    /** The Move / Fill and arrange menu button, shared by the dock panels. */
     placementMenu: ReactNode;
-    /** Nothing else is shown beside it: no maximize button. */
     alone: boolean;
-    /** Hovering over the main chat as a card: it can fold into a round button, and go back to the dock. */
     floating?: boolean;
-    /** Back to the dock from the floating card. */
     onDock?: () => void;
-    /** Minimize: from the dock to the floating card. */
     onFloat?: () => void;
     onClose: () => void;
-    /** Only when the main chat is folded away behind the dock: brings it back. */
     onOpenChat?: () => void;
 }) {
     const [question, setQuestion] = useState('');
@@ -62,7 +53,6 @@ export function SideChatDock({
     const folded = floating && collapsed;
     const { turns } = chat.active;
 
-    // * Each new word of the answer keeps the list at its end.
     useEffect(() => {
         const list = bottom.current?.closest<HTMLElement>('[data-chat-scroll]');
 
@@ -79,7 +69,6 @@ export function SideChatDock({
     };
 
     const onAskKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-        // * Enter sends, Shift+Enter breaks the line; Enter that confirms an IME choice is not a send.
         if (
             event.key === 'Enter' &&
             !event.shiftKey &&
@@ -91,7 +80,6 @@ export function SideChatDock({
             return;
         }
 
-        // * Ctrl+C with nothing selected (so copying still works) stops the running answer.
         const input = event.currentTarget as HTMLTextAreaElement;
 
         if (
@@ -105,7 +93,6 @@ export function SideChatDock({
         }
     };
 
-    // * Left/Right (and Home/End) move between the tabs; only the open tab is in the Tab order.
     const onTabKeyDown = (event: KeyboardEvent<HTMLElement>) => {
         const ids = chat.tabs.map((tab) => tab.id);
         const index = ids.indexOf(chat.active.id);
@@ -129,7 +116,6 @@ export function SideChatDock({
         document.getElementById(tabElementId(target))?.focus();
     };
 
-    // * Fold or unfold the floating card; the panel stays mounted so tabs and a running answer survive. Focus follows the control that appears.
     const setFolded = (next: boolean) => {
         setCollapsed(next);
         window.setTimeout(() => {
@@ -160,7 +146,7 @@ export function SideChatDock({
                     aria-controls={PANEL_ID}
                     title={t('side_chat.expand')}
                     onClick={() => setFolded(false)}
-                    className="pointer-events-auto rounded-full bg-background shadow-lg"
+                    className="pointer-events-auto animate-in rounded-full bg-background shadow-lg duration-150 ease-out fade-in-0 zoom-in-90 motion-reduce:animate-none"
                 >
                     <MessageSquare aria-hidden="true" className="size-5" />
                 </Button>
@@ -182,7 +168,7 @@ export function SideChatDock({
                     'relative min-h-0 min-w-0 flex-1 flex-col bg-background',
                     open && !folded && 'flex',
                     floating &&
-                        'pointer-events-auto h-full max-h-[36rem] flex-none rounded-xl border shadow-xl w-full',
+                        'pointer-events-auto h-full max-h-[36rem] flex-none rounded-xl border shadow-xl w-full origin-top-right animate-in fade-in-0 zoom-in-95 duration-150 ease-out motion-reduce:animate-none',
                 )}
             >
                 <header className="flex h-12 shrink-0 items-center gap-1 border-b px-2">
@@ -191,50 +177,52 @@ export function SideChatDock({
                         aria-label={t('side_chat.title')}
                         className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
                     >
-                        {chat.tabs.map((tab) => (
-                            <div
-                                key={tab.id}
-                                role="presentation"
-                                className={cn(
-                                    'flex shrink-0 items-center rounded-md text-sm text-muted-foreground',
-                                    tab.id === chat.active.id &&
-                                        'bg-accent text-accent-foreground',
-                                )}
-                            >
-                                <button
-                                    type="button"
-                                    role="tab"
-                                    id={tabElementId(tab.id)}
-                                    aria-selected={tab.id === chat.active.id}
-                                    aria-controls={PANEL_ID}
-                                    tabIndex={
-                                        tab.id === chat.active.id ? 0 : -1
-                                    }
-                                    onKeyDown={onTabKeyDown}
-                                    onClick={() => chat.select(tab.id)}
-                                    className="max-w-40 truncate rounded-md py-1 pr-1 pl-2 hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none"
+                        {chat.tabs.map((tab) => {
+                            const isActive = tab.id === chat.active.id;
+
+                            return (
+                                <div
+                                    key={tab.id}
+                                    role="presentation"
+                                    className={cn(
+                                        'flex shrink-0 items-center rounded-md text-sm text-muted-foreground transition-colors duration-150 motion-reduce:transition-none',
+                                        isActive &&
+                                            'bg-accent text-accent-foreground',
+                                    )}
                                 >
-                                    {t('side_chat.tab_title', {
-                                        n: tab.number,
-                                    })}
-                                </button>
-                                <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="icon-sm"
-                                    aria-label={t('side_chat.close_tab', {
-                                        n: tab.number,
-                                    })}
-                                    onClick={() => closeTab(tab.id)}
-                                    className="size-6 text-muted-foreground"
-                                >
-                                    <X
-                                        aria-hidden="true"
-                                        className="size-3.5"
-                                    />
-                                </Button>
-                            </div>
-                        ))}
+                                    <button
+                                        type="button"
+                                        role="tab"
+                                        id={tabElementId(tab.id)}
+                                        aria-selected={isActive}
+                                        aria-controls={PANEL_ID}
+                                        tabIndex={isActive ? 0 : -1}
+                                        onKeyDown={onTabKeyDown}
+                                        onClick={() => chat.select(tab.id)}
+                                        className="max-w-40 truncate rounded-md py-1 pr-1 pl-2 transition-colors duration-150 hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none"
+                                    >
+                                        {t('side_chat.tab_title', {
+                                            n: tab.number,
+                                        })}
+                                    </button>
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon-sm"
+                                        aria-label={t('side_chat.close_tab', {
+                                            n: tab.number,
+                                        })}
+                                        onClick={() => closeTab(tab.id)}
+                                        className="size-6 text-muted-foreground"
+                                    >
+                                        <X
+                                            aria-hidden="true"
+                                            className="size-3.5"
+                                        />
+                                    </Button>
+                                </div>
+                            );
+                        })}
                         <Button
                             type="button"
                             variant="ghost"

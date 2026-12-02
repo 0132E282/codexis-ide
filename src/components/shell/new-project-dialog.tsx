@@ -28,13 +28,11 @@ import {
 
 const UNSUPPORTED = 'new_project_dialog.not_supported_in_this';
 
-/** Dialog "Dự án mới": only the Local tab works, the others say so. Creates the project through the backend and reports it. */
 export function NewProjectDialog({
     onCreated,
     children,
 }: {
     onCreated: (project: Project) => void;
-    /** The button that opens the dialog. */
     children: ReactNode;
 }) {
     const [open, setOpen] = useState(false);
@@ -71,7 +69,6 @@ export function NewProjectDialog({
                 ...current,
                 ...chosen.filter((folder) => !current.includes(folder)),
             ]);
-            // * The title defaults to the name of the first folder picked, unless one was typed.
             setName((current) =>
                 current.trim() === ''
                     ? (chosen[0]?.split(/[\\/]/).filter(Boolean).pop() ?? '')
@@ -90,12 +87,9 @@ export function NewProjectDialog({
         );
 
     const keys = env.map((entry) => entry.key.trim());
-    const envProblem = keys.some(
-        (key, index) =>
-            key === '' ||
-            !/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) ||
-            keys.indexOf(key) !== index,
-    );
+    const envProblem =
+        new Set(keys).size !== keys.length ||
+        keys.some((key) => !/^[A-Za-z_][A-Za-z0-9_]*$/.test(key));
     const valid = name.trim() !== '' && !envProblem;
 
     const create = async () => {
@@ -241,11 +235,11 @@ export function NewProjectDialog({
                                 </span>
                                 <ChevronRight
                                     aria-hidden="true"
-                                    className={`size-4 text-muted-foreground transition-transform ${envOpen ? 'rotate-90' : ''}`}
+                                    className={`size-4 text-muted-foreground transition-transform duration-150 ease-out motion-reduce:transition-none ${envOpen ? 'rotate-90' : ''}`}
                                 />
                             </button>
                             {envOpen && (
-                                <div className="grid gap-2 border-t p-3">
+                                <div className="grid animate-in gap-2 border-t p-3 duration-150 ease-out fade-in slide-in-from-top-1 motion-reduce:animate-none">
                                     {env.map((entry, index) => (
                                         <div
                                             key={index}

@@ -11,7 +11,6 @@ const IMAGE_TYPES: Record<string, string> = {
     webp: 'image/webp',
 };
 
-/** An attached file in the message: an image is shown as a picture, anything else (or an image that cannot be read) as a chip. */
 export function AttachmentView({ path, name }: { path: string; name: string }) {
     const type = IMAGE_TYPES[(path.split('.').pop() ?? '').toLowerCase()];
     const [source, setSource] = useState<string | null>(null);
@@ -53,7 +52,6 @@ export function AttachmentView({ path, name }: { path: string; name: string }) {
         );
     }
 
-    // * An image that is still loading, or cannot be read, shows the app logo in the same square.
     if (type !== undefined) {
         return (
             <img

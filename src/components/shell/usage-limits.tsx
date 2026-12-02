@@ -27,29 +27,20 @@ import {
 import { t, translateError } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
-/** Plan chosen for each CLI in the settings; null when the settings cannot be read. */
 export type ChosenPlans = Record<LimitCli, string> | null;
 
-/** One signed-in Claude or Codex account and the limits its CLI reports for it. */
 type QuotaAccount = {
     key: string;
     cli: LimitCli;
     profileId: number;
-    /** Email the CLI reports, else the account's name in the IDE. */
     login: string;
-    /** Plan the CLI itself reports (Claude's `subscriptionType`); null when it reports none. */
     reportedPlan: string | null;
-    /** The account new chats of this CLI use. */
     active: boolean;
-    /** Undefined while they load, null when unreadable or not offered. */
     limits: LimitUsage[] | null | undefined;
-    /** This account's limits are being read again on request. */
     isRefreshing: boolean;
-    /** Why the last refresh of this account failed; null when it did not. */
     refreshFailure: string | null;
 };
 
-// * Claude sells extra usage on its own settings page (the link `claude` itself prints on a limit message); there is no early reset the IDE can trigger.
 const CLAUDE_USAGE_URL = 'https://claude.ai/settings/usage';
 
 const PROVIDERS: Record<
@@ -61,7 +52,6 @@ const PROVIDERS: Record<
 };
 
 const QUOTA_CLIS = ['claude', 'codex'] as const;
-// * Account 0 is the CLI's own login on this machine; the others live in a folder of the IDE.
 const DEFAULT_PROFILE = 0;
 const HIDE_EMAILS_KEY = 'codexis.usage.hide_emails';
 
@@ -69,7 +59,6 @@ const readHideEmails = (): boolean => {
     try {
         return localStorage.getItem(HIDE_EMAILS_KEY) === 'true';
     } catch {
-        // * Storage can be blocked; the emails are then shown, as by default.
         return false;
     }
 };
@@ -82,14 +71,12 @@ const saveHideEmails = (isHidden: boolean) => {
     }
 };
 
-/** "k•••@geteasy.ai"; a login that is not an email stays as it is. */
 export const maskEmail = (login: string): string => {
     const at = login.indexOf('@');
 
     return at <= 0 ? login : `${login[0]}•••${login.slice(at)}`;
 };
 
-/** The plan to show on an account: what the CLI reports, else what was chosen in the settings. */
 function planBadge(account: QuotaAccount, plans: ChosenPlans): string | null {
     if (account.reportedPlan !== null) {
         return account.reportedPlan.toUpperCase();
@@ -103,6 +90,15 @@ function planBadge(account: QuotaAccount, plans: ChosenPlans): string | null {
     );
 }
 
+const patchAccount = (
+    accounts: QuotaAccount[] | null,
+    key: string,
+    changes: Partial<QuotaAccount>,
+) =>
+    accounts?.map((account) =>
+        account.key === key ? { ...account, ...changes } : account,
+    ) ?? null;
+
 const reportedPlanOf = (status: AuthStatus | null): string | null => {
     const label = translateError('auth.detail.plan');
 
@@ -111,7 +107,6 @@ const reportedPlanOf = (status: AuthStatus | null): string | null => {
     );
 };
 
-/** Short label of a limit as the reference names them: "Session (5h)", "Weekly", "Weekly · Fable". */
 function limitName(limit: LimitUsage): string {
     const model = /^Current week \((.+)\)$/.exec(limit.label)?.[1];
 
@@ -156,7 +151,7 @@ function LimitRow({ limit }: { limit: LimitUsage }) {
             >
                 <span
                     className={cn(
-                        'block h-full rounded-full',
+                        'block h-full rounded-full transition-[width] duration-300 ease-out motion-reduce:transition-none',
                         limitColor(percent),
                     )}
                     style={{ width: `${Math.max(percent, 1)}%` }}
@@ -196,7 +191,7 @@ function AccountCard({
     const { limits } = account;
 
     return (
-        <article className="flex min-w-0 flex-col gap-2.5 rounded-lg border bg-card/40 px-4 py-3 text-sm">
+        <article className="flex min-w-0 animate-in flex-col gap-2.5 rounded-lg border bg-card/40 px-4 py-3 text-sm duration-200 fade-in-0 motion-reduce:animate-none">
             <header className="flex min-w-0 items-center gap-2">
                 <span className="truncate text-sm font-semibold">
                     {isEmailHidden ? maskEmail(account.login) : account.login}
@@ -228,7 +223,6 @@ function AccountCard({
                             disabled: account.isRefreshing,
                             onSelect: onRefresh,
                         },
-                        // * Claude sells extra usage on its website; neither CLI offers a per-window reset the IDE can trigger.
                         ...(account.cli === 'claude'
                             ? [
                                   {
@@ -293,36 +287,24 @@ function AccountCard({
     );
 }
 
-/**
- * Plan limits of every signed-in Claude and Codex account, one block per provider, read from the CLIs themselves.
- * Antigravity is not shown: the IDE does not read an Antigravity quota.
- */
 export function QuotaSection({
     plans,
     onManage,
 }: {
     plans: ChosenPlans;
-    /** Opens the existing account page of a CLI (add, sign in, sign out). */
     onManage: (cli: LimitCli) => void;
 }) {
-    /** Null while they load. */
     const [accounts, setAccounts] = useState<QuotaAccount[] | null>(null);
     const [failure, setFailure] = useState<string | null>(null);
     const [isEmailHidden, setIsEmailHidden] = useState(readHideEmails);
     const [reload, setReload] = useState(0);
     const [actionFailure, setActionFailure] = useState<string | null>(null);
 
-    // * Each reload after the first asks the CLIs again, past the one-minute cache the rail rings share.
     useEffect(() => {
         let cancelled = false;
         const isFresh = reload > 0;
         const setLimitsOf = (key: string, limits: LimitUsage[] | null) =>
-            setAccounts(
-                (current) =>
-                    current?.map((account) =>
-                        account.key === key ? { ...account, limits } : account,
-                    ) ?? null,
-            );
+            setAccounts((current) => patchAccount(current, key, { limits }));
 
         ideProfiles
             .list()
@@ -345,7 +327,6 @@ export function QuotaSection({
                     return;
                 }
 
-                // * An account that is not signed in is left out; one whose state cannot be read stays.
                 const next = entries
                     .filter(({ status }) => status === null || status.loggedIn)
                     .map(({ profile, cli, status }): QuotaAccount => ({
@@ -388,16 +369,10 @@ export function QuotaSection({
             return !current;
         });
 
-    // * One account read again past the one-minute cache; a failure stays in its card.
     const refreshAccount = useCallback((target: QuotaAccount) => {
         const patch = (changes: Partial<QuotaAccount>) =>
-            setAccounts(
-                (current) =>
-                    current?.map((account) =>
-                        account.key === target.key
-                            ? { ...account, ...changes }
-                            : account,
-                    ) ?? null,
+            setAccounts((current) =>
+                patchAccount(current, target.key, changes),
             );
 
         patch({ isRefreshing: true, refreshFailure: null });
@@ -435,7 +410,7 @@ export function QuotaSection({
                     type="button"
                     aria-pressed={isEmailHidden}
                     onClick={toggleEmails}
-                    className="inline-flex items-center gap-1.5 rounded-sm hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                    className="inline-flex items-center gap-1.5 rounded-sm transition-colors duration-150 hover:text-foreground motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 >
                     {isEmailHidden ? (
                         <Eye aria-hidden="true" className="size-3.5" />
@@ -507,7 +482,7 @@ export function QuotaSection({
                             <button
                                 type="button"
                                 onClick={() => onManage(cli)}
-                                className="inline-flex items-center gap-1 rounded-sm text-xs text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                className="inline-flex items-center gap-1 rounded-sm text-xs text-muted-foreground transition-colors duration-150 hover:text-foreground motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                             >
                                 <Plus aria-hidden="true" className="size-3.5" />
                                 {t('usage_limits.add_account')}

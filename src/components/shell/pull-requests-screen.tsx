@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { PointerEvent as ReactPointerEvent } from 'react';
-import type { CSSProperties } from 'react';
+import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react';
 import {
     AlignLeft,
     Check,
@@ -47,6 +46,7 @@ import type {
     RailGithubPullRequestFiles,
     RailGithubPullRequests,
     RailGithubInlineCommentSide,
+    RailGithubStatus,
 } from '@/lib/ide-session-rail';
 import { t } from '@/lib/i18n';
 
@@ -63,8 +63,20 @@ type InlineCommentDrag = InlineCommentSelection & {
     pointerId: number;
     moved: boolean;
 };
+type ResourceRequest<Result> =
+    | { key: string; status: 'failed' }
+    | { key: string; status: 'loaded'; result: Result };
+type ChangedFile = RailGithubPullRequestFiles['files'][number];
 const EMPTY_PULL_REQUESTS: RailGithubPullRequest[] = [];
-const EMPTY_CHANGED_FILES: RailGithubPullRequestFiles['files'] = [];
+const EMPTY_CHANGED_FILES: ChangedFile[] = [];
+const EMPTY_DISCUSSION_ITEMS: RailGithubPullRequestDiscussionItem[] = [];
+const SPINNER_CLASS = 'animate-spin motion-reduce:animate-none';
+const FADE_IN =
+    'animate-in duration-150 ease-out fade-in motion-reduce:animate-none';
+const DATE_FORMATTER = new Intl.DateTimeFormat(undefined, {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+});
 const pullRequestCache = new Map<string, RailGithubPullRequests>();
 const MAX_CACHED_PULL_REQUEST_REPOSITORIES = 5;
 const PULL_REQUESTS_LIST_WIDTH_KEY = 'codexis.pull-requests.list-width';
@@ -199,17 +211,147 @@ function updatedLabel(updatedAt: string): string | null {
         return null;
     }
 
-    return new Intl.DateTimeFormat(undefined, {
-        dateStyle: 'medium',
-        timeStyle: 'short',
-    }).format(date);
+    return DATE_FORMATTER.format(date);
 }
 
-function githubActionError(status: string): string {
+function githubStatusError(
+    status: RailGithubStatus,
+    fallbackKey = 'github_pr.action_failed',
+): string {
     if (status === 'no_cli') return t('github_pr.no_cli');
     if (status === 'signed_out') return t('github_pr.signed_out');
     if (status === 'no_remote') return t('github_pr.no_remote');
-    return t('github_pr.action_failed');
+    return t(fallbackKey);
+}
+
+function requestErrorMessage(
+    request: ResourceRequest<{ status: RailGithubStatus }> | null,
+    failedKey: string,
+): string | null {
+    if (request === null) return null;
+    if (request.status === 'failed') return t(failedKey);
+    return request.result.status === 'ok'
+        ? null
+        : githubStatusError(request.result.status, failedKey);
+}
+
+function fileName(path: string): string {
+    return path.split('/').at(-1) ?? path;
+}
+
+function groupFilesByDirectory(files: ChangedFile[]) {
+    const groups = new Map<string, ChangedFile[]>();
+
+    for (const file of files) {
+        const directory = file.path.includes('/')
+            ? file.path.slice(0, file.path.lastIndexOf('/'))
+            : t('github_pr.root_files');
+        const group = groups.get(directory);
+
+        if (group === undefined) {
+            groups.set(directory, [file]);
+        } else {
+            group.push(file);
+        }
+    }
+
+    return [...groups.entries()];
+}
+
+function groupDiffComments(
+    rows: DiffRow[],
+    comments: RailGithubPullRequestDiscussionItem[],
+) {
+    const indicesByLine = new Map<number, number[]>();
+
+    comments.forEach((item, index) => {
+        if (item.line === null) return;
+        const indices = indicesByLine.get(item.line);
+
+        if (indices === undefined) {
+            indicesByLine.set(item.line, [index]);
+        } else {
+            indices.push(index);
+        }
+    });
+
+    const byRow = new Map<number, RailGithubPullRequestDiscussionItem[]>();
+    const shownLines = new Set<number>();
+
+    for (const row of rows) {
+        const indices = new Set<number>();
+
+        for (const line of [row.oldLine, row.newLine]) {
+            if (line === null) continue;
+            shownLines.add(line);
+            indicesByLine.get(line)?.forEach((index) => indices.add(index));
+        }
+
+        if (indices.size > 0) {
+            byRow.set(
+                row.id,
+                [...indices]
+                    .sort((first, second) => first - second)
+                    .map((index) => comments[index]),
+            );
+        }
+    }
+
+    return {
+        byRow,
+        withoutLine: comments.filter(
+            (item) => item.line === null || !shownLines.has(item.line),
+        ),
+    };
+}
+
+function usePullRequestResource<Result>(
+    root: string | null,
+    number: number | null,
+    load: (root: string, number: number) => Promise<Result>,
+    refreshSequence = 0,
+): ResourceRequest<Result> | null {
+    const [request, setRequest] = useState<ResourceRequest<Result> | null>(
+        null,
+    );
+    const key = root && number !== null ? `${root}:${number}` : null;
+
+    useEffect(() => {
+        let isCurrent = true;
+        if (!root || number === null) return;
+
+        const requestKey = `${root}:${number}`;
+        void load(root, number)
+            .then((result) => {
+                if (isCurrent) {
+                    setRequest({ key: requestKey, status: 'loaded', result });
+                }
+            })
+            .catch(() => {
+                if (isCurrent) {
+                    setRequest({ key: requestKey, status: 'failed' });
+                }
+            });
+
+        return () => {
+            isCurrent = false;
+        };
+    }, [load, number, refreshSequence, root]);
+
+    return key !== null && request?.key === key ? request : null;
+}
+
+const loadPullRequestFiles = (root: string, number: number) =>
+    ideSessionRail.githubPullRequestFiles(root, number);
+const loadPullRequestBody = (root: string, number: number) =>
+    ideSessionRail.githubPullRequestBody(root, number);
+const loadPullRequestDiscussion = (root: string, number: number) =>
+    ideSessionRail.githubPullRequestDiscussion(root, number);
+
+function EmptyLineNumber() {
+    return (
+        <span className="select-none border-r border-border/50 pr-2 text-right text-muted-foreground" />
+    );
 }
 
 function PullRequestDiscussionList({
@@ -504,29 +646,6 @@ export function PullRequestsScreen({
         root: string;
         number: number;
     } | null>(null);
-    const [filesRequest, setFilesRequest] = useState<
-        | { key: string; status: 'failed' }
-        | {
-              key: string;
-              status: 'loaded';
-              result: RailGithubPullRequestFiles;
-          }
-        | null
-    >(null);
-    const [bodyRequest, setBodyRequest] = useState<
-        | { key: string; status: 'failed' }
-        | { key: string; status: 'loaded'; result: RailGithubPullRequestBody }
-        | null
-    >(null);
-    const [discussionRequest, setDiscussionRequest] = useState<
-        | { key: string; status: 'failed' }
-        | {
-              key: string;
-              status: 'loaded';
-              result: RailGithubPullRequestDiscussion;
-          }
-        | null
-    >(null);
 
     const currentRefreshSequence = refreshSequence + actionRefreshSequence;
 
@@ -612,115 +731,41 @@ export function PullRequestsScreen({
             pullRequest.number === selected.number,
     );
     const selectedPullRequestNumber = selectedPullRequest?.number ?? null;
-    useEffect(() => {
-        let isCurrent = true;
-        if (!root || selectedPullRequestNumber === null) return;
-
-        const key = `${root}:${selectedPullRequestNumber}`;
-        void ideSessionRail
-            .githubPullRequestFiles(root, selectedPullRequestNumber)
-            .then((response) => {
-                if (isCurrent) {
-                    setFilesRequest({
-                        key,
-                        status: 'loaded',
-                        result: response,
-                    });
-                }
-            })
-            .catch(() => {
-                if (isCurrent) {
-                    setFilesRequest({ key, status: 'failed' });
-                }
-            });
-
-        return () => {
-            isCurrent = false;
-        };
-    }, [root, selectedPullRequestNumber]);
-    useEffect(() => {
-        let isCurrent = true;
-        if (!root || selectedPullRequestNumber === null) return;
-
-        const key = `${root}:${selectedPullRequestNumber}`;
-        void ideSessionRail
-            .githubPullRequestDiscussion(root, selectedPullRequestNumber)
-            .then((response) => {
-                if (isCurrent) {
-                    setDiscussionRequest({
-                        key,
-                        status: 'loaded',
-                        result: response,
-                    });
-                }
-            })
-            .catch(() => {
-                if (isCurrent) {
-                    setDiscussionRequest({ key, status: 'failed' });
-                }
-            });
-
-        return () => {
-            isCurrent = false;
-        };
-    }, [discussionRefreshSequence, root, selectedPullRequestNumber]);
-    useEffect(() => {
-        let isCurrent = true;
-        if (!root || selectedPullRequestNumber === null) return;
-
-        const key = `${root}:${selectedPullRequestNumber}`;
-        void ideSessionRail
-            .githubPullRequestBody(root, selectedPullRequestNumber)
-            .then((response) => {
-                if (isCurrent) {
-                    setBodyRequest({ key, status: 'loaded', result: response });
-                }
-            })
-            .catch(() => {
-                if (isCurrent) {
-                    setBodyRequest({ key, status: 'failed' });
-                }
-            });
-
-        return () => {
-            isCurrent = false;
-        };
-    }, [root, selectedPullRequestNumber]);
+    const selectedFilesRequest =
+        usePullRequestResource<RailGithubPullRequestFiles>(
+            root,
+            selectedPullRequestNumber,
+            loadPullRequestFiles,
+        );
+    const selectedBodyRequest =
+        usePullRequestResource<RailGithubPullRequestBody>(
+            root,
+            selectedPullRequestNumber,
+            loadPullRequestBody,
+        );
+    const selectedDiscussionRequest =
+        usePullRequestResource<RailGithubPullRequestDiscussion>(
+            root,
+            selectedPullRequestNumber,
+            loadPullRequestDiscussion,
+            discussionRefreshSequence,
+        );
+    const selectedState = selectedPullRequest?.state.toLowerCase() ?? null;
+    const isSelectedMerged = selectedState === 'merged';
     const selectedUpdatedAt = selectedPullRequest
         ? updatedLabel(selectedPullRequest.updatedAt)
         : null;
-    const selectedFilesKey =
-        root && selectedPullRequest
-            ? `${root}:${selectedPullRequest.number}`
-            : null;
-    const selectedFilesRequest =
-        selectedFilesKey !== null && filesRequest?.key === selectedFilesKey
-            ? filesRequest
-            : null;
-    const selectedBodyKey =
-        root && selectedPullRequest
-            ? `${root}:${selectedPullRequest.number}`
-            : null;
-    const selectedBodyRequest =
-        selectedBodyKey !== null && bodyRequest?.key === selectedBodyKey
-            ? bodyRequest
-            : null;
-    const selectedDiscussionKey =
-        root && selectedPullRequest
-            ? `${root}:${selectedPullRequest.number}`
-            : null;
-    const selectedDiscussionRequest =
-        selectedDiscussionKey !== null &&
-        discussionRequest?.key === selectedDiscussionKey
-            ? discussionRequest
-            : null;
-    const discussionItems =
-        selectedDiscussionRequest?.status === 'loaded' &&
-        selectedDiscussionRequest.result.status === 'ok'
-            ? selectedDiscussionRequest.result.items
-            : [];
-    const summaryDiscussionItems = discussionItems.filter(
-        (item) => item.path === null,
+    const discussionItems = useMemo(
+        () =>
+            selectedDiscussionRequest?.status === 'loaded' &&
+            selectedDiscussionRequest.result.status === 'ok'
+                ? selectedDiscussionRequest.result.items
+                : EMPTY_DISCUSSION_ITEMS,
+        [selectedDiscussionRequest],
+    );
+    const summaryDiscussionItems = useMemo(
+        () => discussionItems.filter((item) => item.path === null),
+        [discussionItems],
     );
     const changedFiles =
         selectedFilesRequest?.status === 'loaded' &&
@@ -731,56 +776,69 @@ export function PullRequestsScreen({
         changedFiles.find((file) => file.path === selectedFilePath) ??
         changedFiles[0] ??
         null;
-    const selectedFileComments = selectedFile
-        ? discussionItems.filter(
-              (item) =>
-                  item.kind === 'comment' && item.path === selectedFile.path,
-          )
-        : [];
-    const reviewPatch = changedFiles
-        .map(
-            (file) =>
-                `File: ${file.path}\n${file.patch ?? '[GitHub did not provide a text patch for this file.]'}`,
-        )
-        .join('\n\n');
-    const canRunAiReview = changedFiles.some(
-        (file) => file.patch !== null && file.patch.trim().length > 0,
+    const changedFilesSummary = useMemo(
+        () => ({
+            reviewPatch: changedFiles
+                .map(
+                    (file) =>
+                        `File: ${file.path}\n${file.patch ?? '[GitHub did not provide a text patch for this file.]'}`,
+                )
+                .join('\n\n'),
+            canRunAiReview: changedFiles.some(
+                (file) => file.patch !== null && file.patch.trim().length > 0,
+            ),
+            additions: changedFiles.reduce(
+                (total, file) => total + file.additions,
+                0,
+            ),
+            deletions: changedFiles.reduce(
+                (total, file) => total + file.deletions,
+                0,
+            ),
+        }),
+        [changedFiles],
     );
-    const fileGroups = useMemo(() => {
-        const groups = new Map<string, typeof changedFiles>();
-        for (const file of changedFiles) {
-            const parentPath = file.path.includes('/')
-                ? file.path.slice(0, file.path.lastIndexOf('/'))
-                : t('github_pr.root_files');
-            groups.set(parentPath, [...(groups.get(parentPath) ?? []), file]);
-        }
-        return [...groups.entries()];
-    }, [changedFiles]);
+    const { reviewPatch, canRunAiReview, additions, deletions } =
+        changedFilesSummary;
+    const fileGroups = useMemo(
+        () => groupFilesByDirectory(changedFiles),
+        [changedFiles],
+    );
+    const fileQuery = fileSearch.trim().toLowerCase();
+    const visibleFileGroups = useMemo(
+        () =>
+            fileGroups.flatMap(([directory, files]) => {
+                const visibleFiles = files.filter((file) =>
+                    file.path.toLowerCase().includes(fileQuery),
+                );
+
+                return visibleFiles.length === 0
+                    ? []
+                    : [{ directory, files: visibleFiles }];
+            }),
+        [fileGroups, fileQuery],
+    );
     const diffRows = useMemo(
         () => (selectedFile?.patch ? parseDiffPatch(selectedFile.patch) : []),
         [selectedFile],
     );
-    const commentsForDiffRow = (row: DiffRow) =>
-        selectedFileComments.filter(
-            (item) =>
-                item.line !== null &&
-                (item.line === row.oldLine || item.line === row.newLine),
-        );
-    const commentsWithoutDiffLine = selectedFileComments.filter(
-        (item) =>
-            item.line === null ||
-            !diffRows.some(
-                (row) => item.line === row.oldLine || item.line === row.newLine,
+    const diffComments = useMemo(
+        () =>
+            groupDiffComments(
+                diffRows,
+                selectedFile
+                    ? discussionItems.filter(
+                          (item) =>
+                              item.kind === 'comment' &&
+                              item.path === selectedFile.path,
+                      )
+                    : EMPTY_DISCUSSION_ITEMS,
             ),
+        [diffRows, discussionItems, selectedFile],
     );
-    const additions = changedFiles.reduce(
-        (total, file) => total + file.additions,
-        0,
-    );
-    const deletions = changedFiles.reduce(
-        (total, file) => total + file.deletions,
-        0,
-    );
+    const commentsForDiffRow = (row: DiffRow) =>
+        diffComments.byRow.get(row.id) ?? EMPTY_DISCUSSION_ITEMS;
+    const commentsWithoutDiffLine = diffComments.withoutLine;
     const filters: { id: PullRequestFilter; label: string; count: number }[] = [
         {
             id: 'not_merged',
@@ -796,97 +854,63 @@ export function PullRequestsScreen({
             count: result?.mergedCount ?? 0,
         },
     ];
-    const pullRequestGroups = [
-        {
-            id: 'open',
-            label: t('github_pr.open'),
-            requests: filteredPullRequests.filter(
-                (pullRequest) => pullRequest.state.toLowerCase() === 'open',
-            ),
-        },
-        {
-            id: 'merged',
-            label: t('github_pr.merged'),
-            requests: filteredPullRequests.filter(
-                (pullRequest) => pullRequest.state.toLowerCase() === 'merged',
-            ),
-        },
-        {
-            id: 'closed',
-            label: t('github_pr.closed'),
-            requests: filteredPullRequests.filter(
-                (pullRequest) =>
-                    !['open', 'merged'].includes(
-                        pullRequest.state.toLowerCase(),
-                    ),
-            ),
-        },
-    ].filter((group) => group.requests.length > 0);
+    const pullRequestGroups = useMemo(() => {
+        const groups = {
+            open: [] as RailGithubPullRequest[],
+            merged: [] as RailGithubPullRequest[],
+            closed: [] as RailGithubPullRequest[],
+        };
+
+        for (const pullRequest of filteredPullRequests) {
+            const state = pullRequest.state.toLowerCase();
+            groups[
+                state === 'open' || state === 'merged' ? state : 'closed'
+            ].push(pullRequest);
+        }
+
+        return (['open', 'merged', 'closed'] as const)
+            .map((id) => ({
+                id,
+                label: t(`github_pr.${id}`),
+                requests: groups[id],
+            }))
+            .filter((group) => group.requests.length > 0);
+    }, [filteredPullRequests]);
 
     const statusMessage = !root
         ? t('github_pr.choose_project')
         : result === null && loading
           ? t('github_pr.loading')
-          : result?.status === 'no_cli'
-            ? t('github_pr.no_cli')
-            : result?.status === 'signed_out'
-              ? t('github_pr.signed_out')
-              : result?.status === 'no_remote'
-                ? t('github_pr.no_remote')
-                : result?.status === 'failed'
-                  ? t('github_pr.failed')
-                  : filteredPullRequests.length === 0
-                    ? search.trim()
-                        ? t('github_pr.no_search_results')
-                        : t('github_pr.empty')
-                    : null;
-    const filesErrorMessage =
-        selectedFilesRequest?.status === 'failed'
-            ? t('github_pr.files_failed')
-            : selectedFilesRequest?.status === 'loaded' &&
-                selectedFilesRequest.result.status !== 'ok'
-              ? selectedFilesRequest.result.status === 'failed'
-                  ? t('github_pr.files_failed')
-                  : selectedFilesRequest.result.status === 'no_cli'
-                    ? t('github_pr.no_cli')
-                    : selectedFilesRequest.result.status === 'signed_out'
-                      ? t('github_pr.signed_out')
-                      : t('github_pr.no_remote')
+          : result !== null &&
+              result.status !== 'ok' &&
+              result.status !== 'conflict'
+            ? githubStatusError(result.status, 'github_pr.failed')
+            : filteredPullRequests.length === 0
+              ? search.trim()
+                  ? t('github_pr.no_search_results')
+                  : t('github_pr.empty')
               : null;
+    const filesErrorMessage = requestErrorMessage(
+        selectedFilesRequest,
+        'github_pr.files_failed',
+    );
     const loadedBodyResponse =
         selectedBodyRequest?.status === 'loaded'
             ? selectedBodyRequest.result
             : null;
-    const bodyErrorMessage =
-        selectedBodyRequest?.status === 'failed'
-            ? t('github_pr.description_failed')
-            : loadedBodyResponse !== null && loadedBodyResponse.status !== 'ok'
-              ? loadedBodyResponse.status === 'failed'
-                  ? t('github_pr.description_failed')
-                  : loadedBodyResponse.status === 'no_cli'
-                    ? t('github_pr.no_cli')
-                    : loadedBodyResponse.status === 'signed_out'
-                      ? t('github_pr.signed_out')
-                      : t('github_pr.no_remote')
-              : null;
-    const discussionErrorMessage =
-        selectedDiscussionRequest?.status === 'failed'
-            ? t('github_pr.discussion_failed')
-            : selectedDiscussionRequest?.status === 'loaded' &&
-                selectedDiscussionRequest.result.status !== 'ok'
-              ? selectedDiscussionRequest.result.status === 'no_cli'
-                  ? t('github_pr.no_cli')
-                  : selectedDiscussionRequest.result.status === 'signed_out'
-                    ? t('github_pr.signed_out')
-                    : selectedDiscussionRequest.result.status === 'no_remote'
-                      ? t('github_pr.no_remote')
-                      : t('github_pr.discussion_failed')
-              : null;
+    const bodyErrorMessage = requestErrorMessage(
+        selectedBodyRequest,
+        'github_pr.description_failed',
+    );
+    const discussionErrorMessage = requestErrorMessage(
+        selectedDiscussionRequest,
+        'github_pr.discussion_failed',
+    );
     const submitInlineComment = async () => {
         if (
             !root ||
             !selectedPullRequest ||
-            selectedPullRequest.state.toLowerCase() === 'merged' ||
+            isSelectedMerged ||
             !inlineCommentTarget
         )
             return;
@@ -905,7 +929,7 @@ export function PullRequestsScreen({
                     inlineCommentTarget.startLine,
                 );
             if (response.status !== 'ok') {
-                setInlineCommentError(githubActionError(response.status));
+                setInlineCommentError(githubStatusError(response.status));
                 return;
             }
             setInlineCommentTarget(null);
@@ -923,7 +947,7 @@ export function PullRequestsScreen({
         side: RailGithubInlineCommentSide,
         startLine?: number,
     ) => {
-        if (selectedPullRequest?.state.toLowerCase() === 'merged') return;
+        if (isSelectedMerged) return;
         setInlineCommentTarget({
             path,
             line,
@@ -941,10 +965,7 @@ export function PullRequestsScreen({
         line: number,
         side: RailGithubInlineCommentSide,
     ) => {
-        if (
-            event.button !== 0 ||
-            selectedPullRequest?.state.toLowerCase() === 'merged'
-        ) {
+        if (event.button !== 0 || isSelectedMerged) {
             return;
         }
 
@@ -1028,7 +1049,7 @@ export function PullRequestsScreen({
     ) => ({
         line,
         side,
-        disabled: selectedPullRequest?.state.toLowerCase() === 'merged',
+        disabled: isSelectedMerged,
         selected:
             inlineCommentSelection?.path === path &&
             inlineCommentSelection.side === side &&
@@ -1053,13 +1074,9 @@ export function PullRequestsScreen({
                 <PullRequestActions
                     root={root}
                     number={selectedPullRequest.number}
-                    isOpen={selectedPullRequest.state.toLowerCase() === 'open'}
-                    isMerged={
-                        selectedPullRequest.state.toLowerCase() === 'merged'
-                    }
-                    showReviewDecisionButtons={
-                        selectedPullRequest.state.toLowerCase() !== 'merged'
-                    }
+                    isOpen={selectedState === 'open'}
+                    isMerged={isSelectedMerged}
+                    showReviewDecisionButtons={!isSelectedMerged}
                     patch={reviewPatch}
                     canRunAiReview={canRunAiReview}
                     onReviewSubmitted={() =>
@@ -1102,7 +1119,7 @@ export function PullRequestsScreen({
                             {loading && result !== null && (
                                 <LoaderCircle
                                     aria-label={t('github_pr.refreshing')}
-                                    className="size-3 animate-spin"
+                                    className={`size-3 ${SPINNER_CLASS}`}
                                 />
                             )}
                             {result?.allCount ?? 0}
@@ -1131,7 +1148,7 @@ export function PullRequestsScreen({
                                 type="button"
                                 aria-pressed={filter === item.id}
                                 onClick={() => setFilter(item.id)}
-                                className={`flex items-center gap-1.5 border-b-2 px-2.5 py-2 text-xs transition-colors ${
+                                className={`flex items-center gap-1.5 border-b-2 px-2.5 py-2 text-xs transition-colors duration-150 motion-reduce:transition-none ${
                                     filter === item.id
                                         ? 'border-primary font-medium text-foreground'
                                         : 'border-transparent text-muted-foreground hover:text-foreground'
@@ -1174,14 +1191,16 @@ export function PullRequestsScreen({
                     {statusMessage ? (
                         <div className="flex min-h-40 flex-col items-center justify-center gap-3 px-5 text-center text-sm text-muted-foreground">
                             {loading ? (
-                                <LoaderCircle className="size-5 animate-spin" />
+                                <LoaderCircle
+                                    className={`size-5 ${SPINNER_CLASS}`}
+                                />
                             ) : result?.status === 'failed' ? (
                                 <CircleAlert className="size-5" />
                             ) : null}
                             <span>{statusMessage}</span>
                         </div>
                     ) : (
-                        <div className="space-y-4">
+                        <div className={`space-y-4 ${FADE_IN}`}>
                             {pullRequestGroups.map((group) => (
                                 <section key={group.id}>
                                     <h2 className="mb-1 flex items-center gap-2 px-1 text-xs font-semibold text-muted-foreground">
@@ -1220,7 +1239,7 @@ export function PullRequestsScreen({
                                                                 number: pullRequest.number,
                                                             });
                                                         }}
-                                                        className={`w-full rounded-md px-2.5 py-2 text-left transition-colors hover:bg-accent/60 ${isSelected ? 'bg-accent/70' : ''}`}
+                                                        className={`w-full rounded-md px-2.5 py-2 text-left transition-colors duration-150 hover:bg-accent/60 motion-reduce:transition-none ${isSelected ? 'bg-accent/70' : ''}`}
                                                     >
                                                         <span className="flex items-start gap-2">
                                                             <GitPullRequest
@@ -1262,7 +1281,10 @@ export function PullRequestsScreen({
                     <article className="flex min-h-0 min-w-0 flex-1 flex-col">
                         <header className="shrink-0 border-b border-border px-4 pt-3 sm:px-5">
                             <div className="flex flex-wrap items-start justify-between gap-3">
-                                <div className="min-w-0">
+                                <div
+                                    key={selectedPullRequest.number}
+                                    className={`min-w-0 ${FADE_IN}`}
+                                >
                                     <div className="flex flex-wrap items-center gap-2">
                                         <span className="rounded-md border border-border px-2 py-1 font-mono text-xs">
                                             #{selectedPullRequest.number}
@@ -1301,7 +1323,7 @@ export function PullRequestsScreen({
                                     }
                                     target="_blank"
                                     rel="noreferrer"
-                                    className="inline-flex h-8 shrink-0 items-center gap-2 rounded-md border border-border px-3 text-xs font-medium hover:bg-accent"
+                                    className="inline-flex h-8 shrink-0 items-center gap-2 rounded-md border border-border px-3 text-xs font-medium transition-colors duration-150 hover:bg-accent motion-reduce:transition-none"
                                 >
                                     {t('github_pr.open_on_github')}
                                 </a>
@@ -1321,7 +1343,7 @@ export function PullRequestsScreen({
                                             aria-controls="github-pr-panel"
                                             aria-selected={activeTab === tab}
                                             onClick={() => setActiveTab(tab)}
-                                            className={`border-b-2 px-3 py-2 text-xs transition-colors ${activeTab === tab ? 'border-primary font-medium text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
+                                            className={`border-b-2 px-3 py-2 text-xs transition-colors duration-150 motion-reduce:transition-none ${activeTab === tab ? 'border-primary font-medium text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
                                         >
                                             {t(`github_pr.${tab}`)}
                                         </button>
@@ -1334,7 +1356,7 @@ export function PullRequestsScreen({
                                 id="github-pr-panel"
                                 role="tabpanel"
                                 aria-labelledby="github-pr-tab-summary"
-                                className="space-y-4 p-4 sm:p-5"
+                                className={`space-y-4 p-4 sm:p-5 ${FADE_IN}`}
                             >
                                 {pullRequestActionBar}
                                 <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(12rem,16rem)] gap-4 max-[900px]:grid-cols-1">
@@ -1463,7 +1485,7 @@ export function PullRequestsScreen({
                                 id="github-pr-panel"
                                 role="tabpanel"
                                 aria-labelledby="github-pr-tab-changes"
-                                className="flex min-h-0 flex-1 flex-col overflow-hidden"
+                                className={`flex min-h-0 flex-1 flex-col overflow-hidden ${FADE_IN}`}
                             >
                                 <div className="shrink-0 px-4 pt-3 sm:px-5">
                                     {pullRequestActionBar}
@@ -1574,7 +1596,7 @@ export function PullRequestsScreen({
                                             >
                                                 <LoaderCircle
                                                     aria-hidden="true"
-                                                    className="size-4 animate-spin"
+                                                    className={`size-4 ${SPINNER_CLASS}`}
                                                 />
                                                 {t('github_pr.files_loading')}
                                             </p>
@@ -1594,62 +1616,44 @@ export function PullRequestsScreen({
                                                 {t('github_pr.files_empty')}
                                             </p>
                                         ) : (
-                                            <div className="min-h-0 flex-1 overflow-y-auto p-2">
-                                                {fileGroups.map(
-                                                    ([directory, files]) => {
-                                                        const visibleFiles =
-                                                            files.filter(
-                                                                (file) =>
-                                                                    file.path
-                                                                        .toLowerCase()
-                                                                        .includes(
-                                                                            fileSearch
-                                                                                .trim()
-                                                                                .toLowerCase(),
-                                                                        ),
-                                                            );
-                                                        if (
-                                                            visibleFiles.length ===
-                                                            0
-                                                        ) {
-                                                            return null;
-                                                        }
-                                                        return (
-                                                            <section
-                                                                key={directory}
-                                                                className="mb-2"
-                                                            >
-                                                                <h3 className="flex items-center gap-1.5 truncate px-1 py-1 text-[11px] font-medium text-muted-foreground">
-                                                                    <ChevronDown
-                                                                        aria-hidden="true"
-                                                                        className="size-3 shrink-0"
-                                                                    />
-                                                                    <FileIcon
-                                                                        name={
-                                                                            directory
-                                                                                .split(
-                                                                                    '/',
-                                                                                )
-                                                                                .at(
-                                                                                    -1,
-                                                                                ) ??
-                                                                            directory
-                                                                        }
-                                                                        dir
-                                                                        open
-                                                                        className="size-3"
-                                                                    />
-                                                                    <span className="truncate">
-                                                                        {
-                                                                            directory
-                                                                        }
-                                                                    </span>
-                                                                </h3>
-                                                                <ul>
-                                                                    {visibleFiles.map(
-                                                                        (
-                                                                            file,
-                                                                        ) => (
+                                            <div
+                                                className={`min-h-0 flex-1 overflow-y-auto p-2 ${FADE_IN}`}
+                                            >
+                                                {visibleFileGroups.map(
+                                                    ({ directory, files }) => (
+                                                        <section
+                                                            key={directory}
+                                                            className="mb-2"
+                                                        >
+                                                            <h3 className="flex items-center gap-1.5 truncate px-1 py-1 text-[11px] font-medium text-muted-foreground">
+                                                                <ChevronDown
+                                                                    aria-hidden="true"
+                                                                    className="size-3 shrink-0"
+                                                                />
+                                                                <FileIcon
+                                                                    name={fileName(
+                                                                        directory,
+                                                                    )}
+                                                                    dir
+                                                                    open
+                                                                    className="size-3"
+                                                                />
+                                                                <span className="truncate">
+                                                                    {directory}
+                                                                </span>
+                                                            </h3>
+                                                            <ul>
+                                                                {files.map(
+                                                                    (file) => {
+                                                                        const isSelected =
+                                                                            selectedFile?.path ===
+                                                                            file.path;
+                                                                        const name =
+                                                                            fileName(
+                                                                                file.path,
+                                                                            );
+
+                                                                        return (
                                                                             <li
                                                                                 key={
                                                                                     file.path
@@ -1658,8 +1662,7 @@ export function PullRequestsScreen({
                                                                                 <button
                                                                                     type="button"
                                                                                     aria-pressed={
-                                                                                        selectedFile?.path ===
-                                                                                        file.path
+                                                                                        isSelected
                                                                                     }
                                                                                     onClick={() =>
                                                                                         setSelectedFilePath(
@@ -1669,29 +1672,18 @@ export function PullRequestsScreen({
                                                                                     title={
                                                                                         file.path
                                                                                     }
-                                                                                    className={`flex w-full min-w-0 items-center gap-1.5 rounded px-1.5 py-1.5 text-left text-[11px] hover:bg-accent/60 ${selectedFile?.path === file.path ? 'bg-accent/70' : ''}`}
+                                                                                    className={`flex w-full min-w-0 items-center gap-1.5 rounded px-1.5 py-1.5 text-left text-[11px] transition-colors duration-150 hover:bg-accent/60 motion-reduce:transition-none ${isSelected ? 'bg-accent/70' : ''}`}
                                                                                 >
                                                                                     <FileIcon
                                                                                         name={
-                                                                                            file.path
-                                                                                                .split(
-                                                                                                    '/',
-                                                                                                )
-                                                                                                .at(
-                                                                                                    -1,
-                                                                                                ) ??
-                                                                                            file.path
+                                                                                            name
                                                                                         }
                                                                                         className="size-3 shrink-0 text-muted-foreground"
                                                                                     />
                                                                                     <span className="min-w-0 flex-1 truncate font-mono">
-                                                                                        {file.path
-                                                                                            .split(
-                                                                                                '/',
-                                                                                            )
-                                                                                            .at(
-                                                                                                -1,
-                                                                                            )}
+                                                                                        {
+                                                                                            name
+                                                                                        }
                                                                                     </span>
                                                                                     <span className="shrink-0 font-mono text-emerald-400">
                                                                                         +
@@ -1707,12 +1699,12 @@ export function PullRequestsScreen({
                                                                                     </span>
                                                                                 </button>
                                                                             </li>
-                                                                        ),
-                                                                    )}
-                                                                </ul>
-                                                            </section>
-                                                        );
-                                                    },
+                                                                        );
+                                                                    },
+                                                                )}
+                                                            </ul>
+                                                        </section>
+                                                    ),
                                                 )}
                                             </div>
                                         )}
@@ -1778,7 +1770,10 @@ export function PullRequestsScreen({
                                                         )}
                                                     </p>
                                                 ) : diffMode === 'split' ? (
-                                                    <div className="min-w-[42rem] font-mono text-sm leading-5">
+                                                    <div
+                                                        key={`split:${selectedFile.path}`}
+                                                        className={`min-w-[42rem] font-mono text-sm leading-5 ${FADE_IN}`}
+                                                    >
                                                         <div className="sticky top-9 z-[1] grid grid-cols-2 border-b border-border bg-card/80 text-[11px] text-muted-foreground">
                                                             <div className="px-3 py-1.5">
                                                                 −{' '}
@@ -1817,7 +1812,7 @@ export function PullRequestsScreen({
                                                                                     )}
                                                                                 />
                                                                             ) : (
-                                                                                <span className="select-none border-r border-border/50 pr-2 text-right text-muted-foreground" />
+                                                                                <EmptyLineNumber />
                                                                             )}
                                                                             <pre className="overflow-hidden whitespace-pre px-2">
                                                                                 {
@@ -1838,7 +1833,7 @@ export function PullRequestsScreen({
                                                                                     )}
                                                                                 />
                                                                             ) : (
-                                                                                <span className="select-none border-r border-border/50 pr-2 text-right text-muted-foreground" />
+                                                                                <EmptyLineNumber />
                                                                             )}
                                                                             <pre className="overflow-hidden whitespace-pre px-2">
                                                                                 {
@@ -1857,7 +1852,10 @@ export function PullRequestsScreen({
                                                         ))}
                                                     </div>
                                                 ) : (
-                                                    <div className="min-w-[42rem] font-mono text-sm leading-5">
+                                                    <div
+                                                        key={`unified:${selectedFile.path}`}
+                                                        className={`min-w-[42rem] font-mono text-sm leading-5 ${FADE_IN}`}
+                                                    >
                                                         <div className="sticky top-9 z-[1] border-b border-border bg-card/80 px-3 py-1.5 text-[11px] text-muted-foreground">
                                                             {t(
                                                                 'github_pr.diff_view_unified',
@@ -1898,18 +1896,13 @@ export function PullRequestsScreen({
                                                                                 <span className="select-none text-center text-rose-400">
                                                                                     −
                                                                                 </span>
-                                                                                {row.oldLine !==
-                                                                                null ? (
-                                                                                    <DiffLineCommentButton
-                                                                                        {...diffLineCommentProps(
-                                                                                            selectedFile.path,
-                                                                                            row.oldLine,
-                                                                                            'LEFT',
-                                                                                        )}
-                                                                                    />
-                                                                                ) : (
-                                                                                    <span className="select-none border-r border-border/50 pr-2 text-right text-muted-foreground" />
-                                                                                )}
+                                                                                <DiffLineCommentButton
+                                                                                    {...diffLineCommentProps(
+                                                                                        selectedFile.path,
+                                                                                        row.oldLine,
+                                                                                        'LEFT',
+                                                                                    )}
+                                                                                />
                                                                                 <pre className="overflow-hidden whitespace-pre px-2">
                                                                                     {
                                                                                         row.oldText
@@ -1923,18 +1916,13 @@ export function PullRequestsScreen({
                                                                                 <span className="select-none text-center text-emerald-400">
                                                                                     +
                                                                                 </span>
-                                                                                {row.newLine !==
-                                                                                null ? (
-                                                                                    <DiffLineCommentButton
-                                                                                        {...diffLineCommentProps(
-                                                                                            selectedFile.path,
-                                                                                            row.newLine,
-                                                                                            'RIGHT',
-                                                                                        )}
-                                                                                    />
-                                                                                ) : (
-                                                                                    <span className="select-none border-r border-border/50 pr-2 text-right text-muted-foreground" />
-                                                                                )}
+                                                                                <DiffLineCommentButton
+                                                                                    {...diffLineCommentProps(
+                                                                                        selectedFile.path,
+                                                                                        row.newLine,
+                                                                                        'RIGHT',
+                                                                                    )}
+                                                                                />
                                                                                 <pre className="overflow-hidden whitespace-pre px-2">
                                                                                     {
                                                                                         row.newText
@@ -1971,7 +1959,7 @@ export function PullRequestsScreen({
                                                                                 )}
                                                                             />
                                                                         ) : (
-                                                                            <span className="select-none border-r border-border/50 pr-2 text-right text-muted-foreground" />
+                                                                            <EmptyLineNumber />
                                                                         )}
                                                                         <pre className="overflow-hidden whitespace-pre px-2">
                                                                             {
@@ -2001,7 +1989,9 @@ export function PullRequestsScreen({
                         )}
                     </article>
                 ) : (
-                    <div className="flex flex-1 flex-col items-center justify-center px-6 text-center text-muted-foreground">
+                    <div
+                        className={`flex flex-1 flex-col items-center justify-center px-6 text-center text-muted-foreground ${FADE_IN}`}
+                    >
                         <GitPullRequest
                             aria-hidden="true"
                             className="size-12 opacity-70"
@@ -2023,10 +2013,7 @@ export function PullRequestsScreen({
                 )}
             </div>
             <Dialog
-                open={
-                    inlineCommentTarget !== null &&
-                    selectedPullRequest?.state.toLowerCase() !== 'merged'
-                }
+                open={inlineCommentTarget !== null && !isSelectedMerged}
                 onOpenChange={(open) => {
                     if (!open && !inlineCommentPending) {
                         setInlineCommentTarget(null);
@@ -2103,7 +2090,7 @@ export function PullRequestsScreen({
                             {inlineCommentPending && (
                                 <LoaderCircle
                                     aria-hidden="true"
-                                    className="size-4 animate-spin"
+                                    className={`size-4 ${SPINNER_CLASS}`}
                                 />
                             )}
                             {t('github_pr.inline_comment_submit')}

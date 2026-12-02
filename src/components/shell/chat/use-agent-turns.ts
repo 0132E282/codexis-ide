@@ -28,14 +28,12 @@ import { ideUsage } from '@/lib/ide-usage';
 import type { AgentCli, ChangedFile, Subagent } from '@/lib/ide';
 import { t, translateError } from '@/lib/i18n';
 
-/** A message that waits for the running turn: with the AI chosen when it was typed and the conversation it was typed in (null: not loaded yet). */
 type Waiting = {
     prompt: string;
     cli: AgentCli;
     conversation: number | null;
 };
 
-// * Only sizes, the model the turn was sent with (null: the CLI's own default) and the error text go to the statistics.
 const recordUsage = (turn: Turn, model: string | null): Promise<boolean> =>
     ideUsage
         .record({
@@ -47,7 +45,6 @@ const recordUsage = (turn: Turn, model: string | null): Promise<boolean> =>
         })
         .catch(() => false);
 
-// * The other signed-in accounts of the same AI that have not hit a limit come first; the AI itself changes only when none is left.
 const nextAccount = async (
     finished: Turn,
     triedAccounts: number[],
@@ -82,12 +79,10 @@ const nextAccount = async (
     return null;
 };
 
-/** What identifies the state of a changed file: it differs when the file changed again. */
 function changeSignature(file: ChangedFile): string {
     return `${file.status}:${file.added}:${file.removed}`;
 }
 
-/** The conversation a run belongs to: its turns, sub-agents and ids stay there even when another conversation is shown meanwhile. */
 type RunSession = {
     setTurns: Dispatch<SetStateAction<Turn[]>>;
     setContext: Dispatch<SetStateAction<ContextUsage | null>>;
@@ -97,7 +92,6 @@ type RunSession = {
     conversation: MutableRefObject<number | null>;
 };
 
-/** Sends the messages to the AI CLI and follows each turn while it runs: streams its events into the turns, saves each turn. */
 export function useAgentTurns({
     root,
     projects,
@@ -130,7 +124,6 @@ export function useAgentTurns({
         conversation: MutableRefObject<number | null>;
         notifyChanged: () => void;
     };
-    /** A message typed in the box was sent: the box is emptied. */
     onComposerSent: () => void;
 }) {
     const {
@@ -144,7 +137,6 @@ export function useAgentTurns({
         notifyChanged,
     } = session;
     const runs = useRef(new Map<string, AgentCli>());
-    // * The conversation each running turn was started in: switching to another conversation must not move the turn's events (or its saving) there.
     const sessionBinding: RunSession = {
         setTurns,
         setContext,
@@ -159,29 +151,20 @@ export function useAgentTurns({
     useEffect(() => {
         latestBinding.current = sessionBinding;
     });
-    // * Turns being answered, updated at once (state is not): the finished turn is saved from here.
     const drafts = useRef(new Map<string, Turn>());
-    // * The CLIs already tried for a message that is being moved from one AI to the next, by turn id.
     const chains = useRef(new Map<string, AgentCli[]>());
-    // * The accounts of the same AI already tried for that message, by turn id.
     const accountChains = useRef(new Map<string, number[]>());
-    // * The model each running turn was sent with, by turn id, for the statistics.
     const turnModels = useRef(new Map<string, string | null>());
-    // * Sub-agents of the running turns that are not done yet: only while there are some does a message sent meanwhile start its own turn.
     const working = useRef(new Set<string>());
-    // * Messages sent while a turn runs without sub-agents: they wait and go as one message when the chat is free or a sub-agent starts. Each keeps the AI chosen when it was typed and the conversation it belongs to; the ref is read at once, the state is what the box shows.
     const queued = useRef<Waiting[]>([]);
     const [waiting, setWaiting] = useState<Waiting[]>([]);
     const keepQueue = (next: Waiting[]) => {
         queued.current = next;
         setWaiting(next);
     };
-    // * Set after each render : the events are listened to once, and sending needs the latest state.
     const flushQueue = useRef<(() => void) | null>(null);
-    // * Turns waiting (a few seconds at most) for the session id of the turn that is still starting: a `session` event wakes them.
     const sessionWaiters = useRef(new Set<() => void>());
     const counter = useRef(0);
-    // * What git said was changed when each turn started, by turn id: the turn's own changes are the difference.
     const readChanges = useStableCallback(() => ide.localChanges(root));
     const before = useRef(new Map<string, Map<string, string>>());
 
@@ -204,8 +187,7 @@ export function useAgentTurns({
                             steps:
                                 turn.steps !== undefined &&
                                 turn.steps.length > 0
-                                    ? // * Pictures of tool results are shown live only: saved, they could pass the size limit of a turn.
-                                      JSON.stringify(
+                                    ? JSON.stringify(
                                           turn.steps,
                                           (key, value) =>
                                               key === 'images'
@@ -235,7 +217,6 @@ export function useAgentTurns({
                 return;
             }
 
-            // * The events of a run go to the conversation it started in, whichever one is shown now.
             const bound =
                 runSessions.current.get(runId) ?? latestBinding.current;
             const {
@@ -295,7 +276,6 @@ export function useAgentTurns({
                     if (call !== null) {
                         update(runId, (turn) => withToolCall(turn, call));
 
-                        // * A file edit (it carries the new text): the titlebar strip shows the file as it changes.
                         if (
                             call.after !== undefined &&
                             workspace.current !== null
@@ -341,7 +321,6 @@ export function useAgentTurns({
                 }
                 case 'subagentdone':
                     working.current.delete(payload);
-                    // * Only the final result of a finished sub-agent stays (in the call that returned it): its own steps are dropped, they are not kept in the chat.
                     update(runId, (turn) => {
                         if (turn.sub?.[payload] === undefined) {
                             return turn;
@@ -402,9 +381,7 @@ export function useAgentTurns({
                     }));
                     break;
                 case 'background':
-                    // * Announced mid-turn (handled by the background-tasks hook); it must not end the turn.
                     break;
-                // * The main agent finished its answer but sub-agents still work (the CLI prints `result` only after them): the chat is free now, yet the run stays listened to for what they and the main agent add later.
                 case 'idle':
                     if (working.current.size > 0) {
                         update(runId, (turn) => ({
@@ -416,13 +393,12 @@ export function useAgentTurns({
                     }
 
                     break;
-                // * `result`: the answer is complete, so the chat is free even if the CLI process lingers for sub-agents or background tasks; the `done` after it is ignored.
+                // * After `result` the chat is free even if the CLI lingers; the `done` after it is ignored.
                 case 'result':
                 default: {
                     runs.current.delete(runId);
                     runSessions.current.delete(runId);
                     working.current.clear();
-                    // * They stay listed (done) until the next message starts; a turn that ends cannot leave one "working".
                     setSubagents((current) =>
                         current.map((agent) => ({ ...agent, done: true })),
                     );
@@ -488,15 +464,12 @@ export function useAgentTurns({
         fromComposer: boolean,
         triedAccounts: number[] = [],
     ) => {
-        // * Another turn is already running: this one forks its session and does not attribute file changes.
         const overlapping = runs.current.size > 0;
 
-        // * Not while another turn runs: it would wipe the sub-agents that turn started.
         if (!overlapping) {
             setSubagents([]);
         }
 
-        // * Unique across restarts: saved turns keep their ids.
         const id = `run-${Date.now().toString(36)}-${counter.current++}`;
         const turn: Turn = {
             id,
@@ -519,7 +492,7 @@ export function useAgentTurns({
 
         setTurns((current) => [...current, turn]);
 
-        // * Overlapping turns edit the same files: no baseline, so none of them claims the other's changes.
+        // * Overlapping turns edit the same files: no baseline, so none claims the other's changes.
         if (!overlapping) {
             void readChanges()
                 .then((files) =>
@@ -535,9 +508,7 @@ export function useAgentTurns({
                 )
                 .catch(() => undefined);
         }
-        // * Saved at once, then again when the turn ends: a message is not lost when the answer never finishes (the app is closed, the CLI stalls).
         persist(turn);
-        // * The first turn has no session id yet: wait for it up to 3 seconds, then start a new session.
         const sessionKnown = waitForSession(
             sessionWaiters.current,
             () => !overlapping || sessions.current[target] !== undefined,
@@ -565,7 +536,6 @@ export function useAgentTurns({
                     worktree && conversation.current !== null
                         ? `c${conversation.current}`
                         : undefined,
-                    // * Only Claude can fork; another turn running (besides this one) means the session is in use.
                     target === 'claude' &&
                         session !== null &&
                         runs.current.size > 1,
@@ -591,12 +561,10 @@ export function useAgentTurns({
             });
     };
 
-    // * A picked option (or the typed "Khác…" answer) is the next message; `choose` stays the same function so the memoised turns do not re-render.
     const choose = useStableCallback((picked: string) => {
         startTurn(picked, cli, [], false);
     });
 
-    // * While a turn runs, a message goes at once (its own turn) only if that turn has sub-agents working; otherwise it waits in the queue.
     const send = (prompt: string, fromComposer = true) => {
         if (runs.current.size > 0 && working.current.size === 0) {
             keepQueue([
@@ -604,7 +572,6 @@ export function useAgentTurns({
                 { prompt, cli, conversation: conversation.current },
             ]);
 
-            // * The message now sits in the thread: the box is emptied like for a turn that starts.
             if (fromComposer) {
                 onComposerSent();
             }
@@ -615,13 +582,11 @@ export function useAgentTurns({
         startTurn(prompt, cli, [], fromComposer);
     };
 
-    // * Sends all the waiting messages as one turn: when the chat is free or a sub-agent starts.
     const flush = () => {
         if (
             queued.current.length > 0 &&
             (runs.current.size === 0 || working.current.size > 0)
         ) {
-            // * Everything that waits goes in this one turn; messages that arrive afterwards wait for the next flush.
             const merged = mergeWaiting(queued.current);
 
             keepQueue([]);
@@ -635,7 +600,6 @@ export function useAgentTurns({
     useEffect(() => {
         flushQueue.current = flush;
 
-        // * Another conversation was opened or started: its messages are not for this one.
         const stale = (item: Waiting) =>
             item.conversation !== null &&
             item.conversation !== conversation.current;
@@ -645,21 +609,18 @@ export function useAgentTurns({
         }
     });
 
-    /** The message typed in the box (and its attachments) goes to the chosen AI: at once when the chat is free or a sub-agent works (each turn has its own run id, so their events never mix), else it waits for the running turn. */
     const sendFromComposer = useStableCallback((prompt: string) => {
         if (prompt !== '') {
             send(prompt);
         }
     });
 
-    /** A message that did not come from the box (a button): sent like a typed one, but the draft in the box stays. */
     const sendPrompt = useStableCallback((prompt: string) => {
         if (prompt !== '') {
             send(prompt, false);
         }
     });
 
-    // * A message from the phone app is sent as if it was typed here.
     const remoteSend = useStableCallback((prompt: string) => {
         if (acceptsRemote && prompt.trim() !== '') {
             send(prompt.trim());
@@ -672,7 +633,6 @@ export function useAgentTurns({
         return () => void stop.then((unlisten) => unlisten());
     }, [remoteSend]);
 
-    /** Ctrl+C in the box: stops the running turns; each finishes with what it had. */
     const stopTurns = useStableCallback(() => {
         for (const runId of runs.current.keys()) {
             ide.agentStop(runId).catch((caught) =>
@@ -681,7 +641,6 @@ export function useAgentTurns({
         }
     });
 
-    /** The "Cho phép" / "Từ chối" buttons: answers the AI's first waiting question of this turn. */
     const answerPermission = useStableCallback(
         (turn: Turn, request: PermissionRequest, allow: boolean) => {
             void ide
@@ -708,7 +667,6 @@ export function useAgentTurns({
         },
     );
 
-    /** The "Chuyển tài khoản" button: the last message goes again under another signed-in account of the same AI that has not hit a limit. */
     const switchAccount = useStableCallback((finished: Turn) => {
         if (busy || finished.cli === 'ollama' || finished.cli === 'openclaw') {
             return;

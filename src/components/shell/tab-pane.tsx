@@ -8,7 +8,6 @@ import { t } from '@/lib/i18n';
 const ignore = () => undefined;
 const NO_CHANGES: never[] = [];
 
-/** A file tab dropped on the split screen: the code viewer with that one file open (the tree stays closed, the pane is narrow). */
 export function FilePane({ root, path }: { root: string; path: string }) {
     const treePlacement = usePanelPlacement('file-tree', 'left');
     const repo = `local:${root}`;
@@ -36,7 +35,6 @@ export function FilePane({ root, path }: { root: string; path: string }) {
     );
 }
 
-/** The path of the open file under the strip, VS Code style: a folder segment shows that folder in the tree. */
 export function FileBreadcrumb({
     path,
     onRevealFolder,
@@ -79,7 +77,7 @@ export function FileBreadcrumb({
                                     path: folder,
                                 })}
                                 onClick={() => onRevealFolder(folder)}
-                                className="shrink-0 rounded-sm px-0.5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                className="shrink-0 rounded-sm px-0.5 transition-colors duration-150 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none"
                             >
                                 {segment}
                             </button>

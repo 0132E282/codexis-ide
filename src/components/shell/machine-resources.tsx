@@ -11,7 +11,6 @@ import { t, useLanguage } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
 const POLL_MILLISECONDS = 2000;
-/** Five minutes of samples at one every two seconds. */
 const HISTORY_LENGTH = 150;
 const SPARK_WIDTH = 300;
 const SPARK_HEIGHT = 60;
@@ -46,6 +45,15 @@ function useByteFormat() {
     }, [language]);
 }
 
+const sumChildren = (children: ChildProcessUsage[]) =>
+    children.reduce(
+        (sum, child) => ({
+            cpu: sum.cpu + child.cpuPercent,
+            memory: sum.memory + child.memoryBytes,
+        }),
+        { cpu: 0, memory: 0 },
+    );
+
 const percentText = (value: number) => `${value.toFixed(1)}%`;
 
 function Stat({ label, value }: { label: string; value: string }) {
@@ -59,7 +67,6 @@ function Stat({ label, value }: { label: string; value: string }) {
     );
 }
 
-/** Area sparkline of the last five minutes, scaled to its own largest value. */
 function Sparkline({
     title,
     current,
@@ -71,7 +78,6 @@ function Sparkline({
 }) {
     const largest = Math.max(Number.EPSILON, ...values);
     const step = SPARK_WIDTH / (HISTORY_LENGTH - 1);
-    // * The newest sample sits at the right edge; a short history starts part way in.
     const offset = (HISTORY_LENGTH - values.length) * step;
     const points = values.map(
         (value, index) =>
@@ -119,7 +125,6 @@ type ProcessRow = {
     isTotal: boolean;
 };
 
-/** Children under their parents, siblings ordered by the chosen key. */
 function orderChildren(
     rootPid: number,
     children: ChildProcessUsage[],
@@ -129,7 +134,6 @@ function orderChildren(
     const known = new Set(children.map((child) => child.pid));
 
     for (const child of children) {
-        // * A child whose parent is not listed is shown at the top level.
         const parent = known.has(child.parentPid) ? child.parentPid : rootPid;
         const list = byParent.get(parent) ?? [];
 
@@ -156,10 +160,6 @@ function orderChildren(
     return ordered;
 }
 
-/**
- * Live CPU and memory of this machine and of the Codexis IDE with the processes it started, read every 2 s while the tab is shown.
- * Polling pauses while the window is hidden; the five-minute history lives only in this view.
- */
 export function MachineResources() {
     const [snapshot, setSnapshot] = useState<MachineResourcesSnapshot | null>(
         null,
@@ -174,7 +174,6 @@ export function MachineResources() {
     const formatBytes = useByteFormat();
 
     const read = useCallback(() => {
-        // * A slow read is not stacked with the next tick.
         if (isReading.current) {
             return;
         }
@@ -183,14 +182,7 @@ export function MachineResources() {
         ideUsage
             .machineResources()
             .then((next) => {
-                const childCpu = next.childProcesses.reduce(
-                    (sum, child) => sum + child.cpuPercent,
-                    0,
-                );
-                const childMemory = next.childProcesses.reduce(
-                    (sum, child) => sum + child.memoryBytes,
-                    0,
-                );
+                const childTotals = sumChildren(next.childProcesses);
 
                 setSnapshot(next);
                 setFailure(null);
@@ -198,9 +190,11 @@ export function MachineResources() {
                     [
                         ...current,
                         {
-                            cpu: (next.processCpuPercent ?? 0) + childCpu,
+                            cpu:
+                                (next.processCpuPercent ?? 0) + childTotals.cpu,
                             memory:
-                                (next.processMemoryBytes ?? 0) + childMemory,
+                                (next.processMemoryBytes ?? 0) +
+                                childTotals.memory,
                         },
                     ].slice(-HISTORY_LENGTH),
                 );
@@ -235,35 +229,16 @@ export function MachineResources() {
     const children = snapshot?.childProcesses ?? [];
     const appCpu = snapshot?.processCpuPercent ?? null;
     const appMemory = snapshot?.processMemoryBytes ?? null;
-    const totalCpu =
-        appCpu === null
-            ? null
-            : appCpu +
-              children.reduce((sum, child) => sum + child.cpuPercent, 0);
+    const childTotals = sumChildren(children);
+    const totalCpu = appCpu === null ? null : appCpu + childTotals.cpu;
     const totalMemory =
-        appMemory === null
-            ? null
-            : appMemory +
-              children.reduce((sum, child) => sum + child.memoryBytes, 0);
+        appMemory === null ? null : appMemory + childTotals.memory;
     const rows = useMemo((): ProcessRow[] => {
         if (snapshot === null) {
             return [];
         }
 
-        const rootPid = -1;
-        const ordered = orderChildren(
-            rootPid,
-            snapshot.childProcesses.map((child) => ({
-                ...child,
-                // * The IDE's direct children hang from the synthetic root.
-                parentPid: snapshot.childProcesses.some(
-                    (other) => other.pid === child.parentPid,
-                )
-                    ? child.parentPid
-                    : rootPid,
-            })),
-            sortKey,
-        );
+        const ordered = orderChildren(-1, snapshot.childProcesses, sortKey);
 
         return [
             {
@@ -369,7 +344,7 @@ export function MachineResources() {
                                 aria-checked={sortKey === key}
                                 onClick={() => setSortKey(key)}
                                 className={cn(
-                                    'h-7 rounded-sm px-3 text-xs font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                                    'h-7 rounded-sm px-3 text-xs font-medium transition-[color,background-color,box-shadow] duration-150 ease-out motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
                                     sortKey === key
                                         ? 'bg-background text-foreground shadow-xs'
                                         : 'text-muted-foreground hover:text-foreground',
@@ -448,7 +423,10 @@ export function MachineResources() {
                     {segments.map((segment) => (
                         <span
                             key={segment.key}
-                            className={segment.className}
+                            className={cn(
+                                'transition-[width] duration-300 ease-out motion-reduce:transition-none',
+                                segment.className,
+                            )}
                             style={{
                                 width: `${(segment.bytes / total) * 100}%`,
                             }}
@@ -532,7 +510,7 @@ export function MachineResources() {
                                             <span
                                                 className="flex min-w-0 items-baseline gap-2"
                                                 style={{
-                                                    paddingLeft: `${row.depth * 1}rem`,
+                                                    paddingLeft: `${row.depth}rem`,
                                                 }}
                                             >
                                                 <span className="truncate">
@@ -558,7 +536,7 @@ export function MachineResources() {
                                         <td className="py-1.5 pl-4">
                                             <span
                                                 aria-hidden="true"
-                                                className="block h-1 rounded-full bg-muted-foreground/40"
+                                                className="block h-1 rounded-full bg-muted-foreground/40 transition-[width] duration-300 ease-out motion-reduce:transition-none"
                                                 style={{
                                                     width: `${Math.max(1, (size / largestRow) * 100)}%`,
                                                 }}

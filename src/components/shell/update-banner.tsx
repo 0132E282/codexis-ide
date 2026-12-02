@@ -6,17 +6,14 @@ import { ideUpdate } from '@/lib/ide-update';
 import type { AvailableUpdate } from '@/lib/ide-update';
 import { t } from '@/lib/i18n';
 
-/** Whether the page runs inside the desktop app (not in a plain browser, where there is no backend to ask). */
 const hasBackend = () => '__TAURI_INTERNALS__' in window;
 
-/** Only a payload with a version to show is an update; anything else (an empty object, a list) is ignored. */
 const isUpdate = (found: unknown): found is AvailableUpdate =>
     typeof found === 'object' &&
     found !== null &&
     typeof (found as { version?: unknown }).version === 'string' &&
     (found as { version: string }).version !== '';
 
-/** A small notice in the corner when a newer version is published: "Update" installs it and restarts the app. */
 export function UpdateBanner() {
     const [update, setUpdate] = useState<AvailableUpdate | null>(null);
     const [dismissed, setDismissed] = useState(false);
@@ -64,7 +61,7 @@ export function UpdateBanner() {
         setInstalling(true);
         setError(null);
         setPercent(null);
-        // * On success the app restarts, so the promise only ever settles with a failure.
+        // * On success the app restarts, so this only settles on failure.
         ideUpdate.install().catch((caught) => {
             setInstalling(false);
             setError(errorText(caught));
@@ -74,7 +71,7 @@ export function UpdateBanner() {
     return (
         <div
             role="status"
-            className="fixed right-4 bottom-4 z-50 flex w-72 flex-col gap-2 rounded-md border bg-card p-3 text-sm shadow-lg"
+            className="fixed right-4 bottom-4 z-50 flex w-72 animate-in flex-col gap-2 rounded-md border bg-card p-3 text-sm shadow-lg duration-200 ease-out fade-in slide-in-from-bottom-2 motion-reduce:animate-none"
         >
             <div className="flex items-start gap-2">
                 <Download
@@ -90,7 +87,7 @@ export function UpdateBanner() {
                         aria-label={t('app_update.dismiss')}
                         title={t('app_update.dismiss')}
                         onClick={() => setDismissed(true)}
-                        className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                        className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none"
                     >
                         <X aria-hidden="true" className="size-3.5" />
                     </button>

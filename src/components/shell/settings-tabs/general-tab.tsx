@@ -7,7 +7,6 @@ import {
 import { t } from '@/lib/i18n';
 import type { ChatSettings } from '@/lib/ide-settings';
 
-/** Chat settings for choosing the CLI used by new conversations. */
 export function GeneralTab({
     settings,
     onChange,

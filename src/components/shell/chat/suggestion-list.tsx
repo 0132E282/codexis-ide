@@ -1,7 +1,6 @@
 import type { ToolEntry } from '@/lib/ide-tools';
 import { t } from '@/lib/i18n';
 
-/** The skills or sub-agents that match what is typed; the active one is picked with Enter or Tab. */
 export function SuggestionList({
     prefix,
     suggestions,

@@ -6,14 +6,12 @@ import { Button } from '@/components/ui/button';
 import { t } from '@/lib/i18n';
 import { useAuthStatus } from '@/hooks/use-auth-status';
 
-/** Settings tab "Kết nối": accounts to connect through each tool's own login (Claude, ChatGPT and GitHub) and the phone app; the state is re-read while the tab is open. */
 export function ConnectTab({
     onSubpage,
 }: {
     onSubpage: (open: boolean) => void;
 }) {
     const { statuses, error, refresh } = useAuthStatus(true);
-    // * The phone card belongs to the list, so it goes away while a page of one account replaces the list.
     const [subpage, setSubpage] = useState(false);
     const [phoneOpen, setPhoneOpen] = useState(false);
     const handleSubpage = useCallback(

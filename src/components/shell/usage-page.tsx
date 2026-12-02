@@ -24,17 +24,14 @@ import {
 } from '@/lib/ide-usage';
 import { t } from '@/lib/i18n';
 
-// * The account page only opens from "Add account" or an account's menu, so it is fetched then.
 const ManageAccountsPage = lazy(() =>
     import('@/components/shell/manage-accounts-page').then((module) => ({
         default: module.ManageAccountsPage,
     })),
 );
 
-// * The last session-log totals of this window, shown at once when the page opens again while a new scan runs.
 let lastSessionLogs: SessionLogUsage[] | null = null;
 
-/** The single statistics page: plan limits of the signed-in accounts, estimated tokens over time, and live machine resources. */
 export function UsagePage() {
     const [pageTab, setPageTab] = useState<'token_usage' | 'machine_resources'>(
         'token_usage',
@@ -54,7 +51,6 @@ export function UsagePage() {
     );
     const [isScanning, setIsScanning] = useState(true);
 
-    // * Read fresh numbers whenever the page is mounted; totals change after every turn.
     useEffect(() => {
         let cancelled = false;
 
@@ -66,7 +62,6 @@ export function UsagePage() {
                     !cancelled && setHistoryFailure(errorText(caught)),
             );
 
-        // * Only new or changed log files are read; the last totals stay on screen meanwhile.
         ideUsage
             .sessionLogs()
             .then((rows) => {
@@ -95,7 +90,6 @@ export function UsagePage() {
                     setShowQuotaRings(settings.showQuotaRings);
                 }
             })
-            // * Unreadable settings hide the plan names and keep the built-in prices; the switch says why.
             .catch(
                 (caught: unknown) =>
                     !cancelled && setSettingsFailure(errorText(caught)),
@@ -137,17 +131,19 @@ export function UsagePage() {
                 <div className="w-full px-6 py-4">
                     {managing !== null ? (
                         <Suspense fallback={null}>
-                            <ManageAccountsPage
-                                cli={managing}
-                                title={CLI_LABELS[managing]}
-                                onBack={() => setManaging(null)}
-                                onChanged={() => undefined}
-                                apiKey={
-                                    managing === 'claude' ? (
-                                        <ApiKeySection />
-                                    ) : undefined
-                                }
-                            />
+                            <div className="animate-in duration-200 fade-in-0 slide-in-from-right-2 motion-reduce:animate-none">
+                                <ManageAccountsPage
+                                    cli={managing}
+                                    title={CLI_LABELS[managing]}
+                                    onBack={() => setManaging(null)}
+                                    onChanged={() => undefined}
+                                    apiKey={
+                                        managing === 'claude' ? (
+                                            <ApiKeySection />
+                                        ) : undefined
+                                    }
+                                />
+                            </div>
                         </Suspense>
                     ) : (
                         <Tabs
@@ -160,13 +156,13 @@ export function UsagePage() {
                                 <TabsList className="h-auto gap-1 rounded-full bg-transparent p-0">
                                     <TabsTrigger
                                         value="token_usage"
-                                        className="h-8 rounded-full px-4 text-sm data-[state=active]:bg-muted data-[state=active]:shadow-none"
+                                        className="h-8 rounded-full px-4 text-sm transition-colors duration-150 data-[state=active]:bg-muted data-[state=active]:shadow-none motion-reduce:transition-none"
                                     >
                                         {t('usage_page.token_usage')}
                                     </TabsTrigger>
                                     <TabsTrigger
                                         value="machine_resources"
-                                        className="h-8 rounded-full px-4 text-sm data-[state=active]:bg-muted data-[state=active]:shadow-none"
+                                        className="h-8 rounded-full px-4 text-sm transition-colors duration-150 data-[state=active]:bg-muted data-[state=active]:shadow-none motion-reduce:transition-none"
                                     >
                                         {t('usage_page.machine_resources')}
                                     </TabsTrigger>
@@ -190,7 +186,7 @@ export function UsagePage() {
                             )}
                             <TabsContent
                                 value="token_usage"
-                                className="flex flex-col gap-6 pt-4"
+                                className="flex animate-in flex-col gap-6 pt-4 duration-150 ease-out fade-in-0 motion-reduce:animate-none"
                             >
                                 <QuotaSection
                                     plans={plans}
@@ -209,9 +205,8 @@ export function UsagePage() {
                             </TabsContent>
                             <TabsContent
                                 value="machine_resources"
-                                className="flex flex-col gap-6 pt-4"
+                                className="flex animate-in flex-col gap-6 pt-4 duration-150 ease-out fade-in-0 motion-reduce:animate-none"
                             >
-                                {/* * The polling state lives inside the resources view, so its 2 s ticks never re-render the cleanup panel. */}
                                 <MachineResources />
                                 <SessionCleanupPanel
                                     active={pageTab === 'machine_resources'}

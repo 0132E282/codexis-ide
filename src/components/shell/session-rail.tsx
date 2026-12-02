@@ -79,7 +79,6 @@ function Row({
 
 type Segment = { key: string; label: string; tokens: number; color: string };
 
-/** The parts of `used` the CLI reports: `used` minus the cache is what was sent fresh (Claude counts it as input, Codex already has the cache inside input). No finer split exists: Messages, tools, skills and the system prompt are not reported. */
 function segmentsOf(usage: ContextUsage): Segment[] {
     const fresh = Math.max(
         0,
@@ -108,7 +107,6 @@ function segmentsOf(usage: ContextUsage): Segment[] {
     ];
 }
 
-/** From this share of the window the context is reported as large: answers get slower and cost more. */
 const CONTEXT_WARNING_PERCENT = 60;
 
 function ContextBlock({
@@ -116,7 +114,6 @@ function ContextBlock({
     onClear,
 }: {
     usage: ContextUsage | null;
-    /** Opens a new chat, which starts without the history of this one. */
     onClear: () => void;
 }) {
     if (usage === null) {
@@ -124,7 +121,7 @@ function ContextBlock({
     }
 
     const segments = segmentsOf(usage);
-    // * The bar is scaled to the window when it is known, otherwise to what was used.
+    const percent = usage.percent === null ? null : Math.round(usage.percent);
     const total = usage.window ?? Math.max(usage.used, 1);
     const summary =
         usage.window === null
@@ -136,11 +133,9 @@ function ContextBlock({
 
     return (
         <div className="flex flex-col gap-2">
-            {usage.percent !== null && (
+            {percent !== null && (
                 <p className="text-sm font-medium tabular-nums">
-                    {t('session_rail.percent_used', {
-                        percent: Math.round(usage.percent),
-                    })}
+                    {t('session_rail.percent_used', { percent })}
                 </p>
             )}
             <div
@@ -148,14 +143,17 @@ function ContextBlock({
                 aria-label={t('session_rail.context_bar')}
                 aria-valuemin={0}
                 aria-valuemax={100}
-                aria-valuenow={Math.round(usage.percent ?? 0)}
+                aria-valuenow={percent ?? 0}
                 className="flex h-2 w-full overflow-hidden rounded-full bg-muted"
             >
                 {segments.map((segment) => (
                     <div
                         key={segment.key}
                         title={`${segment.label}: ${formatTokens(segment.tokens)}`}
-                        className={cn('h-full', segment.color)}
+                        className={cn(
+                            'h-full transition-[width] duration-300 ease-out motion-reduce:transition-none',
+                            segment.color,
+                        )}
                         style={{
                             width: `${Math.min(100, (segment.tokens / total) * 100)}%`,
                         }}
@@ -165,7 +163,8 @@ function ContextBlock({
             <p className="text-xs text-muted-foreground tabular-nums">
                 {summary}
             </p>
-            {usage.percent !== null &&
+            {percent !== null &&
+                usage.percent !== null &&
                 usage.percent >= CONTEXT_WARNING_PERCENT && (
                     <p
                         role="alert"
@@ -175,9 +174,7 @@ function ContextBlock({
                             aria-hidden="true"
                             className="mt-0.5 size-3.5 shrink-0"
                         />
-                        {t('session_rail.context_warning', {
-                            percent: Math.round(usage.percent),
-                        })}
+                        {t('session_rail.context_warning', { percent })}
                     </p>
                 )}
             <ul className="flex flex-col gap-1">
@@ -270,10 +267,6 @@ function GithubBlock({ github }: { github: RailGithub }) {
     );
 }
 
-/**
- * The session rail of a project (docs/system/session-rail.md): Environment, Context, Connectors, Outputs and GitHub, all read-only except the settings button.
- * It only shows what the backend measured; the frame (edge, size) comes from DockLayout.
- */
 export function SessionRail({
     root,
     projectName,
@@ -290,16 +283,12 @@ export function SessionRail({
     root: string;
     projectName: string;
     conversation: number | null;
-    /** Usage of the last turn of the open chat; null until a turn reports it. */
     context: ContextUsage | null;
-    /** Changes when a turn finished, so files, branch and pull request are read again. */
     refreshKey: number;
     placementMenu: ReactNode;
     onOpenSettings: () => void;
     onOpenFile: (path: string) => void;
-    /** Opens the git history tab of the bottom panel. */
     onShowHistory: () => void;
-    /** Starts a new chat so the next turn does not carry the context of the open one. */
     onClearContext: () => void;
     onClose: () => void;
 }) {
@@ -471,7 +460,7 @@ export function SessionRail({
                             {visibleOutputs.map((file) => (
                                 <li
                                     key={file.path}
-                                    className="group relative flex items-center rounded-md hover:bg-accent focus-within:bg-accent"
+                                    className="group relative flex items-center rounded-md transition-colors duration-150 hover:bg-accent focus-within:bg-accent motion-reduce:transition-none"
                                 >
                                     <button
                                         type="button"
@@ -498,7 +487,7 @@ export function SessionRail({
                                                 new Set(current).add(file.path),
                                             )
                                         }
-                                        className="mr-1 shrink-0 rounded p-0.5 text-muted-foreground opacity-0 hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100"
+                                        className="mr-1 shrink-0 rounded p-0.5 text-muted-foreground opacity-0 transition-[color,opacity] duration-150 hover:text-foreground motion-reduce:transition-none focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100"
                                     >
                                         <X
                                             aria-hidden="true"
@@ -517,7 +506,6 @@ export function SessionRail({
                     environment.data?.branch != null) && (
                     <Block
                         title={t('session_rail.github')}
-                        // * Needs only a git repository, not a GitHub remote.
                         action={
                             environment.data?.branch != null && (
                                 <Button

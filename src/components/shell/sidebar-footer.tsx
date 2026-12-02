@@ -12,7 +12,6 @@ import {
 import type { AuthStatus } from '@/lib/ide-auth';
 import { t } from '@/lib/i18n';
 
-/** The GitHub avatar of the signed-in account; the GitHub mark while the account is unknown or the picture cannot be loaded. */
 function GithubAvatar({ account }: { account: string | null }) {
     const [failed, setFailed] = useState(false);
 
@@ -38,7 +37,6 @@ function GithubAvatar({ account }: { account: string | null }) {
     );
 }
 
-/** Account actions, app settings and usage, available from the account footer and file tree header. */
 export function AccountMenu({
     github,
     onOpenSettings,
@@ -48,7 +46,6 @@ export function AccountMenu({
     github: AuthStatus | undefined;
     onOpenSettings: (tab: SettingsTab) => void;
     showAvatar?: boolean;
-    /** Where the menu opens; the file tree header opens it downwards. */
     side?: 'top' | 'bottom';
 }) {
     return (
@@ -86,7 +83,6 @@ export function AccountMenu({
                     <Settings aria-hidden="true" />
                     {t('sidebar.app_settings')}
                 </DropdownMenuItem>
-                {/* The sign-in itself is the "Kết nối" tab: GitHub's own `gh` login, which shows the one-time code there. Always available, so a signed-in user can switch account. */}
                 <DropdownMenuItem onSelect={() => onOpenSettings('accounts')}>
                     <Github aria-hidden="true" />
                     {t(

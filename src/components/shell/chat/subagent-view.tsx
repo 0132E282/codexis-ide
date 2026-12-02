@@ -10,7 +10,6 @@ const READ_ONLY_CHOICES: ChoiceHandlers = {
     onChoose: () => undefined,
 };
 
-/** What one sub-agent did and is doing: its words and tool calls, live, apart from the conversation of the main agent. */
 export function SubagentView({
     id,
     turns,
@@ -21,9 +20,11 @@ export function SubagentView({
     onBack: () => void;
 }) {
     const owner = turns.find((turn) => turn.sub?.[id] !== undefined);
+    const isCall = (step: NonNullable<Turn['steps']>[number]) =>
+        step.kind === 'tool' && step.id === id;
     const call = turns
-        .flatMap((turn) => turn.steps ?? [])
-        .find((step) => step.kind === 'tool' && step.id === id);
+        .find((turn) => turn.steps?.some(isCall))
+        ?.steps?.find(isCall);
     const steps = owner?.sub?.[id] ?? [];
     const finished = call?.kind === 'tool' && call.status !== 'running';
 
@@ -32,7 +33,7 @@ export function SubagentView({
             <button
                 type="button"
                 onClick={onBack}
-                className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                className="flex items-center gap-1.5 text-sm text-muted-foreground transition-colors duration-150 hover:text-foreground motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             >
                 <ArrowLeft aria-hidden="true" className="size-4" />
                 {t('subagent_view.back_to_the_conversation')}

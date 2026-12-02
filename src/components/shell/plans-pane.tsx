@@ -27,7 +27,6 @@ const FILTERS: { id: PlanFilter; label: string }[] = [
     { id: 'done', label: 'plans.filter_done' },
 ];
 
-// * Which statuses each quick filter shows.
 const FILTER_STATUSES: Record<PlanFilter, PlanDocStatus[] | null> = {
     all: null,
     draft: ['draft', 'todo'],
@@ -36,7 +35,6 @@ const FILTER_STATUSES: Record<PlanFilter, PlanDocStatus[] | null> = {
     done: ['done'],
 };
 
-// * The statuses a card can be dropped on: the chips of these filters are the drop targets.
 const DROP_STATUS: Partial<Record<PlanFilter, string>> = {
     draft: 'draft',
     in_progress: 'in_progress',
@@ -44,7 +42,6 @@ const DROP_STATUS: Partial<Record<PlanFilter, string>> = {
     done: 'done',
 };
 
-/** The filter the person chose last; the plans that are done come first by default. */
 function readFilter(): PlanFilter {
     try {
         const stored = localStorage.getItem(FILTER_KEY);
@@ -61,11 +58,10 @@ function saveFilter(filter: PlanFilter) {
     try {
         localStorage.setItem(FILTER_KEY, filter);
     } catch {
-        // * The choice is only a convenience; without storage it lasts until the pane closes.
+        // * Without storage the choice lasts until the pane closes.
     }
 }
 
-/** What one load of the list is doing: running, done, or failed with the backend's message. */
 type Load =
     | { state: 'loading' }
     | { state: 'done'; value: PlanDocsList }
@@ -88,9 +84,7 @@ function PlanCard({
     isWorking,
 }: {
     plan: PlanDoc;
-    /** The card is being dragged (its path) or the drag ended (null). */
     onDragChange: (path: string | null) => void;
-    /** A turn of the chat that started from this plan is running. */
     isWorking: boolean;
     onOpen: (path: string) => void;
     onContinue: (plan: PlanDoc) => void;
@@ -110,7 +104,7 @@ function PlanCard({
                 onDragChange(plan.path);
             }}
             onDragEnd={() => onDragChange(null)}
-            className="flex h-full cursor-grab flex-col rounded-lg border bg-card text-card-foreground shadow-xs hover:bg-accent/40 active:cursor-grabbing"
+            className="flex h-full cursor-grab flex-col rounded-lg border bg-card text-card-foreground shadow-xs transition-colors duration-150 hover:bg-accent/40 active:cursor-grabbing motion-reduce:transition-none"
         >
             <button
                 type="button"
@@ -242,32 +236,24 @@ function PlanCard({
     );
 }
 
-/** The plans of the project's `docs/plans/` folder as a grid of cards, filtered by status and searched by title or tag; a click opens the plan file in the editor. */
 export function PlansPane({
     root,
     onOpenFile,
     onSendPrompt,
     runningPrompts,
 }: {
-    /** Folder of the open project. */
     root: string | undefined;
-    /** Opens a file of the project (path relative to it) in the editor. */
     onOpenFile: (path: string) => void;
-    /** Sends a message to the chat of the project. */
     onSendPrompt: (text: string) => void;
-    /** Prompts of the turns running in the chat: a plan whose path one contains is being worked on. */
     runningPrompts: string[];
 }) {
     const [load, setLoad] = useState<Load>({ state: 'loading' });
     const [filter, setFilter] = useState<PlanFilter>(readFilter);
     const [search, setSearch] = useState('');
-    // * The card being dragged (its path) and the filter chip it is over: a drop on a chip sets that status.
     const [dragging, setDragging] = useState<string | null>(null);
     const [dropOver, setDropOver] = useState<PlanFilter | null>(null);
-    // * The plan whose detail is shown instead of the list (its file path), or null.
     const [selected, setSelected] = useState<string | null>(null);
 
-    // * Bumped by the refresh button to read the folder again.
     const [reload, setReload] = useState(0);
 
     useEffect(() => {
@@ -296,7 +282,6 @@ export function PlansPane({
         };
     }, [root, reload]);
 
-    // * The folder the list was read from: a change of another project is not ours.
     const listedRoot = useRef('');
     const loadedRoot = load.state === 'done' ? load.value.root : '';
 
@@ -304,7 +289,6 @@ export function PlansPane({
         listedRoot.current = loadedRoot;
     }, [loadedRoot]);
 
-    // * A plan file changed: read the folder again, keeping the old list on screen meanwhile.
     useEffect(() => {
         let isActive = true;
         let stop: (() => void) | undefined;
@@ -335,7 +319,6 @@ export function PlansPane({
         setReload((count) => count + 1);
     };
 
-    // * The card only knows the counts: the tasks are read when the button is pressed.
     const continuePlan = (plan: PlanDoc) =>
         void ide
             .planDocRead(plan.path, root)
@@ -358,7 +341,7 @@ export function PlansPane({
             return;
         }
 
-        // * The folder watcher reports the change and the list is read again; the reload covers a watcher that is not running.
+        // * Reload as well, in case the folder watcher is not running.
         void ide
             .planDocSetStatus(path, status, root)
             .then(() => setReload((count) => count + 1))
@@ -441,7 +424,7 @@ export function PlansPane({
     }
 
     return (
-        <div className="flex h-full min-h-0 flex-col">
+        <div className="flex h-full min-h-0 animate-in flex-col duration-150 ease-out fade-in motion-reduce:animate-none">
             <div className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-sidebar/40 px-3 py-2">
                 <div
                     role="group"
@@ -492,7 +475,7 @@ export function PlansPane({
                                         : undefined
                                 }
                                 className={cn(
-                                    'rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                                    'rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none',
                                     filter === item.id &&
                                         'bg-accent font-medium text-accent-foreground',
                                     isTarget && 'ring-1 ring-ring/50',
@@ -529,7 +512,8 @@ export function PlansPane({
                         aria-hidden="true"
                         className={cn(
                             'size-4',
-                            load.state === 'loading' && 'animate-spin',
+                            load.state === 'loading' &&
+                                'animate-spin motion-reduce:animate-none',
                         )}
                     />
                 </Button>

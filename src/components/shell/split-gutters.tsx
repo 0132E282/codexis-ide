@@ -14,15 +14,12 @@ import {
 } from '@/lib/split-layout';
 import type { SplitGutter, SplitTracks } from '@/lib/split-layout';
 
-/** Smallest width and height a pane keeps while a divider is dragged, in px. */
 const MIN_PANE_WIDTH = 160;
 const MIN_PANE_HEIGHT = 120;
-/** One arrow key press moves a divider by this share of the area. */
 const KEYBOARD_STEP = 0.02;
 
-/** Where a divider is drawn: on the 1px gap between its tracks, over the tracks it runs along. */
 function gutterStyle(gutter: SplitGutter, tracks: SplitTracks): CSSProperties {
-    // * The grid has a 1px gap between tracks: a share of the tracks is a share of the area without the gaps, plus the gaps before it.
+    // * The grid has a 1px gap between tracks.
     const at = (weights: number[], count: number, index: number) =>
         `${trackStart(weights, index)} * (100% - ${count - 1}px)`;
     const across = (weights: number[], count: number) => ({
@@ -57,7 +54,6 @@ const positionOf = (gutter: SplitGutter, tracks: SplitTracks) =>
         ) * 100,
     );
 
-/** The tracks with `gutter` moved by `delta` (a share of the area), each pane kept at its least size for an area `size` px long. */
 function movedTracks(
     tracks: SplitTracks,
     gutter: SplitGutter,
@@ -79,7 +75,6 @@ function movedTracks(
         : { columns: tracks.columns, rows: moved };
 }
 
-/** Writes the tracks straight onto the grid and its dividers, without a render. */
 function showTracks(
     grid: HTMLElement,
     gutters: SplitGutter[],
@@ -103,7 +98,6 @@ function showTracks(
     }
 }
 
-// * While a divider is dragged: no text can be selected and the cursor stays the resize one, even over the panes.
 function lockPage(cursor: string) {
     window.getSelection()?.removeAllRanges();
     document.body.style.userSelect = 'none';
@@ -117,9 +111,6 @@ function unlockPage() {
     document.body.style.cursor = '';
 }
 
-/**
- * The dividers between the panes of the split, as children of its grid: dragging one resizes the tracks on both sides (written onto the grid each frame, kept on release), the arrow keys move it, a double click lays the tracks out evenly again.
- */
 export function SplitGutters({
     panes,
     tracks,
@@ -156,7 +147,6 @@ export function SplitGutters({
     const begin = (event: PointerEvent<HTMLElement>, gutter: SplitGutter) => {
         const grid = event.currentTarget.parentElement;
 
-        // * Only the primary button drags; the press must not reach the pane (it would start moving the pane) or select text.
         if (event.button !== 0 || grid === null) {
             return;
         }
@@ -206,7 +196,6 @@ export function SplitGutters({
         );
     };
 
-    // * Pointer up, cancel or lost capture: the last sizes are shown and kept.
     const end = (event: PointerEvent<HTMLElement>) => {
         const current = drag.current;
 
@@ -225,7 +214,6 @@ export function SplitGutters({
             current.handle.releasePointerCapture(event.pointerId);
         }
 
-        // * Mouse use must not leave the divider focused (and highlighted); keyboard focus is untouched.
         current.handle.blur();
 
         if (current.latest !== current.from) {
@@ -289,6 +277,7 @@ export function SplitGutters({
             onLostPointerCapture={end}
             onDoubleClick={() => onChange(evenTracks())}
             onKeyDown={(event) => step(event, gutter)}
+            className="duration-150 ease-out motion-reduce:transition-none motion-reduce:[&>span]:transition-none"
         />
     ));
 }

@@ -1,7 +1,6 @@
 import type { AgentCli, Step } from '@/lib/ide';
 import type { Turn } from '@/components/shell/chat/turn';
 
-/** A tool call the CLI started (`parent` is set when a sub-agent made it). */
 export type ToolCallEvent = {
     id: string;
     name: string;
@@ -12,23 +11,18 @@ export type ToolCallEvent = {
     parent?: string;
 };
 
-/** The result of a tool call. */
 export type ToolResultEvent = {
     id: string;
     output: string;
     error: boolean;
-    /** Pictures the tool returned, as data URLs. */
     images?: string[];
     parent?: string;
 };
 
-/** Words a sub-agent said. */
 export type SubtextEvent = { parent: string; text: string };
 
-/** A sub-agent that started. */
 export type SubagentEvent = { id: string; label: string };
 
-/** Context usage of the last turn, as the backend sends it (`Event::Context`, camelCase). `window` and `percent` are null when the window of the model is unknown. */
 export type ContextUsage = {
     used: number;
     window: number | null;
@@ -40,7 +34,6 @@ export type ContextUsage = {
     model: string;
 };
 
-/** The payload of an agent event that carries JSON; null when it is malformed (such an event is not shown). */
 export function parsePayload<Payload>(payload: string): Payload | null {
     try {
         return JSON.parse(payload) as Payload;
@@ -49,7 +42,6 @@ export function parsePayload<Payload>(payload: string): Payload | null {
     }
 }
 
-/** All waiting messages as one prompt, in order, a blank line apart; the AI is the one chosen last. Null when nothing waits. */
 export function mergeWaiting(
     waiting: { prompt: string; cli: AgentCli }[],
 ): { prompt: string; cli: AgentCli } | null {
@@ -63,7 +55,6 @@ export function mergeWaiting(
     };
 }
 
-/** In a relayed turn another AI speaks from now on: its steps follow a label with its name. */
 export function withSpeaker(turn: Turn, cli: AgentCli): Turn {
     return {
         ...turn,
@@ -71,7 +62,6 @@ export function withSpeaker(turn: Turn, cli: AgentCli): Turn {
     };
 }
 
-/** A whole piece of the answer: starts a new text step. */
 export function withText(turn: Turn, payload: string): Turn {
     return {
         ...turn,
@@ -80,7 +70,6 @@ export function withText(turn: Turn, payload: string): Turn {
     };
 }
 
-/** A piece of the answer still being written: appended as it is, to the last step when that is text. */
 export function withDelta(turn: Turn, payload: string): Turn {
     const steps = [...(turn.steps ?? [])];
     const last = steps[steps.length - 1];
@@ -101,7 +90,6 @@ export function withDelta(turn: Turn, payload: string): Turn {
     };
 }
 
-/** A tool call joins the steps of the turn, or of the sub-agent that made it. */
 export function withToolCall(turn: Turn, call: ToolCallEvent): Turn {
     const step: Step = {
         kind: 'tool',
@@ -116,7 +104,7 @@ export function withToolCall(turn: Turn, call: ToolCallEvent): Turn {
         output: null,
         status: 'running',
     };
-    // * The CLI can send the same call again: it is shown once.
+    // * The CLI can send the same call again.
     const list =
         call.parent === undefined ? turn.steps : turn.sub?.[call.parent];
 
@@ -127,7 +115,6 @@ export function withToolCall(turn: Turn, call: ToolCallEvent): Turn {
     return call.parent === undefined
         ? {
               ...turn,
-              // * Words before a tool call and the answer after it must not run together.
               answer: turn.answer ? `${turn.answer}\n\n` : '',
               steps: [...(turn.steps ?? []), step],
           }
@@ -140,7 +127,6 @@ export function withToolCall(turn: Turn, call: ToolCallEvent): Turn {
           };
 }
 
-/** The tool call it answers is marked as done (or failed), with its output. */
 export function withToolResult(turn: Turn, result: ToolResultEvent): Turn {
     const finish = (list: Step[] | undefined): Step[] | undefined =>
         list?.map((step) =>
@@ -167,7 +153,6 @@ export function withToolResult(turn: Turn, result: ToolResultEvent): Turn {
           };
 }
 
-/** Words of a sub-agent join its own steps. */
 export function withSubtext(turn: Turn, spoken: SubtextEvent): Turn {
     return {
         ...turn,

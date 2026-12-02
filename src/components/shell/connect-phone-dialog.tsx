@@ -13,7 +13,6 @@ import { LoaderCircle } from 'lucide-react';
 import { errorText, ide, onRemoteConnected, type RemoteInfo } from '@/lib/ide';
 import { t } from '@/lib/i18n';
 
-/** Pairs the phone app: shows a QR code that holds the address and one-time token of the local server. */
 export function ConnectPhoneDialog({
     open,
     onClose,
@@ -29,7 +28,6 @@ export function ConnectPhoneDialog({
     const refreshGeneration = useRef(0);
     const openRef = useRef(open);
 
-    // * The server runs only while the dialog is open: closing it stops the server and drops every phone.
     useEffect(() => {
         if (!open) {
             openRef.current = false;
@@ -145,7 +143,7 @@ export function ConnectPhoneDialog({
                         {t('connect_phone_dialog.opening_connection')}
                     </p>
                 ) : (
-                    <div className="flex flex-col items-center gap-3">
+                    <div className="flex animate-in flex-col items-center gap-3 duration-200 ease-out fade-in zoom-in-95 motion-reduce:animate-none">
                         <div className="rounded-lg border bg-white p-3 shadow-sm">
                             <QRCodeSVG
                                 value={JSON.stringify({ v: 1, ...info })}

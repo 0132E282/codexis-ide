@@ -26,7 +26,6 @@ const columns: ToolColumn<McpServer>[] = [
 ];
 const name = (row: McpServer) => row.name;
 
-/** Settings tab "MCP": read-only list of MCP servers (name, type, command only; env and headers are never shown). */
 export function McpTab() {
     return (
         <ToolTable

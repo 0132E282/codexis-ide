@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Field } from '@/components/form';
 import { Badge } from '@/components/ui/badge';
@@ -34,7 +34,6 @@ const LEVEL_RANK: Record<StorageWarning['level'], number> = {
     critical: 3,
 };
 
-/** The data the IDE keeps for the project (edit log, pictures, plan index, run logs...): sizes, a warning level, and a clean-up the person confirms; nothing is ever removed on its own. */
 export function StorageUsageBlock({
     root,
     refreshKey,
@@ -79,8 +78,13 @@ export function StorageUsageBlock({
         null,
     );
     const needsAction = worst === 'warning' || worst === 'critical';
+    const warningByKind = new Map<string, StorageWarning>();
 
-    const open = useCallback(() => setCleaning(true), []);
+    for (const warning of warnings) {
+        if (!warningByKind.has(warning.kind)) {
+            warningByKind.set(warning.kind, warning);
+        }
+    }
 
     const clean = async () => {
         const olderThanDays = days.trim() === '' ? undefined : Number(days);
@@ -146,9 +150,7 @@ export function StorageUsageBlock({
             {dialog}
             <ul className="flex flex-col gap-1 text-xs">
                 {usage.items.map((item) => {
-                    const warning = warnings.find(
-                        (candidate) => candidate.kind === item.kind,
-                    );
+                    const warning = warningByKind.get(item.kind);
 
                     return (
                         <li
@@ -179,7 +181,7 @@ export function StorageUsageBlock({
             {needsAction && (
                 <p
                     role="alert"
-                    className="text-xs text-amber-600 dark:text-amber-400"
+                    className="animate-in text-xs text-amber-600 duration-200 fade-in-0 motion-reduce:animate-none dark:text-amber-400"
                 >
                     {t('storage.warning_message')}
                 </p>
@@ -189,7 +191,7 @@ export function StorageUsageBlock({
                 variant={needsAction ? 'default' : 'outline'}
                 size="sm"
                 className="w-fit"
-                onClick={open}
+                onClick={() => setCleaning(true)}
             >
                 {t('storage.cleanup')}
             </Button>

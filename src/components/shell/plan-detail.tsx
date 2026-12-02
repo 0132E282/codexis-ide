@@ -74,7 +74,6 @@ function ItemList({
     );
 }
 
-/** A checklist line of a Markdown plan as a task, so it opens the same popup as a task of a JSON plan; a line that names pictures hands them over as its result. */
 function checklistTask(block: { text: string; checked: boolean }): PlanTask {
     return {
         id: null,
@@ -139,7 +138,7 @@ function Blocks({
                                 key={index}
                                 type="button"
                                 onClick={() => onOpenTask(checklistTask(block))}
-                                className="flex cursor-pointer gap-2 rounded text-left hover:bg-accent/40"
+                                className="flex cursor-pointer gap-2 rounded text-left transition-colors duration-150 hover:bg-accent/40 motion-reduce:transition-none"
                             >
                                 <input
                                     type="checkbox"
@@ -167,7 +166,6 @@ function Blocks({
     );
 }
 
-/** One plan in full: its card facts, then requirements, tasks, acceptance criteria and open questions (JSON) or the rendered body (Markdown). */
 export function PlanDetail({
     root,
     path,
@@ -176,17 +174,13 @@ export function PlanDetail({
     onSendPrompt,
 }: {
     root: string | undefined;
-    /** Path of the plan file, relative to the project. */
     path: string;
     onBack: () => void;
     onOpenFile: (path: string) => void;
-    /** Sends a message to the chat of the project. */
     onSendPrompt: (text: string) => void;
 }) {
     const [load, setLoad] = useState<Load>({ state: 'loading' });
-    // * Bumped when a plan file changed, to read the plan again without a loading state.
     const [reload, setReload] = useState(0);
-    // * The task whose slide-in panel is open.
     const [openTask, setOpenTask] = useState<PlanTask | null>(null);
     const { confirm, dialog } = useConfirm();
 
@@ -237,10 +231,9 @@ export function PlanDetail({
     }, [root, path, reload]);
 
     const plan = load.state === 'done' ? load.plan : null;
-    // * The tasks that are not done (any status but done): what "Làm task / Tiếp tục" hands to the AI.
     const prompt = plan === null ? null : continuePrompt(path, plan.tasks);
     const continuePlan = () => prompt !== null && onSendPrompt(prompt);
-    // * The folder watcher reports the change; the reload covers a watcher that is not running.
+    // * Reload as well, in case the folder watcher is not running.
     const markDone = () =>
         void ide
             .planDocSetStatus(path, 'done', root)
@@ -248,7 +241,6 @@ export function PlanDetail({
             .catch((error: unknown) =>
                 toast.error(translateError(errorText(error))),
             );
-    // * Deleting takes the plan folder with its evidence images, so it asks first.
     const removePlan = async () => {
         if (
             plan === null ||
@@ -281,7 +273,10 @@ export function PlanDetail({
             plan.blocks.length > 0);
 
     return (
-        <div className="flex h-full min-h-0 flex-col" data-testid="plan-detail">
+        <div
+            className="flex h-full min-h-0 animate-in flex-col duration-150 ease-out fade-in motion-reduce:animate-none"
+            data-testid="plan-detail"
+        >
             {dialog}
             <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-2">
                 <Button
@@ -355,7 +350,7 @@ export function PlanDetail({
                     </p>
                 )}
                 {plan !== null && (
-                    <div className="mx-auto flex max-w-3xl flex-col gap-5">
+                    <div className="mx-auto flex max-w-3xl animate-in flex-col gap-5 duration-200 ease-out fade-in motion-reduce:animate-none">
                         <header className="flex flex-col gap-2">
                             <div className="flex items-start justify-between gap-2">
                                 <h2 className="text-base font-semibold break-words">
@@ -431,7 +426,6 @@ export function PlanDetail({
                                     {plan.tasks.map((task, index) => (
                                         <li
                                             key={`${task.id ?? ''}-${index}`}
-                                            // * The whole card opens the panel; a click on a button, a picture or the dialog drawn from inside it is that control's own.
                                             onClick={(event) => {
                                                 const target =
                                                     event.target as HTMLElement;
@@ -447,7 +441,7 @@ export function PlanDetail({
                                                     setOpenTask(task);
                                                 }
                                             }}
-                                            className="cursor-pointer rounded-md border p-2 text-sm hover:bg-accent/40"
+                                            className="cursor-pointer rounded-md border p-2 text-sm transition-colors duration-150 hover:bg-accent/40 motion-reduce:transition-none"
                                         >
                                             <button
                                                 type="button"

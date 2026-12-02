@@ -19,7 +19,6 @@ import { useResizableWidth } from '@/hooks/use-resizable-width';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
-/** The panels the right pane hosts as tabs (they lived in the bottom panel before). */
 export type RightPanel =
     'plans' | 'background' | 'history' | 'pull_requests' | 'data';
 
@@ -36,7 +35,6 @@ export const isRightPanel = (id: string): id is RightPanel =>
 
 const ACTION_STYLE = 'text-muted-foreground';
 
-/** The pane at the right of the work area: its own tab bar (one tab per panel opened, "+" for the others) over the panel shown. */
 export function RightPane({
     root,
     tabs,
@@ -91,7 +89,7 @@ export function RightPane({
                     aria-label={t('right_pane.label')}
                     className="flex min-w-0 items-stretch overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
                 >
-                    {tabs.map((panel) => {
+                    {tabs.map((panel, index) => {
                         const choice = panelChoiceOf(panel);
                         const label = choice.label();
                         const isActive = panel === active;
@@ -106,7 +104,6 @@ export function RightPane({
                                 data-panel={panel}
                                 onClick={() => onActivate(panel)}
                                 onKeyDown={(event) => {
-                                    const index = tabs.indexOf(panel);
                                     const next =
                                         event.key === 'ArrowRight'
                                             ? tabs[(index + 1) % tabs.length]
@@ -123,7 +120,7 @@ export function RightPane({
                                     }
                                 }}
                                 className={cn(
-                                    'group/tab relative flex shrink-0 cursor-default items-center gap-1.5 border-r border-sidebar-border pr-1 pl-3 text-xs select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset',
+                                    'group/tab relative flex shrink-0 cursor-default items-center gap-1.5 border-r border-sidebar-border pr-1 pl-3 text-xs transition-colors duration-150 select-none motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset',
                                     isActive
                                         ? 'bg-background text-foreground before:absolute before:inset-x-0 before:top-0 before:h-0.5 before:bg-primary'
                                         : 'text-muted-foreground hover:bg-accent/40 hover:text-foreground',
@@ -147,7 +144,7 @@ export function RightPane({
                                         event.stopPropagation();
                                         onClose(panel);
                                     }}
-                                    className="flex size-5 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground"
+                                    className="flex size-5 items-center justify-center rounded-sm text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground motion-reduce:transition-none"
                                 >
                                     <X aria-hidden="true" className="size-3" />
                                 </button>
@@ -225,7 +222,10 @@ export function RightPane({
                     )}
                 </div>
             </div>
-            <div className="min-h-0 flex-1 overflow-hidden">
+            <div
+                key={active}
+                className="min-h-0 flex-1 animate-in overflow-hidden duration-150 ease-out fade-in-0 motion-reduce:animate-none"
+            >
                 {active === 'background' && (
                     <BackgroundTasksPane
                         tasks={tasks}

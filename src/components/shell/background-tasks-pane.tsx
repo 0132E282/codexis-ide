@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, Square } from 'lucide-react';
+import { ChevronRight, Square } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import type { BackgroundTask, BackgroundTaskState } from '@/lib/api';
@@ -40,13 +40,15 @@ function TaskRow({
                     aria-expanded={expanded}
                     aria-label={t('background_tasks.toggle_output')}
                     onClick={() => setExpanded((current) => !current)}
-                    className="shrink-0 text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                    className="shrink-0 text-muted-foreground transition-colors duration-150 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none"
                 >
-                    {expanded ? (
-                        <ChevronDown aria-hidden="true" className="size-4" />
-                    ) : (
-                        <ChevronRight aria-hidden="true" className="size-4" />
-                    )}
+                    <ChevronRight
+                        aria-hidden="true"
+                        className={cn(
+                            'size-4 transition-transform duration-150 ease-out motion-reduce:transition-none',
+                            expanded && 'rotate-90',
+                        )}
+                    />
                 </button>
                 {!isSubagent && (
                     <span className="shrink-0 text-xs text-muted-foreground">
@@ -103,7 +105,7 @@ function TaskRow({
                 )}
             </div>
             {expanded && (
-                <pre className="mt-2 max-h-40 overflow-auto rounded-md bg-muted/50 p-2 font-mono text-xs/5 break-words whitespace-pre-wrap text-muted-foreground">
+                <pre className="mt-2 max-h-40 animate-in overflow-auto rounded-md bg-muted/50 p-2 font-mono text-xs/5 break-words whitespace-pre-wrap text-muted-foreground duration-150 ease-out fade-in slide-in-from-top-1 motion-reduce:animate-none">
                     {task.outputTail === ''
                         ? t('background_tasks.no_output')
                         : task.outputTail}
@@ -116,7 +118,6 @@ function TaskRow({
 type TaskCategory =
     'terminal' | 'python' | 'node' | 'rust' | 'subagent' | 'other';
 
-// * The category tabs, in the order shown; a tab appears only while it has tasks.
 const CATEGORIES: { id: TaskCategory; label: string }[] = [
     { id: 'terminal', label: 'background_tasks.category_terminal' },
     { id: 'python', label: 'background_tasks.category_python' },
@@ -126,7 +127,6 @@ const CATEGORIES: { id: TaskCategory; label: string }[] = [
     { id: 'other', label: 'background_tasks.category_other' },
 ];
 
-// * The first word of a shell command, by what it runs.
 const COMMAND_CATEGORY: Record<string, TaskCategory> = {
     python: 'python',
     python3: 'python',
@@ -163,7 +163,6 @@ const COMMAND_CATEGORY: Record<string, TaskCategory> = {
     echo: 'terminal',
 };
 
-/** The category tab a task belongs to: sub-agents have their own, a shell command goes by its first word. */
 function categoryOf(task: BackgroundTask): TaskCategory {
     if (task.kind === 'subagent') {
         return 'subagent';
@@ -175,7 +174,6 @@ function categoryOf(task: BackgroundTask): TaskCategory {
     return COMMAND_CATEGORY[name] ?? 'other';
 }
 
-/** The Việc chạy nền tab of the bottom panel: what the AI runs in the background of one project, with stop; a small tab bar splits it into terminal, python, node, rust, sub-agent and other. */
 export function BackgroundTasksPane({
     tasks,
     failed,
@@ -185,22 +183,28 @@ export function BackgroundTasksPane({
     tasks: BackgroundTask[];
     failed: boolean;
     onStop: (id: string) => void;
-    /** Opens the sub-agent view of the task with this id. */
     onOpenSubagent: (id: string) => void;
 }) {
     const [chosen, setChosen] = useState<TaskCategory>('terminal');
-    const counts = new Map<TaskCategory, number>();
+    const tasksByCategory = new Map<TaskCategory, BackgroundTask[]>();
 
     for (const task of tasks) {
         const category = categoryOf(task);
+        const group = tasksByCategory.get(category);
 
-        counts.set(category, (counts.get(category) ?? 0) + 1);
+        if (group === undefined) {
+            tasksByCategory.set(category, [task]);
+        } else {
+            group.push(task);
+        }
     }
 
-    const categories = CATEGORIES.filter((item) => counts.has(item.id));
-    // * A tab whose tasks are all gone falls back to the first that has some.
-    const category = counts.has(chosen) ? chosen : categories[0]?.id;
-    const shown = tasks.filter((task) => categoryOf(task) === category);
+    const categories = CATEGORIES.filter((item) =>
+        tasksByCategory.has(item.id),
+    );
+    const category = tasksByCategory.has(chosen) ? chosen : categories[0]?.id;
+    const shown =
+        category === undefined ? [] : (tasksByCategory.get(category) ?? []);
 
     return (
         <section
@@ -237,14 +241,14 @@ export function BackgroundTasksPane({
                                 aria-selected={category === item.id}
                                 onClick={() => setChosen(item.id)}
                                 className={cn(
-                                    'flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                                    'flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none',
                                     category === item.id &&
                                         'bg-accent font-medium text-accent-foreground',
                                 )}
                             >
                                 {t(item.label)}
                                 <span className="text-[11px] opacity-70">
-                                    {counts.get(item.id)}
+                                    {tasksByCategory.get(item.id)?.length}
                                 </span>
                             </button>
                         ))}

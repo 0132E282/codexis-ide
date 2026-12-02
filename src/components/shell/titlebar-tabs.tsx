@@ -46,7 +46,6 @@ import { cn } from '@/lib/utils';
 import { paneIdOfTab } from '@/lib/workbench-tabs';
 import type { GitMark, WorkbenchTab } from '@/lib/workbench-tabs';
 
-// * Keys as the platform writes them (the bindings take Cmd on macOS and Ctrl elsewhere).
 const IS_MAC =
     typeof navigator !== 'undefined' &&
     /Mac|iPhone|iPad/.test(navigator.userAgent);
@@ -55,7 +54,6 @@ const shortcut = (key: string, shift = false) =>
         ? `⌘${shift ? '⇧' : ''}${key}`
         : `Ctrl+${shift ? 'Shift+' : ''}${key}`;
 
-/** The panels the "+" menu opens at the right, each one the app already has. */
 export type PanelChoice =
     | 'changes'
     | 'files'
@@ -116,7 +114,6 @@ const CLI_NAMES: Record<AgentCli, string> = {
     openclaw: 'OpenClaw',
 };
 
-/** The folder name, without a leading word ("jam-") when it is long; the full name stays in the tooltip. */
 export function shortProjectName(name: string) {
     return name.length > 16 ? name.replace(/^[^-_\s]+[-_\s]/, '') : name;
 }
@@ -130,7 +127,6 @@ const modelLabelOf = (cli: AgentCli, model: string | null) =>
 const fileName = (path: string) => path.split('/').pop() ?? path;
 const parentFolder = (path: string) => path.split('/').slice(-2, -1)[0] ?? '';
 
-/** What each tab shows: its name, a muted suffix, and its tooltip; same names get told apart. */
 function labelTabs(
     tabs: WorkbenchTab[],
     projectNameOf: (root: string) => string,
@@ -181,13 +177,18 @@ function labelTabs(
         }
     }
 
-    // * Two chats of one model: a counter tells them apart. Two files of one name: their folders do.
     const seen = new Map<string, WorkbenchTab[]>();
 
     for (const tab of tabs) {
         const name = labels.get(tab.key)?.name ?? '';
 
-        seen.set(name, [...(seen.get(name) ?? []), tab]);
+        const same = seen.get(name);
+
+        if (same === undefined) {
+            seen.set(name, [tab]);
+        } else {
+            same.push(tab);
+        }
     }
 
     for (const same of seen.values()) {
@@ -232,7 +233,6 @@ const GIT_STYLES: Record<GitMark, { name: string; tooltip: string }> = {
     },
 };
 
-/** The pane a tab becomes in the split screen; a new chat has none yet. */
 export function splitChatOfTab(
     tab: WorkbenchTab,
     title: string,
@@ -269,13 +269,16 @@ function TabIcon({ tab }: { tab: WorkbenchTab }) {
     return <Icon aria-hidden="true" className="size-3.5 shrink-0" />;
 }
 
-/** The split screen shown as one group of the strip: its members with their tiles, and whether it is on screen now. */
 export type TabGroup = {
     members: { tab: WorkbenchTab; tile: GridTile }[];
     isShown: boolean;
 };
 
 const GROUP_KEY = 'group';
+const TAB_TRANSITION =
+    'transition-[color,background-color,box-shadow] duration-150 ease-out motion-reduce:transition-none';
+const TAB_ICON_BUTTON =
+    'flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-[color,background-color,opacity] duration-150 hover:bg-accent hover:text-foreground motion-reduce:transition-none';
 
 const isInside = (element: Element | null, x: number, y: number) => {
     const box = element?.getBoundingClientRect();
@@ -289,7 +292,6 @@ const isInside = (element: Element | null, x: number, y: number) => {
     );
 };
 
-/** The titlebar strip of the open project: one flat tab per open chat, terminal and file, then "+" (new tab and the panels) and a list of the tabs scrolled out of sight. */
 export function TitlebarTabs({
     root,
     projectNameOf,
@@ -310,33 +312,23 @@ export function TitlebarTabs({
     onDropOnTab,
     onUngroup,
 }: {
-    /** Folder of the open project; null: no project, only "+" is shown. */
     root: string | null;
-    /** The name of the project of a folder (a group may hold chats of several projects). */
     projectNameOf: (root: string) => string;
-    /** The project's tabs that are not in the group. */
     tabs: WorkbenchTab[];
-    /** The split screen as a group (null: no split saved). */
     group: TabGroup | null;
     activeKey: string | null;
     gitMarks: Record<string, GitMark>;
     onActivate: (tab: WorkbenchTab) => void;
     onClose: (tab: WorkbenchTab) => void;
-    /** A preview file tab is kept (double-click). */
     onPin: (tab: WorkbenchTab) => void;
     onMove: (key: string, before: string | null) => void;
     onNewTerminal: () => void;
     onNewChat: () => void;
     onOpenPanel: (panel: PanelChoice) => void;
-    /** Shows the split screen again, as it was. */
     onOpenGroup: () => void;
-    /** Ends the split screen (its chats stay in the sidebar). */
     onCloseGroup: () => void;
-    /** A tab dragged onto the group joins the split. */
     onDropOnGroup: (source: SplitDragSource) => void;
-    /** A tab let go on the middle of another tab of the strip: the two form a split (a group). */
     onDropOnTab: (source: SplitDragSource, target: SplitChat) => void;
-    /** A member dragged out of the group leaves the split and is a tab of its own again. */
     onUngroup: (tab: WorkbenchTab) => void;
 }) {
     const scroller = useRef<HTMLDivElement>(null);
@@ -344,23 +336,21 @@ export function TitlebarTabs({
     const [focusKey, setFocusKey] = useState<string | null>(null);
     const [edges, setEdges] = useState({ start: false, end: false });
     const [hiddenKeys, setHiddenKeys] = useState<string[]>([]);
-    // * Where a tab dragged along the strip would land (the key it goes before; null: the end).
     const [dropBefore, setDropBefore] = useState<{
         key: string | null;
     } | null>(null);
-    // * The tab a tab dragged along the strip is over the middle of: let go there, the two form a group.
     const [groupOntoKey, setGroupOntoKey] = useState<string | null>(null);
     const memberTabs = group?.members.map((member) => member.tab) ?? [];
     const allTabs = [...memberTabs, ...tabs];
     const labels = labelTabs(allTabs, projectNameOf);
     const hasProject = root !== null;
-    const tabKeys = allTabs.map((tab) => tab.key).join('\n');
-    // * Picks of tabs that closed no longer count.
+    const allTabKeys = allTabs.map((tab) => tab.key);
+    const allTabKeySet = new Set(allTabKeys);
+    const tabKeys = allTabKeys.join('\n');
     const selection = new Set(
-        [...pickedKeys].filter((key) => allTabs.some((tab) => tab.key === key)),
+        [...pickedKeys].filter((key) => allTabKeySet.has(key)),
     );
     const groupRef = useRef<HTMLDivElement>(null);
-    // * A tab dragged over the group: it joins the split when let go there.
     const [isOverGroup, setIsOverGroup] = useState(false);
     const latestDrop = useRef(onDropOnGroup);
 
@@ -386,7 +376,6 @@ export function TitlebarTabs({
         [],
     );
 
-    // * Fades show at an edge with more tabs behind it, and the chevron lists the tabs not fully in view.
     useLayoutEffect(() => {
         const element = scroller.current;
 
@@ -438,7 +427,6 @@ export function TitlebarTabs({
         };
     }, [tabKeys]);
 
-    // * The active tab is scrolled into view.
     useEffect(() => {
         if (activeKey === null) {
             return;
@@ -475,7 +463,6 @@ export function TitlebarTabs({
               };
     };
 
-    /** The tab a point of the strip falls before (null: after the last). */
     const keyBefore = (x: number) => {
         const nodes = [
             ...(scroller.current?.querySelectorAll<HTMLElement>(
@@ -491,7 +478,6 @@ export function TitlebarTabs({
         return next?.dataset.tabKey ?? null;
     };
 
-    /** The strip tab whose middle half a point falls in, as the pane it becomes; none for the tabs being dragged or a new chat (not saved yet). */
     const groupTargetAt = (x: number, dragged: WorkbenchTab) => {
         const node = [
             ...(scroller.current?.querySelectorAll<HTMLElement>(
@@ -527,7 +513,6 @@ export function TitlebarTabs({
             return;
         }
 
-        // * Cmd/Ctrl-click picks tabs to drag together; it does not open them.
         if (event.metaKey || event.ctrlKey) {
             event.preventDefault();
             setSelection((current) => {
@@ -551,7 +536,6 @@ export function TitlebarTabs({
 
         const source = dragSourceOf(tab);
 
-        // * The same press drags towards the split screen (the split areas follow it) and, while it stays over the strip, reorders the tab.
         if (source !== null) {
             beginSplitDrag(event, source);
         }
@@ -597,7 +581,6 @@ export function TitlebarTabs({
         const onUp = (up: PointerEvent) => {
             stop();
 
-            // * Tabs picked together are let go once they were dragged.
             if (isMoving) {
                 setSelection(new Set());
             }
@@ -631,7 +614,6 @@ export function TitlebarTabs({
         window.addEventListener('pointercancel', stop);
     };
 
-    /** Arrow keys walk the tabs as they sit in the strip (the group, its members, then the others); Enter opens, Delete closes. */
     const onTabKeyDown = (
         event: ReactKeyboardEvent<HTMLDivElement>,
         open: () => void,
@@ -672,7 +654,6 @@ export function TitlebarTabs({
     };
 
     const groupNames = memberTabs.map((tab) => labels.get(tab.key)?.name ?? '');
-    // * One short label for the group: the projects alone when every member is a chat of one AI (the icons show which), each name once with a count.
     const memberClis = new Set(
         memberTabs.map((tab) =>
             tab.kind === 'chat' ? `${tab.cli}:${tab.model}` : tab.kind,
@@ -737,6 +718,7 @@ export function TitlebarTabs({
                 onFocus={() => setFocusKey(tab.key)}
                 className={cn(
                     'group/tab relative flex h-full max-w-56 min-w-0 shrink-0 cursor-default items-center gap-1.5 border-r border-sidebar-border pr-1 pl-3 text-xs select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
+                    TAB_TRANSITION,
                     isActive
                         ? 'bg-background text-foreground before:absolute before:inset-x-0 before:top-0 before:h-0.5 before:bg-primary'
                         : 'text-muted-foreground hover:bg-accent/40 hover:text-foreground',
@@ -799,7 +781,7 @@ export function TitlebarTabs({
                         onClose(tab);
                     }}
                     className={cn(
-                        'flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground',
+                        TAB_ICON_BUTTON,
                         !isActive && 'opacity-60 group-hover/tab:opacity-100',
                     )}
                 >
@@ -809,13 +791,17 @@ export function TitlebarTabs({
         );
     };
 
-    // * One tab takes the keyboard focus: the active one, or the first.
     const tabStop =
         (focusKey === GROUP_KEY && group !== null ? GROUP_KEY : undefined) ??
-        allTabs.find((tab) => tab.key === focusKey)?.key ??
+        (focusKey !== null && allTabKeySet.has(focusKey)
+            ? focusKey
+            : undefined) ??
         (group?.isShown ? GROUP_KEY : undefined) ??
-        allTabs.find((tab) => tab.key === activeKey)?.key ??
+        (activeKey !== null && allTabKeySet.has(activeKey)
+            ? activeKey
+            : undefined) ??
         (group !== null ? GROUP_KEY : tabs[0]?.key);
+    const hiddenKeySet = new Set(hiddenKeys);
     const needsProject = hasProject
         ? undefined
         : t('titlebar_tabs.needs_project');
@@ -828,7 +814,6 @@ export function TitlebarTabs({
             <div
                 className={cn(
                     'relative flex min-w-0 shrink',
-                    // * Fade edges where more tabs are scrolled away.
                     edges.start &&
                         edges.end &&
                         '[mask-image:linear-gradient(to_right,transparent,black_24px,black_calc(100%-24px),transparent)]',
@@ -850,7 +835,6 @@ export function TitlebarTabs({
                     className="flex h-full min-w-0 items-stretch overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
                 >
                     {group !== null && (
-                        // * The split is one compact tab: the members' icons, a short label, a list of the members and one × (the layout is named in the tooltip and the list).
                         <div
                             ref={groupRef}
                             role="tab"
@@ -864,7 +848,6 @@ export function TitlebarTabs({
                             title={groupTooltip}
                             onClick={onOpenGroup}
                             onKeyDown={(event) => {
-                                // * Enter brings the split back; on the split already shown (or with Arrow Down) it lists the members.
                                 if (
                                     event.key === 'ArrowDown' ||
                                     (event.key === 'Enter' && group.isShown)
@@ -880,6 +863,7 @@ export function TitlebarTabs({
                             onFocus={() => setFocusKey(GROUP_KEY)}
                             className={cn(
                                 'group/tab relative flex h-full max-w-[220px] min-w-0 shrink-0 cursor-default items-center gap-1.5 border-r border-sidebar-border pr-1 pl-3 text-xs select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset',
+                                TAB_TRANSITION,
                                 group.isShown
                                     ? 'bg-background text-foreground before:absolute before:inset-x-0 before:top-0 before:h-0.5 before:bg-primary'
                                     : 'bg-primary/5 text-muted-foreground hover:bg-accent/40 hover:text-foreground',
@@ -916,7 +900,7 @@ export function TitlebarTabs({
                                         onClick={(event) =>
                                             event.stopPropagation()
                                         }
-                                        className="flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground"
+                                        className={TAB_ICON_BUTTON}
                                     >
                                         <ChevronDown
                                             aria-hidden="true"
@@ -971,7 +955,7 @@ export function TitlebarTabs({
                                                     setMemberListOpen(false);
                                                     onUngroup(member.tab);
                                                 }}
-                                                className="flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground"
+                                                className={TAB_ICON_BUTTON}
                                             >
                                                 <X
                                                     aria-hidden="true"
@@ -991,7 +975,7 @@ export function TitlebarTabs({
                                     event.stopPropagation();
                                     onCloseGroup();
                                 }}
-                                className="flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground"
+                                className={TAB_ICON_BUTTON}
                             >
                                 <X aria-hidden="true" className="size-3" />
                             </button>
@@ -1090,7 +1074,7 @@ export function TitlebarTabs({
                             className="max-h-80 min-w-56 overflow-y-auto"
                         >
                             {allTabs
-                                .filter((tab) => hiddenKeys.includes(tab.key))
+                                .filter((tab) => hiddenKeySet.has(tab.key))
                                 .map((tab) => (
                                     <DropdownMenuItem
                                         key={tab.key}

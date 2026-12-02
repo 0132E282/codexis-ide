@@ -73,7 +73,6 @@ type SettingsSection = {
     icon: LucideIcon;
 };
 
-/** Sections whose values are edited in the draft and kept with Save. */
 const DRAFT_SECTIONS: SettingsTab[] = [
     'chat',
     'appearance',
@@ -430,6 +429,11 @@ const GROUPS: { key: SettingsGroup; label: string | null }[] = [
     { key: 'ai', label: 'settings_dialog.group_ai' },
 ];
 
+const GROUP_LABELS = new Map(GROUPS.map((group) => [group.key, group.label]));
+
+const TAB_CONTENT_CLASS =
+    'animate-in duration-150 ease-out fade-in-0 motion-reduce:animate-none';
+
 const IS_MAC =
     typeof navigator !== 'undefined' &&
     /Mac|iPhone|iPad/.test(navigator.userAgent);
@@ -467,7 +471,6 @@ const fieldTerms = (field: SettingsFieldSearch) => [
     ...field.searchTerms,
 ];
 
-/** Settings page: a searchable section list on the left, the chosen section's cards on the right. */
 export function SettingsPage({
     tab,
     onTabChange,
@@ -480,9 +483,7 @@ export function SettingsPage({
     onOpenOnboarding: () => void;
 }) {
     const [draft, setDraft] = useState<ChatSettings>(defaultChatSettings);
-    // * False until the saved values are in the draft: the Profile tab must not fill empty fields before that.
     const [loaded, setLoaded] = useState(false);
-    // * The Accounts section shows its own page title while a sub-page is open.
     const [connectSubpage, setConnectSubpage] = useState(false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -503,7 +504,6 @@ export function SettingsPage({
         return () => mediaQuery.removeEventListener('change', updateNarrow);
     }, []);
 
-    // * Ctrl+, (⌘, on macOS) jumps to the search box while the settings are open.
     useEffect(() => {
         const focusSearch = (event: KeyboardEvent) => {
             if (
@@ -567,12 +567,9 @@ export function SettingsPage({
         return () => window.cancelAnimationFrame(frame);
     }, [focusRequest, mobileContentOpen, tab]);
 
-    // Load saved settings when the page opens, dropping unsaved edits from a previous visit.
     useEffect(() => {
         let cancelled = false;
 
-        setError(null);
-        setLoaded(false);
         ideSettings
             .get()
             .then((saved) => {
@@ -620,28 +617,28 @@ export function SettingsPage({
             .filter((field) => matchesSearchTerms(fieldTerms(field), needle))
             .map((field) => ({ section, field })),
     );
-    const filteredSections = SECTIONS.filter((section) => {
-        if (needle === '') {
-            return true;
-        }
+    const sectionsWithFieldMatch = new Set(
+        matchedFieldResults.map(({ section }) => section.key),
+    );
+    const filteredSections =
+        needle === ''
+            ? SECTIONS
+            : SECTIONS.filter((section) => {
+                  const groupLabel = GROUP_LABELS.get(section.group);
 
-        const group = GROUPS.find((item) => item.key === section.group);
-
-        return (
-            matchesSearchTerms(
-                [
-                    t(section.label),
-                    t(section.description),
-                    ...(group?.label ? [t(group.label)] : []),
-                    ...section.searchTerms,
-                ],
-                needle,
-            ) ||
-            (section.fields ?? []).some((field) =>
-                matchesSearchTerms(fieldTerms(field), needle),
-            )
-        );
-    });
+                  return (
+                      sectionsWithFieldMatch.has(section.key) ||
+                      matchesSearchTerms(
+                          [
+                              t(section.label),
+                              t(section.description),
+                              ...(groupLabel ? [t(groupLabel)] : []),
+                              ...section.searchTerms,
+                          ],
+                          needle,
+                      )
+                  );
+              });
     const openFieldResult = (
         section: SettingsSection,
         field: SettingsFieldSearch,
@@ -685,7 +682,7 @@ export function SettingsPage({
                     className={
                         isNarrow && mobileContentOpen
                             ? 'hidden'
-                            : 'flex min-h-0 w-full flex-1 flex-col gap-4 bg-sidebar/40 px-3 py-4 md:w-64 md:flex-none md:border-r md:border-border'
+                            : 'flex min-h-0 w-full flex-1 animate-in flex-col gap-4 bg-sidebar/40 px-3 py-4 duration-150 ease-out fade-in-0 motion-reduce:animate-none md:w-64 md:flex-none md:border-r md:border-border'
                     }
                 >
                     <div className="flex flex-col gap-2 px-1">
@@ -784,7 +781,7 @@ export function SettingsPage({
                                                     setMobileContentOpen(true);
                                                 }
                                             }}
-                                            className="relative h-9 w-full flex-none justify-start gap-3 rounded-sm px-3 text-sm font-normal text-foreground/80 before:absolute before:inset-y-1.5 before:left-0 before:w-[3px] before:rounded-full before:bg-primary before:opacity-0 hover:bg-accent/60 data-[state=active]:bg-primary/10 data-[state=active]:font-medium data-[state=active]:text-foreground data-[state=active]:shadow-none data-[state=active]:before:opacity-100 dark:text-foreground/75 dark:data-[state=active]:border-transparent dark:data-[state=active]:bg-primary/15 dark:data-[state=active]:text-foreground [&_svg:not([class*='size-'])]:size-[18px]"
+                                            className="relative h-9 w-full flex-none justify-start gap-3 rounded-sm px-3 text-sm font-normal text-foreground/80 transition-colors duration-150 before:absolute before:inset-y-1.5 before:left-0 before:w-[3px] before:rounded-full before:bg-primary before:opacity-0 before:transition-opacity before:duration-150 hover:bg-accent/60 motion-reduce:transition-none motion-reduce:before:transition-none data-[state=active]:bg-primary/10 data-[state=active]:font-medium data-[state=active]:text-foreground data-[state=active]:shadow-none data-[state=active]:before:opacity-100 dark:text-foreground/75 dark:data-[state=active]:border-transparent dark:data-[state=active]:bg-primary/15 dark:data-[state=active]:text-foreground [&_svg:not([class*='size-'])]:size-[18px]"
                                         >
                                             <section.icon aria-hidden="true" />
                                             {t(section.label)}
@@ -803,6 +800,7 @@ export function SettingsPage({
                         <section
                             aria-labelledby="settings-field-results-title"
                             aria-live="polite"
+                            className="animate-in duration-150 fade-in-0 motion-reduce:animate-none"
                         >
                             <h2
                                 id="settings-field-results-title"
@@ -847,7 +845,7 @@ export function SettingsPage({
                     className={
                         isNarrow && !mobileContentOpen
                             ? 'hidden'
-                            : 'flex min-h-0 min-w-0 flex-1 flex-col outline-none'
+                            : 'flex min-h-0 min-w-0 flex-1 animate-in flex-col duration-150 ease-out outline-none fade-in-0 motion-reduce:animate-none'
                     }
                 >
                     <div className="min-h-0 flex-1 overflow-y-auto">
@@ -873,7 +871,10 @@ export function SettingsPage({
                                     </p>
                                 </header>
                             )}
-                            <TabsContent value="chat">
+                            <TabsContent
+                                value="chat"
+                                className={TAB_CONTENT_CLASS}
+                            >
                                 <div className="flex flex-col gap-4">
                                     <GeneralTab
                                         settings={draft}
@@ -890,49 +891,82 @@ export function SettingsPage({
                                     />
                                 </div>
                             </TabsContent>
-                            <TabsContent value="appearance">
+                            <TabsContent
+                                value="appearance"
+                                className={TAB_CONTENT_CLASS}
+                            >
                                 <AppearanceTab
                                     settings={draft}
                                     onChange={setDraft}
                                 />
                             </TabsContent>
-                            <TabsContent value="files">
+                            <TabsContent
+                                value="files"
+                                className={TAB_CONTENT_CLASS}
+                            >
                                 <StorageSection
                                     settings={draft}
                                     onChange={setDraft}
                                 />
                             </TabsContent>
-                            <TabsContent value="terminal">
+                            <TabsContent
+                                value="terminal"
+                                className={TAB_CONTENT_CLASS}
+                            >
                                 <TerminalTab
                                     settings={draft}
                                     onChange={setDraft}
                                 />
                             </TabsContent>
-                            <TabsContent value="version_control">
+                            <TabsContent
+                                value="version_control"
+                                className={TAB_CONTENT_CLASS}
+                            >
                                 <VersionControlTab
                                     settings={draft}
                                     onChange={setDraft}
                                 />
                             </TabsContent>
-                            <TabsContent value="extensions">
+                            <TabsContent
+                                value="extensions"
+                                className={TAB_CONTENT_CLASS}
+                            >
                                 <ExtensionsTab />
                             </TabsContent>
-                            <TabsContent value="accounts">
+                            <TabsContent
+                                value="accounts"
+                                className={TAB_CONTENT_CLASS}
+                            >
                                 <ConnectTab onSubpage={setConnectSubpage} />
                             </TabsContent>
-                            <TabsContent value="skill">
+                            <TabsContent
+                                value="skill"
+                                className={TAB_CONTENT_CLASS}
+                            >
                                 <SkillTab />
                             </TabsContent>
-                            <TabsContent value="agent">
+                            <TabsContent
+                                value="agent"
+                                className={TAB_CONTENT_CLASS}
+                            >
                                 <AgentTab />
                             </TabsContent>
-                            <TabsContent value="mcp">
+                            <TabsContent
+                                value="mcp"
+                                className={TAB_CONTENT_CLASS}
+                            >
                                 <McpTab />
                             </TabsContent>
-                            <TabsContent value="rules">
+                            <TabsContent
+                                value="rules"
+                                className={TAB_CONTENT_CLASS}
+                            >
                                 <RulesTab />
                             </TabsContent>
-                            <TabsContent value="hook">
+                            <TabsContent
+                                value="hook"
+                                className={TAB_CONTENT_CLASS}
+                            >
                                 <HookTab />
                             </TabsContent>
                         </div>

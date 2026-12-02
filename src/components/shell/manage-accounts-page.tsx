@@ -26,7 +26,6 @@ import type { ReactNode } from 'react';
 import { LoginCodeDialog } from '@/components/shell/login-code-dialog';
 import { t } from '@/lib/i18n';
 
-// * Account 0 is the CLI's own login on this machine; the others were added through a browser login.
 const DEFAULT_PROFILE = 0;
 
 const PROVIDER: Record<ProfileCli, string> = {
@@ -37,20 +36,17 @@ const PROVIDER: Record<ProfileCli, string> = {
     github: 'GitHub',
 };
 
-// * Tools that report no usage numbers: their accounts have no usage column.
 const NO_USAGE: ProfileCli[] = ['github', 'gemini'];
 
 const hasUsage = (
     cli: ProfileCli,
 ): cli is Exclude<AgentCli, 'ollama' | 'openclaw'> => !NO_USAGE.includes(cli);
 
-// * A login finishes in the browser, outside the app, so the accounts are re-read while the page is open.
 const POLL_MILLISECONDS = 3000;
 
 const formatTokens = (value: number): string =>
     new Intl.NumberFormat('vi', { notation: 'compact' }).format(value);
 
-// * Turns and tokens (about four characters each) of the last 24 hours and 7 days; the limit note comes last.
 const describeUsage = (usage: CliUsage): string[] =>
     usage.turns7d === 0
         ? [t('common.not_used')]
@@ -68,7 +64,48 @@ const describeUsage = (usage: CliUsage): string[] =>
                   : []),
           ];
 
-/** "Quản lý tài khoản": the accounts of one AI CLI, which one chats, and and a "Thêm mới" popup to log in, use the CLI's own login or enter an API key (`apiKey`, when the tool has one). */
+function ClaudeLimits({ limits }: { limits: LimitUsage[] | null }) {
+    if (limits === null) {
+        return t('manage_accounts_page.unreadable');
+    }
+
+    return limits.map((limit) => (
+        <div
+            key={limit.label}
+            className="flex items-center gap-2 py-0.5"
+            title={
+                limit.resets === null
+                    ? undefined
+                    : formatResetTitle(limit.resets)
+            }
+        >
+            <span className="w-20 shrink-0 truncate" title={limit.label}>
+                {limitLabel(limit.label)}
+            </span>
+            <span
+                role="progressbar"
+                aria-valuenow={limit.percent}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                className="relative h-1 w-16 shrink-0 rounded-full bg-muted"
+            >
+                <span
+                    className={`absolute inset-y-0 left-0 rounded-full transition-[width] duration-300 ease-out motion-reduce:transition-none ${limitColor(limit.percent)}`}
+                    style={{ width: `${limit.percent}%` }}
+                />
+            </span>
+            <span className="w-8 shrink-0 text-right">{limit.percent}%</span>
+            {limit.resets !== null && (
+                <span className="text-[11px] whitespace-nowrap opacity-70">
+                    {t('common.resets_time', {
+                        time: formatReset(limit.resets),
+                    })}
+                </span>
+            )}
+        </div>
+    ));
+}
+
 export function ManageAccountsPage({
     cli,
     title,
@@ -79,15 +116,12 @@ export function ManageAccountsPage({
     cli: ProfileCli;
     title: string;
     onBack: () => void;
-    /** Called after the accounts changed, so the list outside re-reads its state. */
     onChanged: () => void;
-    /** The API-key form of the tool; without it the "Nhập API" choice is not offered. */
     apiKey?: ReactNode;
 }) {
     const [profiles, setProfiles] = useState<Profile[]>([]);
     const [statuses, setStatuses] = useState<Record<number, AuthStatus>>({});
     const [usages, setUsages] = useState<Record<number, CliUsage>>({});
-    // * Claude's own `/usage` is slow, so it is read once per signed-in account, not with the polling above.
     const [limits, setLimits] = useState<Record<number, LimitUsage[] | null>>(
         {},
     );
@@ -95,7 +129,6 @@ export function ManageAccountsPage({
     const [detailId, setDetailId] = useState<number | null>(null);
     const [addOpen, setAddOpen] = useState(false);
     const [code, setCode] = useState<string | null>(null);
-    // * Antigravity's login ends by pasting the code of its sign-in page: the account waiting for it and the page's URL.
     const [codeLogin, setCodeLogin] = useState<{
         id: number;
         url: string;
@@ -144,7 +177,6 @@ export function ManageAccountsPage({
     useEffect(() => {
         void load();
 
-        // * A read spawns CLI processes and can outlast the interval: a new poll starts only when the last has ended, so slow reads never pile up.
         let reading = false;
         const timer = window.setInterval(() => {
             if (reading) {
@@ -185,7 +217,6 @@ export function ManageAccountsPage({
 
     const detail = detailId === null ? undefined : statuses[detailId];
 
-    // * An account without an email yet is named by hand, right in its row.
     const rename = (profile: Profile, name: string) => {
         const next = name.trim();
 
@@ -204,7 +235,6 @@ export function ManageAccountsPage({
             .finally(() => setBusy(false));
     };
 
-    // * GitHub's login is finished by typing a one-time code in the browser, so the code is shown on the page.
     const login = (id: number) =>
         ideAuth.login(cli, id).then((shown) => {
             if (cli === 'antigravity' && shown !== null) {
@@ -226,7 +256,6 @@ export function ManageAccountsPage({
         setCodeLogin(null);
     };
 
-    // * The account is named "Tài khoản N" and shows the email the provider reports once the browser login finishes.
     const add = () =>
         run(
             ideProfiles
@@ -258,11 +287,9 @@ export function ManageAccountsPage({
                 >
                     <ArrowLeft aria-hidden="true" />
                 </Button>
-                <div className="flex min-w-0 flex-1 flex-col gap-1">
-                    <h2 className="text-base font-semibold">
-                        {t('common.manage_name_accounts', { name: title })}
-                    </h2>
-                </div>
+                <h2 className="min-w-0 flex-1 text-base font-semibold">
+                    {t('common.manage_name_accounts', { name: title })}
+                </h2>
                 <Button
                     type="button"
                     size="sm"
@@ -299,6 +326,9 @@ export function ManageAccountsPage({
                         <tbody>
                             {profiles.map((profile) => {
                                 const status = statuses[profile.id];
+                                const isAdded = profile.id !== DEFAULT_PROFILE;
+                                const canUse =
+                                    !profile.active && status?.loggedIn;
 
                                 return (
                                     <tr
@@ -308,9 +338,7 @@ export function ManageAccountsPage({
                                         <td className="max-w-[240px] min-w-[160px] px-2 py-2">
                                             <div className="flex min-w-0 items-center gap-2">
                                                 {status?.account ===
-                                                    undefined &&
-                                                profile.id !==
-                                                    DEFAULT_PROFILE ? (
+                                                    undefined && isAdded ? (
                                                     <InputField
                                                         name={`account-name-${profile.id}`}
                                                         key={`${profile.id}-${profile.name}`}
@@ -370,9 +398,7 @@ export function ManageAccountsPage({
                                             </div>
                                         </td>
                                         <td className="px-2 py-2 whitespace-nowrap">
-                                            {profile.id === DEFAULT_PROFILE
-                                                ? 'CLI'
-                                                : 'Authentication'}
+                                            {isAdded ? 'Authentication' : 'CLI'}
                                         </td>
                                         <td className="px-2 py-2 whitespace-nowrap">
                                             {status === undefined ? (
@@ -398,91 +424,27 @@ export function ManageAccountsPage({
                                         {hasUsage(cli) && (
                                             <td className="px-2 py-2 text-xs whitespace-nowrap text-muted-foreground">
                                                 {cli === 'claude' &&
-                                                limits[profile.id] !== undefined
-                                                    ? (limits[profile.id]?.map(
-                                                          (limit) => (
-                                                              <div
-                                                                  key={
-                                                                      limit.label
-                                                                  }
-                                                                  className="flex items-center gap-2 py-0.5"
-                                                                  title={
-                                                                      limit.resets ===
-                                                                      null
-                                                                          ? undefined
-                                                                          : formatResetTitle(
-                                                                                limit.resets,
-                                                                            )
-                                                                  }
-                                                              >
-                                                                  <span
-                                                                      className="w-20 shrink-0 truncate"
-                                                                      title={
-                                                                          limit.label
-                                                                      }
-                                                                  >
-                                                                      {limitLabel(
-                                                                          limit.label,
-                                                                      )}
-                                                                  </span>
-                                                                  <span
-                                                                      role="progressbar"
-                                                                      aria-valuenow={
-                                                                          limit.percent
-                                                                      }
-                                                                      aria-valuemin={
-                                                                          0
-                                                                      }
-                                                                      aria-valuemax={
-                                                                          100
-                                                                      }
-                                                                      className="relative h-1 w-16 shrink-0 rounded-full bg-muted"
-                                                                  >
-                                                                      <span
-                                                                          className={`absolute inset-y-0 left-0 rounded-full ${limitColor(limit.percent)}`}
-                                                                          style={{
-                                                                              width: `${limit.percent}%`,
-                                                                          }}
-                                                                      />
-                                                                  </span>
-                                                                  <span className="w-8 shrink-0 text-right">
-                                                                      {
-                                                                          limit.percent
-                                                                      }
-                                                                      %
-                                                                  </span>
-                                                                  {limit.resets !==
-                                                                      null && (
-                                                                      <span className="text-[11px] whitespace-nowrap opacity-70">
-                                                                          {t(
-                                                                              'common.resets_time',
-                                                                              {
-                                                                                  time: formatReset(
-                                                                                      limit.resets,
-                                                                                  ),
-                                                                              },
-                                                                          )}
-                                                                      </span>
-                                                                  )}
-                                                              </div>
-                                                          ),
-                                                      ) ??
-                                                      t(
-                                                          'manage_accounts_page.unreadable',
-                                                      ))
-                                                    : usages[profile.id] ===
-                                                            undefined ||
-                                                        (cli === 'claude' &&
-                                                            statuses[profile.id]
-                                                                ?.loggedIn)
-                                                      ? '...'
-                                                      : describeUsage(
-                                                            usages[profile.id],
-                                                        ).map((line) => (
-                                                            <div key={line}>
-                                                                {line}
-                                                            </div>
-                                                        ))}
+                                                limits[profile.id] !==
+                                                    undefined ? (
+                                                    <ClaudeLimits
+                                                        limits={
+                                                            limits[profile.id]
+                                                        }
+                                                    />
+                                                ) : usages[profile.id] ===
+                                                      undefined ||
+                                                  (cli === 'claude' &&
+                                                      status?.loggedIn) ? (
+                                                    '...'
+                                                ) : (
+                                                    describeUsage(
+                                                        usages[profile.id],
+                                                    ).map((line) => (
+                                                        <div key={line}>
+                                                            {line}
+                                                        </div>
+                                                    ))
+                                                )}
                                             </td>
                                         )}
                                         <td className="px-2 py-2 whitespace-nowrap">
@@ -506,10 +468,7 @@ export function ManageAccountsPage({
                                                             )}
                                                         </Button>
                                                     )}
-                                                {(profile.id !==
-                                                    DEFAULT_PROFILE ||
-                                                    (!profile.active &&
-                                                        status?.loggedIn)) && (
+                                                {(isAdded || canUse) && (
                                                     <RowActionsMenu
                                                         triggerLabel={t(
                                                             'manage_accounts_page.actions',
@@ -531,8 +490,7 @@ export function ManageAccountsPage({
                                                             </Button>
                                                         }
                                                         items={[
-                                                            ...(!profile.active &&
-                                                            status?.loggedIn
+                                                            ...(canUse
                                                                 ? [
                                                                       {
                                                                           label: t(
@@ -549,8 +507,7 @@ export function ManageAccountsPage({
                                                                       },
                                                                   ]
                                                                 : []),
-                                                            ...(profile.id !==
-                                                                DEFAULT_PROFILE &&
+                                                            ...(isAdded &&
                                                             status?.loggedIn
                                                                 ? [
                                                                       {
@@ -568,8 +525,7 @@ export function ManageAccountsPage({
                                                                       },
                                                                   ]
                                                                 : []),
-                                                            ...(profile.id !==
-                                                            DEFAULT_PROFILE
+                                                            ...(isAdded
                                                                 ? [
                                                                       {
                                                                           label: t(
@@ -599,7 +555,7 @@ export function ManageAccountsPage({
                     </table>
                 </div>
                 {code !== null && (
-                    <p className="text-xs">
+                    <p className="animate-in text-xs duration-150 fade-in-0 motion-reduce:animate-none">
                         {t('common.enter_the_code')}{' '}
                         <strong className="font-mono">{code}</strong>{' '}
                         {t('common.at_github_com_login')}

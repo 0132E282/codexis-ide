@@ -6,7 +6,6 @@ import { Label } from '@/components/ui/label';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
-/** Bordered card that holds settings rows, a divider between each. */
 export function SettingsCard({
     children,
     className,
@@ -14,7 +13,6 @@ export function SettingsCard({
 }: {
     children: ReactNode;
     className?: string;
-    /** A divider between each child (the rows); off for a card with free content. */
     divided?: boolean;
 }) {
     return (
@@ -30,7 +28,6 @@ export function SettingsCard({
     );
 }
 
-/** Second-level heading inside a settings page (e.g. "Typography"). */
 export function SettingsHeading({
     id,
     children,
@@ -48,7 +45,6 @@ export function SettingsHeading({
     );
 }
 
-/** One setting: bold label and muted hint on the left, its control on the right (stacked on narrow screens). */
 export function SettingsRow({
     label,
     hint,
@@ -58,10 +54,8 @@ export function SettingsRow({
 }: {
     label: string;
     hint?: ReactNode;
-    /** Id of the control the label names. */
     htmlFor?: string;
     children: ReactNode;
-    /** Shown under the row, full width (a follow-up field). */
     below?: ReactNode;
 }) {
     return (
@@ -93,7 +87,6 @@ export function SettingsRow({
     );
 }
 
-/** Native select with a leading icon and the app's input look. */
 export function IconSelect({
     id,
     icon: Icon,
@@ -136,7 +129,6 @@ export function IconSelect({
     );
 }
 
-/** A typed number; a decimal comma counts as a point. */
 const parseNumber = (text: string) => Number(text.trim().replace(',', '.'));
 
 const roundTo = (value: number, step: number) => {
@@ -145,7 +137,6 @@ const roundTo = (value: number, step: number) => {
     return Number((Math.round(value / step) * step).toFixed(decimals));
 };
 
-/** Number field with − and + buttons; the value is clamped to `min`–`max` and rounded to `step`. */
 export function NumberStepper({
     id,
     value,
@@ -161,7 +152,6 @@ export function NumberStepper({
     min: number;
     max: number;
     step: number;
-    /** Digits shown after the decimal point. */
     decimals?: number;
     unit?: string;
     onChange: (value: number) => void;
@@ -176,10 +166,10 @@ export function NumberStepper({
         <div className="flex h-9 w-full items-stretch overflow-hidden rounded-sm border border-input bg-card focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50 dark:bg-input/30">
             <div className="relative flex min-w-0 flex-1 items-center">
                 <input
-                    // * Re-mounted with each value so a typed draft is replaced by the clamped result.
+                    // * Re-mounted per value so a typed draft is replaced by the clamped result.
                     key={value}
                     id={id}
-                    // * Text, not a number field: the browser would show the number in its own locale (a decimal comma).
+                    // * Not type="number": the browser would show a locale decimal comma.
                     type="text"
                     inputMode="decimal"
                     role="spinbutton"

@@ -1,7 +1,6 @@
 import { t } from '@/lib/i18n';
 import type { PlanDocStatus, PlanTask } from '@/lib/ide';
 
-/** Texts and colours of the plan statuses, shared by the card list and the detail view. */
 export const STATUS_TEXT: Record<PlanDocStatus, string> = {
     done: 'plans.status_done',
     in_progress: 'plans.status_in_progress',
@@ -32,7 +31,6 @@ export const BAR_STYLE: Record<PlanDocStatus, string> = {
     unknown: 'bg-muted-foreground/50',
 };
 
-/** The message that hands the tasks that are not done (any status but done) of a plan to the AI; null when none is left. */
 export function continuePrompt(path: string, tasks: PlanTask[]): string | null {
     const open = tasks.filter((task) => task.status !== 'done');
 

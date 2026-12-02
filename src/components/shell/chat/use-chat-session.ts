@@ -92,7 +92,7 @@ function publish(shared: SharedSession, snapshot: SessionSnapshot) {
     }
 }
 
-/** The project folders with a turn running, as one string (a primitive, so the store hands React a stable snapshot). */
+/** A primitive so the store hands React a stable snapshot. */
 function runningRootsKey() {
     const roots = new Set<string>();
 
@@ -111,7 +111,6 @@ const subscribeRunning = (listener: () => void) => {
     return () => void runningListeners.delete(listener);
 };
 
-/** The folders of the projects where an AI turn is running now, from any chat. */
 export function useRunningRoots(): ReadonlySet<string> {
     const key = useSyncExternalStore(
         subscribeRunning,
@@ -122,7 +121,6 @@ export function useRunningRoots(): ReadonlySet<string> {
     return useMemo(() => new Set(key === '' ? [] : key.split('\n')), [key]);
 }
 
-/** The saved conversation of a project: loads it, opens another one from the sidebar, starts a new one, and holds the turns and sub-agents shown. */
 export function useChatSession({
     root,
     newChat,
@@ -139,9 +137,7 @@ export function useChatSession({
     onConversation: (id: number) => void;
     onChanged: () => void;
     onSubagents: (subagents: Subagent[]) => void;
-    /** The AI of the last turn of a loaded conversation is the one picked again. */
     onRestoreCli: (cli: AgentCli) => void;
-    /** Another conversation is shown: what was typed for the old one (attachments) goes. */
     onReset: () => void;
 }) {
     const requestedConversation = openConversation?.id ?? null;
@@ -160,7 +156,6 @@ export function useChatSession({
             shared: requestedSession,
         };
     } else if (selected.current.key !== requestedKey) {
-        // * Another conversation is shown even while a turn runs: the turn goes on in its own conversation (its events are bound to it) and is complete when the person comes back.
         selected.current.key = requestedKey;
         selected.current.shared = requestedSession;
     }
@@ -222,7 +217,6 @@ export function useChatSession({
     const busy = turns.some((turn) => turn.running);
 
     useEffect(() => {
-        // * A conversation kept from an earlier visit is shown again without loading: the pane is still told which one it shows (its sidebar row and tab follow).
         if (shared.loaded) {
             if (shared.conversation.current !== null) {
                 notifyConversation(shared.conversation.current);
@@ -268,7 +262,6 @@ export function useChatSession({
                 notifyConversation(history.conversation);
             })
             .catch(() => {
-                // * No saved history: the chat still works, it is just not kept.
                 shared.loaded = true;
             })
             .finally(() => {
@@ -282,7 +275,6 @@ export function useChatSession({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [subagents]);
 
-    /** Opens an empty conversation: the next turn has no session, so none of the old history is sent. Not while a turn is being answered (it would be saved into the new conversation); returns whether it started. */
     const startNewChat = () => {
         if (busy || shared.workspace.current === null) {
             return false;

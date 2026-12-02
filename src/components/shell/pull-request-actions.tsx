@@ -63,6 +63,27 @@ const MERGE_METHODS: { value: RailGithubMergeMethod; label: string }[] = [
     { value: 'rebase', label: 'github_pr.merge_method_rebase' },
 ];
 
+const MESSAGE_ENTER =
+    'animate-in duration-150 ease-out fade-in motion-reduce:animate-none';
+
+function Spinner({ className = 'size-4' }: { className?: string }) {
+    return (
+        <LoaderCircle
+            aria-hidden="true"
+            className={`${className} animate-spin motion-reduce:animate-none`}
+        />
+    );
+}
+
+async function getAiCli() {
+    const settings = await ideSettings.get();
+    const cliName = settings.defaultCli || 'claude';
+    const model =
+        cliName === 'codex' ? settings.codexModel : settings.claudeModel;
+
+    return { cliName, model: model || null };
+}
+
 function actionError(status: string): string {
     if (status === 'no_cli') return t('github_pr.no_cli');
     if (status === 'signed_out') return t('github_pr.signed_out');
@@ -115,9 +136,13 @@ export function PullRequestActions({
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
     const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
-    const openReview = (mode: RailGithubReviewMode) => {
+    const clearMessages = () => {
         setErrorMessage(null);
         setSuccessMessage(null);
+    };
+
+    const openReview = (mode: RailGithubReviewMode) => {
+        clearMessages();
         setReviewMode(mode);
         setReviewBody('');
         setReviewOpen(true);
@@ -125,20 +150,14 @@ export function PullRequestActions({
 
     const generateAiReview = async () => {
         setAiPending(true);
-        setErrorMessage(null);
-        setSuccessMessage(null);
+        clearMessages();
         try {
-            const settings = await ideSettings.get();
-            const cliName = settings.defaultCli || 'claude';
-            const model =
-                cliName === 'codex'
-                    ? settings.codexModel
-                    : settings.claudeModel;
+            const { cliName, model } = await getAiCli();
             const draft = await ideSessionRail.githubPullRequestAiReview(
                 root,
                 number,
                 cliName,
-                model || null,
+                model,
                 patch,
             );
             setReviewBody(draft);
@@ -153,8 +172,7 @@ export function PullRequestActions({
 
     const submitReview = async () => {
         setReviewPending(true);
-        setErrorMessage(null);
-        setSuccessMessage(null);
+        clearMessages();
         try {
             const response = await ideSessionRail.githubPullRequestReview(
                 root,
@@ -179,8 +197,7 @@ export function PullRequestActions({
 
     const mergePullRequest = async () => {
         setMergePending(true);
-        setErrorMessage(null);
-        setSuccessMessage(null);
+        clearMessages();
         try {
             const response = await ideSessionRail.githubPullRequestMerge(
                 root,
@@ -209,18 +226,13 @@ export function PullRequestActions({
         setConflictSuggestionPending(true);
         setErrorMessage(null);
         try {
-            const settings = await ideSettings.get();
-            const cliName = settings.defaultCli || 'claude';
-            const model =
-                cliName === 'codex'
-                    ? settings.codexModel
-                    : settings.claudeModel;
+            const { cliName, model } = await getAiCli();
             const suggestion =
                 await ideSessionRail.githubPullRequestAiConflictSuggestion(
                     root,
                     number,
                     cliName,
-                    model || null,
+                    model,
                     patch,
                 );
             setConflictSuggestion(suggestion);
@@ -236,8 +248,7 @@ export function PullRequestActions({
 
     const revertPullRequest = async () => {
         setRevertPending(true);
-        setErrorMessage(null);
-        setSuccessMessage(null);
+        clearMessages();
         try {
             const response = await ideSessionRail.githubPullRequestRevert(
                 root,
@@ -266,28 +277,30 @@ export function PullRequestActions({
                     size="sm"
                     disabled={revertPending}
                     onClick={() => {
-                        setErrorMessage(null);
-                        setSuccessMessage(null);
+                        clearMessages();
                         setRevertOpen(true);
                     }}
                 >
                     {revertPending ? (
-                        <LoaderCircle
-                            aria-hidden="true"
-                            className="size-4 animate-spin"
-                        />
+                        <Spinner />
                     ) : (
                         <RotateCcw aria-hidden="true" />
                     )}
                     {t('github_pr.revert_action')}
                 </Button>
                 {errorMessage && (
-                    <p role="alert" className="text-xs text-destructive">
+                    <p
+                        role="alert"
+                        className={`text-xs text-destructive ${MESSAGE_ENTER}`}
+                    >
                         {errorMessage}
                     </p>
                 )}
                 {successMessage && (
-                    <p role="status" className="text-xs text-emerald-500">
+                    <p
+                        role="status"
+                        className={`text-xs text-emerald-500 ${MESSAGE_ENTER}`}
+                    >
                         {successMessage}
                     </p>
                 )}
@@ -312,12 +325,7 @@ export function PullRequestActions({
                                     void revertPullRequest();
                                 }}
                             >
-                                {revertPending && (
-                                    <LoaderCircle
-                                        aria-hidden="true"
-                                        className="size-4 animate-spin"
-                                    />
-                                )}
+                                {revertPending && <Spinner />}
                                 {t('github_pr.revert_confirm_action')}
                             </AlertDialogAction>
                         </AlertDialogFooter>
@@ -367,10 +375,7 @@ export function PullRequestActions({
                                 aria-label={t('github_pr.more_actions')}
                             >
                                 {aiPending ? (
-                                    <LoaderCircle
-                                        aria-hidden="true"
-                                        className="size-4 animate-spin"
-                                    />
+                                    <Spinner />
                                 ) : (
                                     <MoreHorizontal aria-hidden="true" />
                                 )}
@@ -404,8 +409,7 @@ export function PullRequestActions({
                                     <DropdownMenuSeparator />
                                     <DropdownMenuItem
                                         onSelect={() => {
-                                            setErrorMessage(null);
-                                            setSuccessMessage(null);
+                                            clearMessages();
                                             setMergeConflict(false);
                                             setMergeOpen(true);
                                         }}
@@ -421,22 +425,22 @@ export function PullRequestActions({
                 {aiPending && (
                     <p
                         role="status"
-                        className="flex items-center gap-2 text-xs text-muted-foreground"
+                        className={`flex items-center gap-2 text-xs text-muted-foreground ${MESSAGE_ENTER}`}
                     >
-                        <LoaderCircle
-                            aria-hidden="true"
-                            className="size-3 animate-spin"
-                        />
+                        <Spinner className="size-3" />
                         {t('github_pr.ai_review_running')}
                     </p>
                 )}
                 {errorMessage && (
-                    <p role="alert" className="text-xs text-destructive">
+                    <p
+                        role="alert"
+                        className={`text-xs text-destructive ${MESSAGE_ENTER}`}
+                    >
                         {errorMessage}
                     </p>
                 )}
                 {mergeConflict && (
-                    <div className="space-y-2">
+                    <div className={`space-y-2 ${MESSAGE_ENTER}`}>
                         <p className="text-xs text-muted-foreground">
                             {t('github_pr.conflict_suggestion_description')}
                         </p>
@@ -450,10 +454,7 @@ export function PullRequestActions({
                             onClick={() => void suggestConflictResolution()}
                         >
                             {conflictSuggestionPending ? (
-                                <LoaderCircle
-                                    aria-hidden="true"
-                                    className="size-4 animate-spin"
-                                />
+                                <Spinner />
                             ) : (
                                 <Sparkles aria-hidden="true" />
                             )}
@@ -462,7 +463,10 @@ export function PullRequestActions({
                     </div>
                 )}
                 {successMessage && (
-                    <p role="status" className="text-xs text-emerald-500">
+                    <p
+                        role="status"
+                        className={`text-xs text-emerald-500 ${MESSAGE_ENTER}`}
+                    >
                         {successMessage}
                     </p>
                 )}
@@ -491,7 +495,7 @@ export function PullRequestActions({
                                 aria-checked={reviewMode === option.value}
                                 disabled={!isOpen && option.value !== 'comment'}
                                 onClick={() => setReviewMode(option.value)}
-                                className={`rounded-md border px-3 py-2 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 ${reviewMode === option.value ? 'border-primary bg-accent text-foreground' : 'border-border text-muted-foreground hover:bg-accent/60'}`}
+                                className={`rounded-md border px-3 py-2 text-sm transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 ${reviewMode === option.value ? 'border-primary bg-accent text-foreground' : 'border-border text-muted-foreground hover:bg-accent/60'}`}
                             >
                                 {t(option.label)}
                             </button>
@@ -540,12 +544,7 @@ export function PullRequestActions({
                                 (needsReviewBody && !reviewBody.trim())
                             }
                         >
-                            {reviewPending && (
-                                <LoaderCircle
-                                    aria-hidden="true"
-                                    className="size-4 animate-spin"
-                                />
-                            )}
+                            {reviewPending && <Spinner />}
                             {t('github_pr.submit_review')}
                         </Button>
                     </DialogFooter>
@@ -569,7 +568,7 @@ export function PullRequestActions({
                         {MERGE_METHODS.map((option) => (
                             <label
                                 key={option.value}
-                                className="flex cursor-pointer items-center gap-2 rounded-md border border-border px-3 py-2 text-sm hover:bg-accent/50"
+                                className="flex cursor-pointer items-center gap-2 rounded-md border border-border px-3 py-2 text-sm transition-colors duration-150 hover:bg-accent/50 motion-reduce:transition-none"
                             >
                                 <input
                                     type="radio"
@@ -601,12 +600,7 @@ export function PullRequestActions({
                                 void mergePullRequest();
                             }}
                         >
-                            {mergePending && (
-                                <LoaderCircle
-                                    aria-hidden="true"
-                                    className="size-4 animate-spin"
-                                />
-                            )}
+                            {mergePending && <Spinner />}
                             {t('github_pr.confirm_merge')}
                         </AlertDialogAction>
                     </AlertDialogFooter>
@@ -691,7 +685,10 @@ export function PullRequestConversationComment({
     return (
         <div className="flex flex-wrap items-center justify-end gap-2">
             {isSubmitted && (
-                <p role="status" className="text-xs text-emerald-400">
+                <p
+                    role="status"
+                    className={`text-xs text-emerald-400 ${MESSAGE_ENTER}`}
+                >
                     {t('github_pr.comment_success')}
                 </p>
             )}
@@ -755,12 +752,7 @@ export function PullRequestConversationComment({
                             onClick={() => void submitComment()}
                             disabled={isPending || !body.trim()}
                         >
-                            {isPending && (
-                                <LoaderCircle
-                                    aria-hidden="true"
-                                    className="size-4 animate-spin"
-                                />
-                            )}
+                            {isPending && <Spinner />}
                             {t('github_pr.comment_submit')}
                         </Button>
                     </DialogFooter>

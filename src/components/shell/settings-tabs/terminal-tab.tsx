@@ -9,7 +9,6 @@ import type { ChatSettings } from '@/lib/ide-settings';
 
 const TERMINAL_FONT_SIZES = [10, 11, 12, 13, 14, 16, 18, 20, 24];
 
-/** Settings section "Terminal": the text size of the terminal panels. */
 export function TerminalTab({
     settings,
     onChange,
@@ -46,7 +45,6 @@ export function TerminalTab({
     );
 }
 
-/** Settings section "Version Control": whether new chats start in their own Git worktree. */
 export function VersionControlTab({
     settings,
     onChange,

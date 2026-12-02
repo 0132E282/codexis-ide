@@ -12,13 +12,9 @@ export type DockPanel = {
     id: string;
     placement: PanelPlacement;
     content: ReactNode;
-    /** A closed panel stays mounted (its state survives) but takes no room. Default: open. */
     open?: boolean;
-    /** Initial width (left, right) or height (top, bottom) in pixels. */
     size?: number;
-    /** With no other panel and no work-area content, the panel takes the whole work area (side-chat.md S11). */
     fillWhenAlone?: boolean;
-    /** Only for `bottom`: sits under `trailing` (the file area) only, not under `children` (the main chat). */
     underTrailing?: boolean;
 };
 
@@ -33,12 +29,10 @@ function DockedPanel({
 }: {
     panel: DockPanel;
     placement: DockedPlacement;
-    /** Takes the whole room of its column instead of its own height (a bottom panel with nothing above it). */
     grow?: boolean;
 }) {
     const vertical = placement === 'top' || placement === 'bottom';
     const axis = vertical ? 'y' : 'x';
-    // * The handle sits on the edge facing the work area: leading for right and bottom, trailing for left and top.
     const trailing = placement === 'left' || placement === 'top';
     const size = useResizableWidth(
         `ide.size.${panel.id}.${axis}`,
@@ -82,11 +76,6 @@ function DockedPanel({
     );
 }
 
-/**
- * Draws the open dock panels around the work area (`children`): left, right, top and bottom edges, `fill`, and `float` (a card over the work area that pushes nothing).
- * Several panels on one edge sit side by side (left, right) or stacked (top, bottom), in the order given.
- * A panel set to `fill` takes the work area and the others are hidden, not unmounted, so their state survives; setting it back restores the layout.
- */
 export function DockLayout({
     panels,
     children,
@@ -98,18 +87,12 @@ export function DockLayout({
 }: {
     panels: DockPanel[];
     children?: ReactNode;
-    /** Area beside `children`; `underTrailing` bottom panels are drawn under it alone. Hidden with `children` while a panel fills. */
     trailing?: ReactNode;
-    /** The trailing area takes the room left by `children` (an open editor); false: it is as wide as its own content (just the file tree) and `children` takes the rest. */
     trailingGrows?: boolean;
-    /** The trailing area is drawn before `children` (the file area moved to the left of the main chat). */
     trailingFirst?: boolean;
-    /** The trailing area is folded away (hidden, not unmounted, so its state survives). */
     trailingHidden?: boolean;
-    /** The trailing area has nothing to show (no file, no tree): a bottom panel under it takes its whole height, with no empty part above. */
     trailingEmpty?: boolean;
 }) {
-    // * The width of the column when only a bottom panel is in it: dragged by the edge that faces the chat (the left one, or the right one when the column is drawn first); not saved per panel, so it is one size for the column.
     const columnWidth = useResizableWidth(
         'ide.size.bottom-column.x',
         480,
@@ -121,16 +104,17 @@ export function DockLayout({
     const alone =
         panels.filter((panel) => panel.open !== false).length === 1 &&
         children == null;
-    const effective = panels.map((panel) => ({
-        ...panel,
-        placement:
-            alone && panel.fillWhenAlone ? ('fill' as const) : panel.placement,
-    }));
+    const effective = alone
+        ? panels.map((panel) =>
+              panel.fillWhenAlone
+                  ? { ...panel, placement: 'fill' as const }
+                  : panel,
+          )
+        : panels;
     const filled = effective.find(
         (panel) => panel.open !== false && panel.placement === 'fill',
     );
 
-    // * Under a file area that is only the tree, the panel keeps a usable width (the chat gives way) instead of the tree's.
     const scopedBottomOpen = effective.some(
         (panel) =>
             panel.open !== false &&
@@ -148,41 +132,44 @@ export function DockLayout({
                     (placement !== 'bottom' ||
                         (panel.underTrailing === true) === scoped),
             )
-            .map((panel) => (
-                <div
-                    key={panel.id}
-                    inert={panel.open === false}
-                    className={cn(
-                        // * Opens and closes by growing the room from nothing (and fading); the panel stays mounted. Reduced motion: at once.
-                        'grid transition-[grid-template-rows,grid-template-columns,opacity,visibility] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
-                        placement === 'top' || placement === 'bottom'
-                            ? panel.open === false
-                                ? 'grid-rows-[0fr]'
-                                : 'grid-rows-[1fr]'
-                            : panel.open === false
-                              ? 'grid-cols-[0fr]'
-                              : 'grid-cols-[1fr]',
-                        panel.open === false && 'invisible opacity-0',
-                        scoped && bottomGrows && 'min-h-0 flex-1',
-                        filled !== undefined && 'hidden',
-                    )}
-                >
+            .map((panel) => {
+                const isClosed = panel.open === false;
+                const isVertical =
+                    placement === 'top' || placement === 'bottom';
+
+                return (
                     <div
+                        key={panel.id}
+                        inert={isClosed}
                         className={cn(
-                            'flex overflow-hidden',
-                            placement === 'top' || placement === 'bottom'
-                                ? 'min-h-0 flex-col'
-                                : 'min-w-0',
+                            'grid transition-[grid-template-rows,grid-template-columns,opacity,visibility] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
+                            isVertical
+                                ? isClosed
+                                    ? 'grid-rows-[0fr]'
+                                    : 'grid-rows-[1fr]'
+                                : isClosed
+                                  ? 'grid-cols-[0fr]'
+                                  : 'grid-cols-[1fr]',
+                            isClosed && 'invisible opacity-0',
+                            scoped && bottomGrows && 'min-h-0 flex-1',
+                            filled !== undefined && 'hidden',
                         )}
                     >
-                        <DockedPanel
-                            panel={panel}
-                            placement={placement}
-                            grow={scoped && bottomGrows}
-                        />
+                        <div
+                            className={cn(
+                                'flex overflow-hidden',
+                                isVertical ? 'min-h-0 flex-col' : 'min-w-0',
+                            )}
+                        >
+                            <DockedPanel
+                                panel={panel}
+                                placement={placement}
+                                grow={scoped && bottomGrows}
+                            />
+                        </div>
                     </div>
-                </div>
-            ));
+                );
+            });
 
     return (
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -198,13 +185,12 @@ export function DockLayout({
                             )}
                         >
                             {children}
-                            {/* * A zero-width anchor on the right edge of the main chat: a floating panel hangs from it, over the chat and not over the file column. */}
                             <div className="relative z-20 w-0 shrink-0">
                                 {floating.map((panel) => (
                                     <div
                                         key={panel.id}
                                         className={cn(
-                                            'pointer-events-none absolute top-14 right-3 bottom-3 flex w-80 items-start justify-end',
+                                            'pointer-events-none absolute top-14 right-3 bottom-3 flex w-80 animate-in items-start justify-end duration-150 ease-out fade-in-0 zoom-in-95 motion-reduce:animate-none',
                                             panel.open === false && 'hidden',
                                         )}
                                     >
@@ -228,17 +214,12 @@ export function DockLayout({
                                         !trailingGrows && scopedBottomOpen
                                             ? 'min-w-96'
                                             : 'min-w-0',
-                                        // * Drawn first, it is the chat's border that is no longer beside it, so it carries the line itself.
                                         trailingFirst && 'order-first border-r',
-                                        // * Tree only, with the bottom panel under it wider than the tree: the line runs the column's full height (the tree's own edge stops at the tree); -ml-px lays it over the chat's border so the two are not doubled.
                                         !trailingFirst &&
                                             !trailingGrows &&
                                             scopedBottomOpen &&
                                             '-ml-px border-l',
-                                        trailingGrows
-                                            ? 'flex-1'
-                                            : // * The file tree is as wide as itself: any width kept for it would show as an empty column between the tree and the chat.
-                                              'shrink-0',
+                                        trailingGrows ? 'flex-1' : 'shrink-0',
                                     )}
                                 >
                                     {bottomGrows && !trailingGrows && (
@@ -262,7 +243,6 @@ export function DockLayout({
                                     </div>
                                     <div
                                         className={cn(
-                                            // * w-0 min-w-full: the panel takes the width of the column and never widens it with its own content (a long history row would leave an empty gap between the file and the tree).
                                             'flex w-0 min-w-full flex-col',
                                             bottomGrows
                                                 ? 'min-h-0 flex-1'
@@ -278,7 +258,7 @@ export function DockLayout({
                     {filled !== undefined && (
                         <div
                             key={filled.id}
-                            className="flex min-h-0 min-w-0 flex-1 flex-col"
+                            className="flex min-h-0 min-w-0 flex-1 animate-in flex-col duration-200 ease-out fade-in-0 motion-reduce:animate-none"
                         >
                             {filled.content}
                         </div>

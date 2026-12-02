@@ -21,14 +21,12 @@ import { useTypewriter } from '@/hooks/use-typewriter';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
-// * What the CLIs say when an account runs out of allowance ("You've hit your 5-hour limit", "usage limit reached"...).
 const LIMIT_PATTERN =
     /hit your .*limit|usage limit|limit reached|rate limit|hết hạn mức/i;
 
 const MAX_LIMIT_ANSWER_CHARACTERS = 200;
 const MAX_REQUEST_CHARACTERS = 300;
 
-/** The error of a turn: its first line is the title; a longer error (a stack) opens under it. */
 function TurnError({ error }: { error: string }) {
     const [title, ...frames] = error
         .split('\n')
@@ -81,7 +79,6 @@ function TurnError({ error }: { error: string }) {
     );
 }
 
-/** What the AI wants to do, in one short line: the file, the command or the description it gave. */
 function describeRequest(request: PermissionRequest): string {
     const { input } = request;
     const detail = [input.file_path, input.command, input.path, input.url]
@@ -93,7 +90,6 @@ function describeRequest(request: PermissionRequest): string {
         : JSON.stringify(input).slice(0, MAX_REQUEST_CHARACTERS);
 }
 
-/** The text of a message with each `/command` at the start of a line (or after a space) highlighted. */
 function HighlightedText({ text }: { text: string }) {
     return text
         .split(/((?:^|(?<=\s))\/[\w:-]+(?=\s|$))/g)
@@ -108,7 +104,6 @@ function HighlightedText({ text }: { text: string }) {
         );
 }
 
-// * Memoised: dragging the panel edge re-renders the panel on every frame, and every streamed piece of the running turn re-renders the panel; a finished turn's long markdown answer must not be parsed again each time.
 export const TurnView = memo(function TurnView({
     turn,
     interactive,
@@ -121,23 +116,17 @@ export const TurnView = memo(function TurnView({
     waitingSubagentCount = 0,
 }: {
     turn: Turn;
-    /** Sends this turn again under another account of the same AI. */
     onSwitchAccount: (turn: Turn) => void;
-    /** Answers the question of the AI that waits (allow or deny). */
     onPermission: (
         turn: Turn,
         request: PermissionRequest,
         allow: boolean,
     ) => void;
-    /** Whether a choice card of this turn can still be answered (the last turn, once it has ended). */
     interactive: boolean;
-    /** The message the user sent after this turn, which marks the option picked. */
     followUp: string | null;
     onChoose: (text: string) => void;
-    /** The pending choice card is shown in a popup above the message box, not in the thread. */
     choicesInPopup?: boolean;
     projectName: string;
-    /** Sub-agents still working (only given to the last turn): once the turn has written its answer it shows it waits for them, not that it works. */
     waitingSubagentCount?: number;
 }) {
     const choices: ChoiceHandlers = useMemo(
@@ -152,9 +141,8 @@ export const TurnView = memo(function TurnView({
     const typed = useTypewriter(turn.answer, turn.restored !== true);
     const { text, files } = splitPrompt(turn.prompt);
     const waiting = turn.permissions?.[0];
-    // * Only the error counts: an answer that merely talks about limits must not offer the switch.
     const hitLimit = LIMIT_PATTERN.test(turn.error ?? '');
-    // * The CLI reports a limit twice (as its answer and as the error): only the red error line is shown.
+    // * The CLI reports a limit twice (as answer and as error).
     const answerIsLimit =
         turn.error !== null &&
         turn.answer.length < MAX_LIMIT_ANSWER_CHARACTERS &&

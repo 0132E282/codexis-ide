@@ -8,7 +8,6 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { t } from '@/lib/i18n';
 
-/** File attachment controls at the left of the message box. A narrow box folds them into one "+" menu. */
 export function ComposerTools({
     busy,
     onAddFiles,
@@ -30,7 +29,6 @@ export function ComposerTools({
             >
                 <Plus aria-hidden="true" />
             </Button>
-            {/* * Narrow box: the buttons below fold into this "+" menu. */}
             <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                     <Button

@@ -11,7 +11,6 @@ import { ideProfiles } from '@/lib/ide-profiles';
 import { LoginCodeDialog } from '@/components/shell/login-code-dialog';
 import { t } from '@/lib/i18n';
 
-// * The manage page only opens from a row's "Manage" button, so it is fetched then.
 const ManageAccountsPage = lazy(() =>
     import('@/components/shell/manage-accounts-page').then((module) => ({
         default: module.ManageAccountsPage,
@@ -51,7 +50,6 @@ const INSTALL_HINT: Record<AuthProvider, string> = {
 
 type AccountCount = { connected: number; total: number };
 
-/** Per tool, how many of its accounts are connected out of all of them; read again when a sign-in state changes. */
 function useAccountCounts(statuses: AuthStatus[]) {
     const [counts, setCounts] = useState<
         Partial<Record<AuthProvider, AccountCount>>
@@ -103,7 +101,6 @@ function useAccountCounts(statuses: AuthStatus[]) {
     return counts;
 }
 
-/** One row per tool: state, and a button that starts the tool's own login in the browser. */
 function AccountRow({
     status,
     onChanged,
@@ -113,12 +110,10 @@ function AccountRow({
     status: AuthStatus;
     onChanged: () => void;
     onManage: () => void;
-    /** Accounts connected out of all accounts of this tool; unknown until read. */
-    count: { connected: number; total: number } | undefined;
+    count: AccountCount | undefined;
 }) {
     const [busy, setBusy] = useState(false);
     const [code, setCode] = useState<string | null>(null);
-    // * Antigravity's login ends by pasting the code of its sign-in page.
     const [codeUrl, setCodeUrl] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
 
@@ -151,7 +146,7 @@ function AccountRow({
                     aria-label={t('common.manage_name_accounts', {
                         name: LABEL[status.provider],
                     })}
-                    className="min-w-0 flex-1 rounded-sm text-left leading-tight hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                    className="min-w-0 flex-1 rounded-sm text-left leading-tight transition-opacity duration-150 hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none"
                 >
                     <p className="font-medium">{LABEL[status.provider]}</p>
                     <p className="truncate text-xs text-muted-foreground">
@@ -217,7 +212,7 @@ function AccountRow({
                 />
             )}
             {code !== null && (
-                <p className="rounded-md border bg-muted/30 px-3 py-2 text-xs">
+                <p className="animate-in rounded-md border bg-muted/30 px-3 py-2 text-xs duration-150 fade-in-0 motion-reduce:animate-none">
                     {t('common.enter_the_code')}{' '}
                     <code className="rounded-sm bg-muted px-1.5 py-0.5 font-mono font-semibold">
                         {code}
@@ -226,7 +221,10 @@ function AccountRow({
                 </p>
             )}
             {error !== null && (
-                <p role="alert" className="text-xs text-destructive">
+                <p
+                    role="alert"
+                    className="animate-in text-xs text-destructive duration-150 fade-in-0 motion-reduce:animate-none"
+                >
                     {error}
                 </p>
             )}
@@ -242,12 +240,9 @@ export function AccountList({
 }: {
     statuses: AuthStatus[];
     onChanged: () => void;
-    /** Shown above the list only, so the in-place pages start at the top. */
     intro?: ReactNode;
-    /** Told whether a page (manage, detail) replaces the list, so the host can drop its own title. */
     onSubpage?: (open: boolean) => void;
 }) {
-    // * "Quản lý tài khoản" replaces the list with the manage page in place, no popup.
     const [managing, setManaging] = useState<AuthProvider | null>(null);
 
     const subpage = managing !== null;
@@ -262,21 +257,25 @@ export function AccountList({
     if (managing !== null) {
         return (
             <Suspense fallback={null}>
-                <ManageAccountsPage
-                    cli={managing}
-                    title={LABEL[managing]}
-                    onBack={() => setManaging(null)}
-                    onChanged={onChanged}
-                    apiKey={
-                        managing === 'claude' ? <ApiKeySection /> : undefined
-                    }
-                />
+                <div className="animate-in duration-200 fade-in-0 slide-in-from-right-2 motion-reduce:animate-none">
+                    <ManageAccountsPage
+                        cli={managing}
+                        title={LABEL[managing]}
+                        onBack={() => setManaging(null)}
+                        onChanged={onChanged}
+                        apiKey={
+                            managing === 'claude' ? (
+                                <ApiKeySection />
+                            ) : undefined
+                        }
+                    />
+                </div>
             </Suspense>
         );
     }
 
     return (
-        <div className="flex flex-col gap-3">
+        <div className="flex animate-in flex-col gap-3 duration-150 fade-in-0 motion-reduce:animate-none">
             {intro}
             <ul className="flex flex-col gap-2">
                 {statuses.map((status) => (
@@ -293,7 +292,6 @@ export function AccountList({
     );
 }
 
-/** Full-screen gate shown until at least one AI CLI is signed in. */
 export function LoginScreen({
     statuses,
     error,
@@ -306,7 +304,6 @@ export function LoginScreen({
     const isChecking = statuses === null && error === null;
 
     if (isChecking) {
-        // * Fades in after a short delay so a fast check does not flash.
         return (
             <div
                 role="status"

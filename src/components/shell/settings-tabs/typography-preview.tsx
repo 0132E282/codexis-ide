@@ -12,7 +12,6 @@ type Kind = keyof Pick<
     'keyword' | 'function' | 'type' | 'variable' | 'attribute' | 'delimiter'
 >;
 
-// * A short Rust sample, split into the kinds of token the editor colors differently.
 const SAMPLE: { kind?: Kind; text: string }[][] = [
     [
         { kind: 'keyword', text: 'use' },
@@ -78,13 +77,11 @@ const SAMPLE: { kind?: Kind; text: string }[][] = [
     [{ text: '}' }],
 ];
 
-/** Rust sample drawn with the typography being edited and the code colors in use, so a choice can be judged before it is saved. */
 export function TypographyPreview({
     typography,
 }: {
     typography: EditorTypography;
 }) {
-    // * Read again when the look or the code colors change.
     useThemeState();
 
     const palette = CODE_PALETTES[resolveCodeScheme()];

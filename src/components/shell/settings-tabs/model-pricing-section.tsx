@@ -18,7 +18,6 @@ const COLUMNS: { field: keyof Omit<ModelPrice, 'family'>; label: string }[] = [
     { field: 'cacheRead', label: 'model_pricing.cache_read' },
 ];
 
-/** A typed price kept between 0 and the largest accepted one; an empty or broken field counts as 0. */
 const toPrice = (text: string): number => {
     const value = Number(text);
 
@@ -27,7 +26,6 @@ const toPrice = (text: string): number => {
         : 0;
 };
 
-/** "Model pricing": the API price per million tokens of each model family, used by the statistics to estimate costs; saved with the other settings. */
 export function ModelPricingSection({
     settings,
     onChange,

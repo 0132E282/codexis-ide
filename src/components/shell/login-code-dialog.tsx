@@ -12,13 +12,11 @@ import {
 import { errorText } from '@/lib/ide';
 import { t } from '@/lib/i18n';
 
-/** Asks for the authorization code the sign-in page shows once the user logged in (Antigravity); `onSubmit` rejects with the reason when the code is refused. */
 export function LoginCodeDialog({
     url,
     onSubmit,
     onCancel,
 }: {
-    /** The sign-in page, which the backend already opened in the browser. */
     url: string;
     onSubmit: (code: string) => Promise<void>;
     onCancel: () => void;

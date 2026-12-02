@@ -19,7 +19,6 @@ const PROVIDERS: Record<
     {
         label: string;
         Icon: ComponentType<{ className?: string; 'aria-hidden'?: boolean }>;
-        /** Arc color while the limit has room: the provider's brand color, as on the usage page. */
         stroke: string;
     }
 > = {
@@ -32,12 +31,10 @@ const LEVEL_STROKES = {
     danger: 'stroke-red-500',
 };
 
-// * Outer ring: the session window (it moves most, and the longer arc shows small steps); inner ring: the weekly window. The inner one still clears the 16px logo.
 const SESSION_RADIUS = 14.5;
 const WEEK_RADIUS = 11;
 const STROKE_WIDTH = 2;
 
-/** One window as a muted track, with its used share drawn over it when the window was read. */
 function LimitArc({
     radius,
     limit,
@@ -72,7 +69,7 @@ function LimitArc({
                     strokeDasharray={circumference}
                     strokeDashoffset={circumference * (1 - percent / 100)}
                     className={cn(
-                        'transition-[stroke-dashoffset]',
+                        'transition-[stroke-dashoffset,stroke] duration-300 ease-out motion-reduce:transition-none',
                         level === 'normal' ? stroke : LEVEL_STROKES[level],
                     )}
                 />
@@ -115,7 +112,6 @@ const describe = (
     return `${label} · ${describeWindow(SESSION_LABEL, session)} / ${describeWindow(WEEK_LABEL, week)}`;
 };
 
-/** A CLI's logo inside two rings: the outer one filled to the session limit used, the inner one to the weekly limit; a window that cannot be read keeps only its track. */
 export function LimitRingButton({
     cli,
     limits,
@@ -137,7 +133,7 @@ export function LimitRingButton({
             aria-label={description}
             title={description}
             onClick={onClick}
-            className="relative rounded-lg text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+            className="relative rounded-lg text-muted-foreground transition-colors duration-150 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground motion-reduce:transition-none"
         >
             <svg
                 aria-hidden="true"
@@ -154,7 +150,7 @@ export function LimitRingButton({
             <Icon
                 aria-hidden
                 className={cn(
-                    'relative size-3.5',
+                    'relative size-3.5 transition-opacity duration-150 motion-reduce:transition-none',
                     session === null && week === null && 'opacity-60',
                 )}
             />

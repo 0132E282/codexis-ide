@@ -11,15 +11,12 @@ import { t } from '@/lib/i18n';
 export type { ContextUsage };
 
 type ContextPanelProps = {
-    /** * Null until a turn reports usage (or after the model changed). */
     usage: ContextUsage | null;
     className?: string;
     onClick?: () => void;
-    /** * Whether the session rail the button toggles is open; given, the button is that toggle (label, pressed look, popup state). */
     railOpen?: boolean;
 };
 
-/** * Compact count: 203900 → `203.9k`, 400000 → `400k`. Only formats; the backend does the maths. */
 export function formatTokens(count: number): string {
     if (count < 1000) {
         return String(count);
@@ -28,7 +25,6 @@ export function formatTokens(count: number): string {
     return `${(count / 1000).toFixed(1).replace(/\.0$/, '')}k`;
 }
 
-/** * Ring that fills with the share of the context window used (empty when unknown), like the one in Claude. */
 function ContextRing({ percent }: { percent: number | null }) {
     const radius = 7;
     const circumference = 2 * Math.PI * radius;
@@ -65,7 +61,6 @@ function ContextRing({ percent }: { percent: number | null }) {
     );
 }
 
-/** * One line of the breakdown: what it counts and how many tokens. */
 function UsageRow({ label, tokens }: { label: string; tokens: number }) {
     return (
         <div className="flex items-center justify-between text-sm">
@@ -75,7 +70,6 @@ function UsageRow({ label, tokens }: { label: string; tokens: number }) {
     );
 }
 
-/** * Button holding the ring and the share of the model's context the chat has used; hovering it shows the breakdown, and it opens or closes the session rail through `onClick`. Without usage yet the ring stays empty, so the toggle keeps its place and look. */
 export function ContextPanel({
     usage,
     className,
@@ -83,10 +77,11 @@ export function ContextPanel({
     railOpen,
 }: ContextPanelProps) {
     const percent = usage?.percent ?? null;
+    const roundedPercent = percent === null ? null : Math.round(percent);
     const contextLabel =
-        percent === null
+        roundedPercent === null
             ? t('context_panel.trigger')
-            : `${t('context_panel.trigger')} ${Math.round(percent)}%`;
+            : `${t('context_panel.trigger')} ${roundedPercent}%`;
     const label =
         railOpen === undefined
             ? t('context_panel.trigger')
@@ -100,7 +95,7 @@ export function ContextPanel({
                     variant="ghost"
                     size="sm"
                     className={cn(
-                        'gap-1.5 text-muted-foreground',
+                        'gap-1.5 text-muted-foreground transition-[color,background-color,transform] duration-150 ease-out active:scale-95 motion-reduce:transition-none motion-reduce:active:scale-100',
                         railOpen && 'bg-accent text-accent-foreground',
                         className,
                     )}
@@ -113,9 +108,9 @@ export function ContextPanel({
                     onClick={onClick}
                 >
                     <ContextRing percent={percent} />
-                    {percent !== null && (
+                    {roundedPercent !== null && (
                         <span className="text-xs tabular-nums">
-                            {Math.round(percent)}%
+                            {roundedPercent}%
                         </span>
                     )}
                 </Button>

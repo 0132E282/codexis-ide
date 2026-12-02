@@ -46,7 +46,6 @@ const MOVES: {
     },
 ];
 
-// * One row of placement cells: equal-width columns for however many cells are visible (a cell hidden with `max-sm:hidden` takes no column), inset like the label above.
 const SEGMENTED_ROW = 'grid auto-cols-fr grid-flow-col gap-1.5 px-2 pb-2';
 
 function PlacementItem({
@@ -69,9 +68,8 @@ function PlacementItem({
             role="menuitemradio"
             title={label}
             onSelect={onSelect}
-            // * A segmented cell: hover and focus keep the neutral accent, the chosen cell takes the primary color so the two never look alike.
             className={cn(
-                'group border-border h-8 justify-center rounded-md border py-0',
+                'group border-border h-8 justify-center rounded-md border py-0 transition-colors duration-150 motion-reduce:transition-none',
                 active && 'border-primary/60 bg-primary/10 focus:bg-primary/15',
                 className,
             )}
@@ -81,17 +79,13 @@ function PlacementItem({
                 className={
                     active
                         ? 'text-primary'
-                        : 'text-muted-foreground group-focus:text-accent-foreground'
+                        : 'text-muted-foreground transition-colors duration-150 group-focus:text-accent-foreground motion-reduce:transition-none'
                 }
             />
         </DropdownMenuItem>
     );
 }
 
-/**
- * The menu of a dock panel: Move (left, right, top, bottom, and Float when offered) and Fill and arrange (fill the work area, or go back beside the other panels).
- * Open in new window is shown only when the panel can move into a separate window (`onOpenWindow`).
- */
 export function PanelMenu({
     placement,
     dockedPlacement,
@@ -102,16 +96,11 @@ export function PanelMenu({
     openWindowLabelKey = 'bottom_panel.open_window',
 }: {
     placement: PanelPlacement;
-    /** The edge to return to when the panel leaves `fill`. */
     dockedPlacement: DockedPlacement;
-    /** Offers the Float choice: the panel hovers over the work area instead of taking room. */
     floatable?: boolean;
-    /** The edges offered under Move (default: all four). */
     edges?: readonly DockedPlacement[];
     onPlacementChange: (placement: PanelPlacement) => void;
-    /** Offers "Open in new window": moves the whole panel into a separate window. */
     onOpenWindow?: () => void;
-    /** Text of that item (default: the bottom panel's). */
     openWindowLabelKey?: string;
 }) {
     const filled = placement === 'fill';
@@ -119,7 +108,6 @@ export function PanelMenu({
     const [open, setOpen] = useState(false);
     const closeTimer = useRef<number | undefined>(undefined);
 
-    // * Hovering the button (or the menu) shows where the panel can go, like Claude; a short delay lets the pointer cross the gap between them.
     const hoverOpen = () => {
         window.clearTimeout(closeTimer.current);
         setOpen(true);
@@ -166,7 +154,6 @@ export function PanelMenu({
                                 active={placement === target}
                                 icon={icon}
                                 label={t(labelKey)}
-                                // * A narrow window has no room beside the editor: left and right are hidden.
                                 className={
                                     target === 'left' || target === 'right'
                                         ? 'max-sm:hidden'

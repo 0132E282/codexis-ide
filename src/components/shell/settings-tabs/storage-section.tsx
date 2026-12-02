@@ -8,7 +8,6 @@ import { Switch } from '@/components/ui/switch';
 import { t } from '@/lib/i18n';
 import type { ChatSettings } from '@/lib/ide-settings';
 
-/** Settings of where plans are kept and of the storage warnings; saved with the rest of the settings. */
 export function StorageSection({
     settings,
     onChange,
@@ -24,7 +23,7 @@ export function StorageSection({
                 htmlFor="settings-save-plans"
                 below={
                     settings.savePlansToProject && (
-                        <div className="flex flex-col gap-2">
+                        <div className="flex animate-in flex-col gap-2 duration-150 ease-out fade-in-0 slide-in-from-top-1 motion-reduce:animate-none">
                             <Label
                                 htmlFor="settings-plans-dir"
                                 className="text-sm font-medium"
@@ -63,7 +62,7 @@ export function StorageSection({
                 htmlFor="settings-storage-warnings"
                 below={
                     settings.storageWarnings && (
-                        <div className="flex flex-col gap-2">
+                        <div className="flex animate-in flex-col gap-2 duration-150 ease-out fade-in-0 slide-in-from-top-1 motion-reduce:animate-none">
                             <Label
                                 htmlFor="settings-storage-multiplier"
                                 className="text-sm font-medium"

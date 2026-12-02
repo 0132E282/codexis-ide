@@ -16,7 +16,6 @@ import {
 import type { DropPlan, SplitChat, SplitTracks } from '@/lib/split-layout';
 import { cn } from '@/lib/utils';
 
-/** Where a drop landed: the point inside the area (0 to 1 each way), whether Option/Alt was held, and the panes that area showed (the drop is planned against them, as its preview was). */
 export type SplitDrop = {
     source: SplitDragSource;
     panes: GridMember[];
@@ -25,7 +24,6 @@ export type SplitDrop = {
     append: boolean;
 };
 
-// * A project is planned as a chat not yet in the split: which of its chats it brings is only known after the drop.
 const PROJECT_PLACEHOLDER = -1;
 
 const chatOf = (source: SplitDragSource): SplitChat =>
@@ -39,7 +37,6 @@ const chatOf = (source: SplitDragSource): SplitChat =>
                 title: source.name,
             };
 
-/** The point as shares of the area (0 to 1 each way); null when it is outside or the area is not on screen. */
 const pointIn = (element: HTMLElement, x: number, y: number) => {
     const bounds = element.getBoundingClientRect();
 
@@ -60,7 +57,6 @@ const pointIn = (element: HTMLElement, x: number, y: number) => {
     };
 };
 
-/** A tile as a box of the area (its tracks sized as `tracks`, even without them), a few pixels in from the edges. */
 const boxOf = (tile: GridTile, tracks?: SplitTracks): CSSProperties => {
     const columnAt = (index: number) =>
         tracks === undefined
@@ -96,7 +92,6 @@ const keyOf = (plan: DropPlan) =>
               )
               .join('|')}`;
 
-/** The area the split screen takes: while a chat or project is dragged over it, a layer over everything in it (chat, editor, terminal) shows the tile the drop would fill, as macOS window tiling does, and the release hands the drop on. */
 export function SplitDropTarget({
     panes,
     onDrop,
@@ -106,14 +101,12 @@ export function SplitDropTarget({
     testId,
     tracks,
 }: {
-    /** The chats on screen now with their tiles; empty when the area shows no chat. */
     panes: GridMember[];
     onDrop: (drop: SplitDrop) => void;
     className?: string;
     style?: CSSProperties;
     children: ReactNode;
     testId?: string;
-    /** Track sizes when the dividers were dragged: the point is read on the resized panes, then planned on the even grid. */
     tracks?: SplitTracks;
 }) {
     const area = useRef<HTMLDivElement>(null);
@@ -121,14 +114,12 @@ export function SplitDropTarget({
         plan: DropPlan;
         key: string;
     } | null>(null);
-    // * The latest panes and handler, read by the drag listener without subscribing again on each render.
     const latest = useRef({ panes, onDrop, tracks });
 
     useEffect(() => {
         latest.current = { panes, onDrop, tracks };
     });
 
-    // * The pointer drag is followed here: the preview shows while it is over this area, and a release over it is the drop.
     useEffect(
         () =>
             subscribeSplitDrag(() => {
@@ -174,7 +165,6 @@ export function SplitDropTarget({
                 );
                 const key = keyOf(plan);
 
-                // * The pointer moves many times a second: the preview is only set again when the planned layout changes.
                 setPreview((current) =>
                     current?.key === key ? current : { plan, key },
                 );
@@ -183,7 +173,6 @@ export function SplitDropTarget({
     );
 
     const plan = preview?.plan;
-    // * A drop that keeps the tiling keeps the dragged sizes; any other lays the tracks out evenly again, as its preview shows.
     const previewTracks =
         plan !== undefined &&
         plan.kind !== 'full' &&
@@ -204,7 +193,7 @@ export function SplitDropTarget({
                 <div
                     data-testid="split-drop-overlay"
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 z-40 bg-background/40"
+                    className="pointer-events-none absolute inset-0 z-40 animate-in bg-background/40 duration-150 ease-out fade-in-0 motion-reduce:animate-none"
                 >
                     {plan.kind !== 'full' &&
                         plan.panes.map((pane) => (
@@ -239,7 +228,6 @@ export function SplitDropTarget({
                             </span>
                         </div>
                     )}
-                    {/* * Opening an item alone splits nothing: the split hints are left out. */}
                     {plan.kind !== 'open' && (
                         <div className="absolute inset-x-0 top-3 flex justify-center px-3">
                             <span className="max-w-full truncate rounded-full bg-background/95 px-3 py-1 text-xs text-muted-foreground shadow-sm">

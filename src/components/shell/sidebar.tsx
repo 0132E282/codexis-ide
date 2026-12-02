@@ -16,14 +16,12 @@ import { beginSplitDrag } from '@/lib/split-drag';
 import { cn } from '@/lib/utils';
 import { t } from '@/lib/i18n';
 
-// * Opened rarely: fetched when the browser is idle after first paint (the button shows meanwhile).
 const loadNewProjectDialog = () =>
     import('@/components/shell/new-project-dialog').then((module) => ({
         default: module.NewProjectDialog,
     }));
 const NewProjectDialog = lazy(loadNewProjectDialog);
 
-/** Lower case without accents, so "du an" finds "Dự án". */
 const plain = (text: string) =>
     text
         .normalize('NFD')
@@ -31,7 +29,6 @@ const plain = (text: string) =>
         .replace(/đ/g, 'd')
         .toLowerCase();
 
-/** Left column: brand, the saved projects (or the start-up folder while there are none) and the account footer. */
 export function Sidebar({
     projects,
     activeId,
@@ -54,38 +51,26 @@ export function Sidebar({
     compactTitlebar = false,
 }: {
     projects: Project[];
-    /** Saved project that is the open workspace, if any. */
     activeId: string | null;
-    /** Name of the folder the IDE started in; listed only while there are no saved projects. */
     startupName: string | null;
     selected: boolean;
     error: string | null;
     onSelect: (id: string) => void;
     onSelectStartup: () => void;
     onCreated: (project: Project) => void;
-    /** `null` is the startup folder shown while no project is saved: it is only hidden. */
     onRemove: (id: string | null) => void;
-    /** Conversations of the open project, the most recently used first. */
     conversations: ChatConversation[];
-    /** The conversation shown in the chat; null until it is loaded. */
     currentConversation: number | null;
     onOpenConversation: (id: number) => void;
     onDeleteConversation: (id: number) => void;
-    /** Folder of the open project; null for the start-up folder, whose chats cannot join the split screen. */
     activeRoot: string | null;
-    /** Adds a chat of the open project to the split screen (its menu item; dragging does the same with a tile picked). */
     onOpenInSplit: (root: string, conversation: number, title: string) => void;
-    /** Starts a new conversation with the AI in the open project. */
     onNewChat: () => void;
-    /** The button that folds the sidebar away; it ends up at the left edge of the sidebar header. */
     toggle?: ReactNode;
-    /** True while the native window buttons sit at the top-left (every case but fullscreen); the header then leaves room for them. */
     hasWindowButtons?: boolean;
-    /** The global compact titlebar owns the leading header row at narrow widths. */
     compactTitlebar?: boolean;
 }) {
     const [query, setQuery] = useState('');
-    // * The project whose conversations the person folded by clicking it again; undefined: none (null is the start-up folder).
     const [foldedId, setFoldedId] = useState<string | null | undefined>(
         undefined,
     );
@@ -98,6 +83,7 @@ export function Sidebar({
 
         return () => window.clearTimeout(timer);
     }, []);
+
     const needle = plain(query.trim());
     const runningRoots = useRunningRoots();
     const rows: { id: string | null; name: string; folders?: string[] }[] =
@@ -120,7 +106,6 @@ export function Sidebar({
             aria-label={t('sidebar.sidebar')}
             className="flex w-full min-w-0 shrink-0 flex-col border-r border-sidebar-border bg-sidebar"
         >
-            {/* * The native window buttons are always shown at the top-left, so the sidebar toggle starts after them. */}
             {!compactTitlebar && (
                 <div
                     className={cn(
@@ -181,7 +166,6 @@ export function Sidebar({
                 {visible.map((row) => {
                     const active = selected && row.id === activeId;
                     const folded = foldedId === row.id;
-                    // * A saved project can be dragged onto the main area: it brings its latest chat into the split screen.
                     const projectRoot = row.folders?.[0];
 
                     return (
@@ -201,7 +185,6 @@ export function Sidebar({
                                         }
                                     }}
                                     onClick={() => {
-                                        // * Clicking the open project again folds or unfolds its conversations.
                                         if (active) {
                                             setFoldedId(
                                                 folded ? undefined : row.id,
@@ -219,7 +202,7 @@ export function Sidebar({
                                         }
                                     }}
                                     className={cn(
-                                        'flex min-h-9 w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                                        'flex min-h-9 w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm transition-colors duration-150 ease-out hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none',
                                         active &&
                                             'relative bg-sidebar-accent text-sidebar-accent-foreground hover:bg-sidebar-accent before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-r before:bg-primary',
                                     )}
@@ -276,19 +259,19 @@ export function Sidebar({
                                             'sidebar.remove_from_list_the',
                                         )}
                                         onClick={() => onRemove(row.id)}
-                                        className="absolute top-1/2 right-1.5 -translate-y-1/2 text-muted-foreground opacity-40 transition-opacity group-hover/project:opacity-100 hover:text-destructive focus-visible:opacity-100"
+                                        className="absolute top-1/2 right-1.5 -translate-y-1/2 text-muted-foreground opacity-40 transition-opacity duration-150 group-hover/project:opacity-100 hover:text-destructive focus-visible:opacity-100 motion-reduce:transition-none"
                                     >
                                         <Trash2 aria-hidden="true" />
                                     </Button>
                                 )}
                             </div>
                             {active && !folded && (
-                                <div className="min-w-0">
+                                <div className="min-w-0 animate-in duration-150 ease-out fade-in slide-in-from-top-1 motion-reduce:animate-none">
                                     <div className="ml-4 border-l border-sidebar-border py-0.5 pl-2">
                                         <button
                                             type="button"
                                             onClick={onNewChat}
-                                            className="flex min-h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                            className="flex min-h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-muted-foreground transition-colors duration-150 hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none"
                                         >
                                             <Plus
                                                 aria-hidden="true"

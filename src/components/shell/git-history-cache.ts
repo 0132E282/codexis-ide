@@ -12,7 +12,6 @@ const MAX_CACHED_DIFFS = 60;
 
 export type CachedPage = { commits: GitCommit[]; hasMore: boolean };
 
-// * Kept for the session so closing, reopening or switching the tab shows the last list at once while a fresh one is read; commits, their files and diffs never change once made, so only the lists and the branch data are dropped when a checkout, merge or pull happens.
 export const pageCache = new Map<string, CachedPage>();
 export const branchesCache = new Map<string, GitBranchesInfo>();
 export const compareCache = new Map<string, GitBranchCompare>();
@@ -46,7 +45,6 @@ export function describeError(error: unknown): string {
     return typeof error === 'string' ? error : t('common.something_went_wrong');
 }
 
-/** What one request of the pane is doing: nothing yet, running, done, or failed with the backend's message. */
 export type Request<Value> =
     | { state: 'loading' }
     | { state: 'done'; value: Value }

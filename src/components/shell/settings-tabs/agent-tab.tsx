@@ -28,7 +28,6 @@ const columns: ToolColumn<ToolEntry>[] = [
 ];
 const name = (row: ToolEntry) => row.name;
 
-/** Settings tab "Agent": read-only table of the agents of the open project and this machine. */
 export function AgentTab() {
     return (
         <ToolTable

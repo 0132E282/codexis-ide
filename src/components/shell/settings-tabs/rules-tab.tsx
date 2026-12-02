@@ -26,7 +26,6 @@ const columns: ToolColumn<RuleFile>[] = [
 ];
 const name = (row: RuleFile) => row.name;
 
-/** Settings tab "Rules": read-only list of rule files of the open project and this machine. */
 export function RulesTab() {
     return (
         <ToolTable

@@ -48,7 +48,6 @@ import type { AgentCli, AgentSelection, Subagent } from '@/lib/ide';
 import { ideSettings, SETTINGS_SAVED_EVENT } from '@/lib/ide-settings';
 import { t } from '@/lib/i18n';
 
-// * The chat can be dragged this wide at most, so the file beside it keeps the larger share.
 const CHAT_MAX_WIDTH = 560;
 const IS_MAC =
     typeof navigator !== 'undefined' &&
@@ -71,7 +70,6 @@ function ShortcutKeys({ keys }: { keys: string[] }) {
     );
 }
 
-/** Settings shared by the chats of the grid: set once in the row under the grid, they replace the ones each chat keeps for itself. */
 export type SharedChatOptions = {
     modes: Record<AgentCli, string>;
     agentTeam: boolean;
@@ -81,10 +79,8 @@ export type SharedChatOptions = {
 
 const NO_PROJECTS: { root: string; name: string }[] = [];
 
-// * The chat has no project row above the box.
 const clearNoProject = () => undefined;
 
-/** Chat with an AI CLI in the open project: each message is one CLI turn, and the CLI's session id keeps the conversation going. Turns and session ids are saved per workspace, so reopening it continues the same CLI conversation. */
 export function ChatPanel({
     root,
     fill,
@@ -116,63 +112,34 @@ export function ChatPanel({
     projects = NO_PROJECTS,
     acceptsRemote = false,
 }: {
-    /** The open pane takes the messages the phone app sends; the others ignore them. */
     acceptsRemote?: boolean;
-    /** Saved projects (folder + name): the ones other than this chat's can be added to a turn. */
     projects?: { root: string; name: string }[];
-    /** Folder of the project this chat belongs to: every command of the panel is addressed to it, so it keeps working while another project is open. */
     root: string;
     fill: boolean;
-    /** The chat folds away once squeezed too narrow; by default only when it is not filling (its width is its own). */
     canCollapse?: boolean;
-    /** Counter bumped to start a new conversation (ignored while a turn is running). */
     newChat: number;
-    /** Conversation picked in the sidebar (ignored while a turn is running). */
     openConversation: { id: number; n: number } | null;
-    /** Told which conversation is open, when it is loaded or started. */
     onConversation: (id: number) => void;
-    /** Told when a turn was saved, so the list can be read again. */
     onChanged: () => void;
-    /** Told which sub-agents the AI has started in the running turn (empty when none). */
     onSubagents: (subagents: Subagent[]) => void;
-    /** Told the plan the AI wrote in the open conversation, when it is loaded or a turn writes a new one (null: none). */
-    /** Told the context usage of the open conversation whenever it changes (null: none reported yet), for the session rail. */
     onContext?: (usage: ContextUsage | null) => void;
-    /** Told the prompts of the turns that are running, whenever that list changes. */
     onRunningPrompts?: (prompts: string[]) => void;
-    /** Closed by dragging the editor columns over it: hidden, but still mounted so a running turn goes on. */
     collapsed: boolean;
-    /** Laid above the top of the message box (the session rail popup). */
     popup?: ReactNode;
-    /** Opens (or closes) the session rail popup: the context ring and `/context` call it. */
     onOpenRail?: () => void;
-    /** Told when the editor columns have squeezed the chat narrower than it can be used; the app then closes it. */
     onTooNarrow: () => void;
-    /** The sub-agent picked in the sidebar: the chat shows what it is doing instead of the conversation. */
     viewSubagent: string | null;
-    /** A file double-clicked in the tree: it joins the attachments of the message. */
     attachFile: { path: string; n: number } | null;
-    /** A message a button outside the chat asked it to send (`n` changes on every request). */
     sendRequest?: { text: string; n: number } | null;
-    /** The file selected in the file tree (path inside the project): it shows as a chip above the message box and goes with the message. */
     selectedFile?: string | null;
-    /** Back from the view of a sub-agent to the conversation. */
     onLeaveSubagent: () => void;
-    /** Button at the left end of the bar at the top of the chat (folds the sidebar). */
     headerStart?: ReactNode;
-    /** Buttons for the right end of that bar (branch, editor, terminal). */
     headerActions?: ReactNode;
-    /** Mounts the active workspace header in the app titlebar instead of above the chat. */
     headerPortalTarget?: HTMLElement;
-    /** False in the chat grid, where one bar above all the chats stands in for the bar of each. */
     showHeader?: boolean;
-    /** Chat grid: the settings come from the one row under the grid, and the chat shows no row of its own. */
     sharedOptions?: SharedChatOptions;
-    /** Reports the selected AI and model to the enclosing workspace. */
     onSelectionChange?: (selection: AgentSelection) => void;
-    /** Opens the workspace terminal from the welcome shortcuts. */
     onOpenTerminal?: () => void;
-    /** Opens the file viewer's Changes view when the host provides it. */
     onOpenChanges?: () => void;
 }) {
     const [text, setText] = useState('');
@@ -188,6 +155,14 @@ export function ChatPanel({
     const restoredConversation = useRef(false);
     const userSelectedWorktree = useRef(false);
     const seenNewChat = useRef(newChat);
+    const resetToDefaults = useStableCallback(() => {
+        restoredConversationCli.current = false;
+        userSelectedCli.current = false;
+        restoredConversation.current = false;
+        userSelectedWorktree.current = false;
+        setCli(defaultCli.current);
+        setWorktree(defaultWorktree.current);
+    });
 
     useEffect(() => {
         let isInitialLoad = true;
@@ -263,20 +238,11 @@ export function ChatPanel({
         }
 
         seenNewChat.current = newChat;
-        restoredConversationCli.current = false;
-        userSelectedCli.current = false;
-        restoredConversation.current = false;
-        userSelectedWorktree.current = false;
-        setCli(defaultCli.current);
-        setWorktree(defaultWorktree.current);
-    }, [newChat]);
-    // * The model is picked per CLI; none means the CLI's own default.
+        resetToDefaults();
+    }, [newChat, resetToDefaults]);
     const [models, setModels] = useState<Partial<Record<AgentCli, string>>>({});
     const [ownModes, setModes] = useState(DEFAULT_MODES);
-    // * Claude only: experimental agent teams.
     const [ownAgentTeam, setAgentTeam] = useState(false);
-    // * Worktree: the turns run on their own git branch, in a copy of the project; off by default.
-    // * Other projects the AI may also work in; kept for the whole chat, changed between messages.
     const [ownExtraRoots, setExtraRoots] = useState<string[]>([]);
     const modes = sharedOptions?.modes ?? ownModes;
     const mode = modes[cli];
@@ -292,7 +258,6 @@ export function ChatPanel({
         () => reportSelection({ cli, model: selectedModel }),
         [cli, selectedModel, reportSelection],
     );
-    // * Names this chat among the chats of the grid: only the one in use reads its answers aloud.
     const chatId = useId();
     const bottom = useRef<HTMLDivElement>(null);
     const section = useRef<HTMLElement>(null);
@@ -304,7 +269,6 @@ export function ChatPanel({
         'x',
         'trailing',
     );
-    // * The open conversation, so a pasted picture is kept in the database with it.
     const conversationId = useRef<number | undefined>(undefined);
     const getConversationId = useCallback(() => conversationId.current, []);
     const attachmentState = useAttachments(
@@ -335,7 +299,6 @@ export function ChatPanel({
     const runningSubagentCount = subagents.filter(
         (agent) => !agent.done,
     ).length;
-    // * Only a finished answer: the speaker button reads it, and the message box is not redrawn for every streamed piece.
     let lastAnswer = '';
 
     for (let index = turns.length - 1; index >= 0; index--) {
@@ -353,7 +316,6 @@ export function ChatPanel({
 
     useEffect(() => reportContext(context), [context, reportContext]);
 
-    // * Joined text as the key: a streamed piece changes `turns` but not which prompts run, so nothing is reported then.
     const reportRunningPrompts = useStableCallback((prompts: string[]) =>
         onRunningPrompts?.(prompts),
     );
@@ -397,17 +359,11 @@ export function ChatPanel({
         switch (command) {
             case 'clear':
                 if (session.startNewChat()) {
-                    restoredConversationCli.current = false;
-                    userSelectedCli.current = false;
-                    restoredConversation.current = false;
-                    userSelectedWorktree.current = false;
-                    setCli(defaultCli.current);
-                    setWorktree(defaultWorktree.current);
+                    resetToDefaults();
                 }
 
                 break;
             case 'compact':
-                // * The Claude CLI compacts the session it resumes; another AI has no such command.
                 if (cli === 'claude') {
                     sendPrompt('/compact');
                 }
@@ -428,7 +384,6 @@ export function ChatPanel({
         }
     });
 
-    // * The list follows the answer only while the person is at (or near) the bottom: scrolling up to read stays where it is instead of being pulled down on every new word. Sending a message goes back to the bottom.
     const followEnd = useRef(true);
     const turnCount = useRef(0);
 
@@ -461,7 +416,6 @@ export function ChatPanel({
 
         followEnd.current = true;
 
-        // * One scroll per frame, however many words arrived; a new message glides down, the words of an answer follow without delay.
         const frame = requestAnimationFrame(() =>
             list.scrollTo({
                 top: list.scrollHeight,
@@ -472,7 +426,6 @@ export function ChatPanel({
         return () => cancelAnimationFrame(frame);
     }, [turns]);
 
-    // * A picked file goes into the message as `@path`: both CLIs read the file from that path.
     const addFiles = useCallback(
         () =>
             void pickFiles().then((paths) => {
@@ -488,7 +441,6 @@ export function ChatPanel({
         [],
     );
 
-    // * A message asked for from outside (the plans list) is sent once per request; one that was already there when the chat mounted is not.
     const seenSendRequest = useRef(sendRequest);
 
     useEffect(() => {
@@ -498,7 +450,7 @@ export function ChatPanel({
         }
     }, [sendRequest, sendPrompt]);
 
-    // * Stable, so the message box (memoised) does not re-render on every streamed piece of an answer.
+    // * Stable so the memoised composer skips re-rendering on every streamed piece.
     const send = useStableCallback(() => {
         sendFromComposer(
             [
@@ -563,7 +515,6 @@ export function ChatPanel({
         return () => window.removeEventListener('keydown', onKeyDown);
     }, [acceptsRemote, isNewEmptyChat, onOpenTerminal, openChanges]);
 
-    // * The choices the last, finished turn waits for an answer to: a popup above the message box (closed by the card itself), not part of the thread.
     const lastTurn = turns[turns.length - 1];
     const pendingChoices = useMemo(
         () =>
@@ -572,19 +523,23 @@ export function ChatPanel({
                 : findChoices(lastTurn.answer),
         [lastTurn],
     );
-    const choicesPopup =
-        pendingChoices !== null && viewSubagent === null ? (
-            <div className="absolute inset-x-0 bottom-full z-30 mb-2">
-                <ChoiceCard
-                    key={lastTurn.id}
-                    floating
-                    choices={pendingChoices}
-                    interactive
-                    answer={null}
-                    onChoose={choose}
-                />
-            </div>
-        ) : null;
+    const lastTurnId = lastTurn?.id;
+    const choicesPopup = useMemo(
+        () =>
+            pendingChoices !== null && viewSubagent === null ? (
+                <div className="absolute inset-x-0 bottom-full z-30 mb-2 animate-in duration-150 ease-out fade-in-0 slide-in-from-bottom-1 motion-reduce:animate-none">
+                    <ChoiceCard
+                        key={lastTurnId}
+                        floating
+                        choices={pendingChoices}
+                        interactive
+                        answer={null}
+                        onChoose={choose}
+                    />
+                </div>
+            ) : null,
+        [pendingChoices, viewSubagent, lastTurnId, choose],
+    );
 
     const projectName =
         projects.find((project) => project.root === root)?.name ??
@@ -658,7 +613,7 @@ export function ChatPanel({
             onStop={stopTurns}
             onCommand={runCommand}
             cli={cli}
-            model={models[cli] ?? null}
+            model={selectedModel}
             onChoose={chooseModel}
             onAddFiles={addFiles}
             attachments={attachments}
@@ -714,9 +669,8 @@ export function ChatPanel({
                 'relative flex min-h-0 flex-col bg-background',
                 collapsed
                     ? 'hidden'
-                    : // * Shown again: it fades in from the side (the section stays mounted, display none to flex restarts the animation).
+                    : // * display none to flex restarts the animation.
                       'animate-in fade-in-0 slide-in-from-left-6 duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:animate-none',
-                // * The chat gives way: when the editor or the file column is dragged out to the full width it shrinks away (and clips) instead of pushing the sidebar off the screen.
                 fill
                     ? 'max-w-full min-w-0 flex-1'
                     : 'max-w-full min-w-0 border-r border-sidebar-border',

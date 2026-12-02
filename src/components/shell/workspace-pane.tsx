@@ -5,12 +5,13 @@ import {
     Terminal,
     type LucideIcon,
 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CodeViewer } from '@/components/code-viewer';
 import type { InlineAnswer } from '@/components/ai-chat/inline-ask';
 import { LocalBranchPopover } from '@/components/ai-chat/branch-popover';
 import { ChatHeaderActions } from '@/components/shell/chat-header-actions';
 import { ChatPanel } from '@/components/shell/chat-panel';
+import { useStableCallback } from '@/components/shell/chat/use-stable-callback';
 import { useSideChat } from '@/components/shell/chat/use-side-chat';
 import { DockLayout } from '@/components/shell/dock-layout';
 import type { DockPanel } from '@/components/shell/dock-layout';
@@ -36,8 +37,7 @@ import {
 
 type MobileWorkspaceTab = 'chat' | 'files' | 'changes' | 'terminal';
 
-// * The viewer's "Hỏi AI về đoạn này" box: the Claude CLI answers about the picked lines, run in the project's folder.
-const askAssistant =
+export const askAssistant =
     (root: string) =>
     async (
         reference: {
@@ -57,18 +57,35 @@ const askAssistant =
         ).data;
 
 const noViewerChange = () => undefined;
+const NO_CHANGES: never[] = [];
 
-/** The last two folders of a path, after an ellipsis: "…/developers/project". */
+const MOBILE_TABS: {
+    id: MobileWorkspaceTab;
+    icon: LucideIcon;
+    labelKey: string;
+}[] = [
+    { id: 'chat', icon: MessageSquare, labelKey: 'workspace_pane.mobile_chat' },
+    { id: 'files', icon: Files, labelKey: 'workspace_pane.mobile_files' },
+    {
+        id: 'changes',
+        icon: GitCompareArrows,
+        labelKey: 'workspace_pane.mobile_changes',
+    },
+    {
+        id: 'terminal',
+        icon: Terminal,
+        labelKey: 'workspace_pane.mobile_terminal',
+    },
+];
+
 const shortPath = (path: string) => {
     const folders = path.split(/[\\/]/).filter(Boolean);
 
     return folders.length <= 2 ? path : `…/${folders.slice(-2).join('/')}`;
 };
 
-// * Projects whose chat was already shown again in this run.
 const REOPENED_CHATS = new Set<string>();
 
-/** The chat and the code viewer of one project. */
 export function WorkspacePane({
     pane,
     state,
@@ -87,29 +104,21 @@ export function WorkspacePane({
 }: {
     pane: Pane;
     state: PaneState;
-    /** The pane of the open project: the only one that accepts the phone's messages. */
     active: boolean;
-    /** The global titlebar slot for the active chat's project and workspace controls. */
     titlebarTarget?: HTMLElement;
     projects: { root: string; name: string }[];
-    /** The phone-pairing dialog is open (the rail's Remote Control switch follows it). */
     phoneOpen: boolean;
-    /** The code side of this project is in a window of its own: the file buttons bring that window forward instead of showing files here. */
     codeDetached: boolean;
     onFocusCodeWindow: () => void;
-    /** Opens a new terminal tab (the empty chat's quick action, Cmd/Ctrl+T). */
     onNewTerminal: () => void;
-    /** Shows a terminal tab of the project (the narrow layout's Terminal button). */
     onShowTerminal: () => void;
     onOpenSettings: () => void;
     onOpenPhone: () => void;
     onOpenInVscode: () => void;
     onPatch: (key: string, change: Partial<PaneState>) => void;
-    /** Opens the history of this file of the project in the right pane. */
     onShowHistory: (path?: string) => void;
     onRefreshConversations: (root: string) => void;
 }) {
-    // * Kept here, not in the pane state: it follows the pane (which stays mounted) and nothing else needs it.
     const [sideChatOpen, setSideChatOpen] = useState(false);
     const [mobileTab, setMobileTab] = useState<MobileWorkspaceTab>('chat');
     const [isNarrowViewport, setIsNarrowViewport] = useState(false);
@@ -121,9 +130,7 @@ export function WorkspacePane({
     });
     const sideChat = useSideChat(pane.root);
     const sideChatPlacement = usePanelPlacement('side-chat', 'bottom');
-    // * The session rail: open or not, the context usage the chat reports, a counter bumped when a turn was saved (the rail reads files, branch and pull request again) and the file the rail asked the viewer to open.
     const [railOpen, setRailOpen] = useState(false);
-    // * Left of the editor moves the whole file area (tree and editor, with the side chat under them) in front of the main chat.
     const treePlacement = usePanelPlacement('file-tree', 'left');
     const [railContext, setRailContext] = useState<ContextUsage | null>(null);
     const [railRefresh, setRailRefresh] = useState(0);
@@ -132,9 +139,7 @@ export function WorkspacePane({
         path: string;
         id: number;
     } | null>(null);
-    // * Bumped by the card of changed files in the chat: the viewer then switches to its Changes view.
     const [changesRequest, setChangesRequest] = useState(0);
-    // * A plan picked in the Plans tab opens in the viewer, like a file the rail asked for.
     const [seenOpenFile, setSeenOpenFile] = useState(state.openFile);
 
     if (state.openFile !== seenOpenFile) {
@@ -151,26 +156,26 @@ export function WorkspacePane({
         }
     }
 
-    // * The whole file area (tree and editor) is folded away: it stays mounted, so its tabs and unsaved edits come back as they were.
-    // * The code side in a window of its own counts as hidden here, whatever the stored flag says.
     const filesHidden = state.filesHidden || codeDetached;
-    // * The tree is closed from its own header: no strip is left for it, the file button (or Cmd/Ctrl+Shift+Y) opens it again.
     const [treeClosed, setTreeClosed] = useState(false);
-    const changesViewer = {
-        open: () => {
-            if (codeDetached) {
-                onFocusCodeWindow();
+    const openChangesViewer = useStableCallback(() => {
+        if (codeDetached) {
+            onFocusCodeWindow();
 
-                return;
-            }
+            return;
+        }
 
-            setChangesRequest((count) => count + 1);
+        setChangesRequest((count) => count + 1);
 
-            if (filesHidden) {
-                onPatch(pane.key, { filesHidden: false });
-            }
-        },
-    };
+        if (filesHidden) {
+            onPatch(pane.key, { filesHidden: false });
+        }
+    });
+    // * Stable value: a new one re-renders every changed-files card inside the memoised turns.
+    const changesViewer = useMemo(
+        () => ({ open: openChangesViewer }),
+        [openChangesViewer],
+    );
     const sendReviewNote = (path: string, note: string) => {
         if (!active) {
             return;
@@ -233,7 +238,6 @@ export function WorkspacePane({
         }
     };
 
-    // * Requests from the titlebar "+" menu: the Changes view, the side chat.
     // * An effect, not during render: opening the Changes view also tells the app to show the files.
     const seenChangesShown = useRef(state.changesShown);
 
@@ -253,7 +257,6 @@ export function WorkspacePane({
         setSideChatOpen(true);
     }
 
-    // * The titlebar strip lists the viewer's open files and marks them by git status; the chat's tab names its AI and model.
     const reportFiles = useCallback(
         (tabs: string[], preview: string | null) =>
             reportViewerFiles(pane.root, tabs, preview),
@@ -279,14 +282,12 @@ export function WorkspacePane({
     }, [pane.root, state.conversation, aiSelection]);
 
     const toggleRail = () => setRailOpen((open) => !open);
-    // * Alone: no file shown and the main chat folded away, so the side chat takes the whole area; any panel coming back puts it in its column again.
     const sideChatAlone =
         sideChatOpen && !state.editorVisible && state.chatCollapsed;
     const isChatCollapsed =
         state.chatCollapsed &&
         !filesHidden &&
         (state.editorVisible || sideChatOpen);
-    // * The chat is shown again when the app starts: a chat folded away in an earlier run (squeezed out by a wide file) must not stay gone. Once per project and run, so a chat folded on purpose stays folded afterwards.
     useEffect(() => {
         if (REOPENED_CHATS.has(pane.key)) {
             return;
@@ -300,7 +301,6 @@ export function WorkspacePane({
         // eslint-disable-next-line react-hooks/exhaustive-deps -- only on the first mount of a project
     }, []);
 
-    // * Cmd/Ctrl+; opens and closes the side chat of the open project.
     useEffect(() => {
         if (!active) {
             return;
@@ -335,7 +335,6 @@ export function WorkspacePane({
         />
     );
 
-    // * The session rail is a popup over the main chat, above the row under the message box.
     const railPopup =
         active && railOpen ? (
             <RailPopup onClose={() => setRailOpen(false)}>
@@ -360,7 +359,6 @@ export function WorkspacePane({
                     }}
                     onShowHistory={() => onShowHistory()}
                     onClearContext={() => {
-                        // * A new chat starts without the history, so the old context is no longer sent; the old chat stays in the list.
                         onPatch(pane.key, {
                             newChat: state.newChat + 1,
                             chatCollapsed: false,
@@ -375,10 +373,8 @@ export function WorkspacePane({
     const dockPanels: DockPanel[] = [
         {
             id: 'side-chat',
-            // * Alone: the side chat takes the whole area, whatever edge it was set to.
             placement: sideChatAlone ? 'fill' : sideChatPlacement.placement,
             open: sideChatOpen,
-            // * Default: under the file area (editor and tree), about 40% of the window height, never under the main chat.
             underTrailing: true,
             size: Math.round(window.innerHeight * 0.4),
             content: (
@@ -406,7 +402,6 @@ export function WorkspacePane({
         },
     ];
 
-    // * The branch and the folder sit in the file tree's toolbar, next to its tools; the folder gives way first.
     const treeToolbarInfo = (
         <>
             <LocalBranchPopover root={pane.root} />
@@ -429,41 +424,14 @@ export function WorkspacePane({
                 aria-label={t('workspace_pane.mobile_navigation')}
                 className="flex shrink-0 gap-1 overflow-x-auto border-b border-sidebar-border bg-sidebar/70 p-1 min-[601px]:h-9 min-[901px]:hidden"
             >
-                {(
-                    [
-                        {
-                            id: 'chat',
-                            icon: MessageSquare,
-                            label: t('workspace_pane.mobile_chat'),
-                        },
-                        {
-                            id: 'files',
-                            icon: Files,
-                            label: t('workspace_pane.mobile_files'),
-                        },
-                        {
-                            id: 'changes',
-                            icon: GitCompareArrows,
-                            label: t('workspace_pane.mobile_changes'),
-                        },
-                        {
-                            id: 'terminal',
-                            icon: Terminal,
-                            label: t('workspace_pane.mobile_terminal'),
-                        },
-                    ] satisfies {
-                        id: MobileWorkspaceTab;
-                        icon: LucideIcon;
-                        label: string;
-                    }[]
-                ).map((tab) => (
+                {MOBILE_TABS.map((tab) => (
                     <button
                         key={tab.id}
                         type="button"
                         aria-pressed={mobileTab === tab.id}
                         onClick={() => selectMobileTab(tab.id)}
                         className={cn(
-                            'flex min-h-11 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring min-[601px]:min-h-7',
+                            'flex min-h-11 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium text-muted-foreground transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring min-[601px]:min-h-7',
                             mobileTab === tab.id &&
                                 'bg-accent text-accent-foreground',
                         )}
@@ -472,13 +440,12 @@ export function WorkspacePane({
                             aria-hidden="true"
                             className="size-4 shrink-0"
                         />
-                        <span className="truncate">{tab.label}</span>
+                        <span className="truncate">{t(tab.labelKey)}</span>
                     </button>
                 ))}
             </nav>
             <DockLayout
                 panels={dockPanels}
-                // * The file and change columns have their own width (dragged) and the chat takes the rest; with the chat folded away they take it all.
                 trailingGrows={
                     state.editorVisible && state.chatCollapsed && !filesHidden
                 }
@@ -504,35 +471,32 @@ export function WorkspacePane({
                             chatCollapsed={state.chatCollapsed}
                             active={active}
                             treePlacement={treePlacement}
-                            // * The app titlebar sits above the pane, so the native window buttons never cover the tree.
                             hasWindowButtons={false}
                             treeToolbarInfo={treeToolbarInfo}
                             tabsEnd={
                                 state.chatCollapsed ? (
-                                    <>
-                                        <Button
-                                            type="button"
-                                            variant="ghost"
-                                            size="icon-sm"
-                                            aria-label={t(
-                                                'workspace_pane.open_chat_panel',
-                                            )}
-                                            title={t(
-                                                'workspace_pane.open_chat_panel',
-                                            )}
-                                            onClick={() =>
-                                                onPatch(pane.key, {
-                                                    chatCollapsed: false,
-                                                })
-                                            }
-                                            className="text-muted-foreground"
-                                        >
-                                            <MessageSquare
-                                                aria-hidden="true"
-                                                className="size-5"
-                                            />
-                                        </Button>
-                                    </>
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon-sm"
+                                        aria-label={t(
+                                            'workspace_pane.open_chat_panel',
+                                        )}
+                                        title={t(
+                                            'workspace_pane.open_chat_panel',
+                                        )}
+                                        onClick={() =>
+                                            onPatch(pane.key, {
+                                                chatCollapsed: false,
+                                            })
+                                        }
+                                        className="text-muted-foreground"
+                                    >
+                                        <MessageSquare
+                                            aria-hidden="true"
+                                            className="size-5"
+                                        />
+                                    </Button>
                                 ) : undefined
                             }
                             onAttachFile={(path) =>
@@ -548,7 +512,7 @@ export function WorkspacePane({
                             repo={`local:${pane.root}`}
                             repos={[`local:${pane.root}`]}
                             onViewRepo={noViewerChange}
-                            changes={[]}
+                            changes={NO_CHANGES}
                             assistant={{ name: 'Codexis' }}
                             aiSelection={aiSelection}
                             onInlineAsk={askAssistant(pane.root)}
@@ -557,7 +521,6 @@ export function WorkspacePane({
                             onActiveFile={(file) =>
                                 onPatch(pane.key, { activeFile: file })
                             }
-                            // * With no editor, the chat is shown despite a stored collapsed flag; opening a file must keep that visible layout.
                             onFilesReport={reportFiles}
                             onGitChanges={reportChanges}
                             closeRequest={state.closeFile}

@@ -32,8 +32,6 @@ import { CHAT_PROMPT_MAX_LENGTH } from '@/lib/limits';
 export { MODES, pastedPaths };
 export type { Attachment };
 
-/** Message box of the chat. Typing, picking the CLI and sending work; attachments, optimise, read aloud and recording are shown but disabled. */
-// * Memoised: the chat re-renders on every streamed piece of an answer, and the box (menus, suggestions) has nothing new to show then.
 export const Composer = memo(function Composer({
     project,
     onClearProject,
@@ -59,48 +57,30 @@ export const Composer = memo(function Composer({
     freshAnswer,
     popup,
 }: {
-    /** Name of the project the conversation is attached to (null: none). */
     project: string | null;
     onClearProject: () => void;
-    /** Existing project and execution controls shown above the message surface. */
     topControls?: ReactNode;
-    /** Bumped when the welcome action focuses the composer. */
     focusRequest?: number;
     value: string;
     onChange: (value: string) => void;
     onSubmit: () => void;
-    /** A turn is running: switching CLI and the other controls wait for it; sending does not (a message sent meanwhile starts its own turn if a sub-agent works, else it waits for the turn). */
     busy: boolean;
-    /** Messages sent while a turn runs that wait for it (shown above the box), and the button that drops them. */
-    /** Ctrl+C while a turn runs: stops it. */
     onStop: () => void;
-    /** A message that is just a built-in command (`/clear`) runs it instead of being sent. */
     onCommand: (command: BuiltinCommand) => void;
     cli: AgentCli;
-    /** Model of the chosen CLI (null: its default). */
     model: string | null;
-    /** A model picked under one of the CLIs: picks that CLI and that model together. */
     onChoose: (cli: AgentCli, model: string | null) => void;
-    /** * The "+" button: the host lets the person pick files to add to the message. */
     onAddFiles: () => void;
     attachments: Attachment[];
-    /** Why the last pasted item was refused (null: none). */
     attachError: string | null;
-    /** Images or files pasted into the box. */
     onPasteFiles: (files: File[]) => void;
-    /** Paths of files on disk pasted as text. */
     onPastePaths: (paths: string[]) => void;
-    /** Code copied from the editor was pasted: `path:start-end`, shown as a chip. */
     onPasteReference: (reference: string) => void;
     onRemoveAttachment: (id: string) => void;
-    /** The assistant's last finished answer (markdown): the speaker button reads it aloud. */
     lastAnswer: string;
-    /** An answer that finished just now in this chat (not one loaded from the history): voice replies read it. */
     freshAnswer: { id: string; text: string } | null;
-    /** Laid above the top of the message box (the session rail popup). */
     popup?: ReactNode;
 }) {
-    // * Dictation: each final phrase is appended to what is typed (the ref keeps two phrases in a row from overwriting each other).
     const typed = useRef(value);
 
     typed.current = value;
@@ -119,7 +99,6 @@ export const Composer = memo(function Composer({
     const reading = useSpeechOutput(lastAnswer);
     const voiceReply = useVoiceReply();
     const { speak: speakReply, stop: stopReading } = reading;
-    // * Each fresh answer is looked at once; with voice replies off it is only marked as seen, so turning them on later does not read it.
     const seenAnswer = useRef<string | null>(null);
 
     useEffect(() => {
@@ -134,9 +113,12 @@ export const Composer = memo(function Composer({
         }
     }, [freshAnswer, voiceReply, speakReply]);
 
-    const { listening, failed: dictationFailed } = dictation;
+    const {
+        listening,
+        failed: dictationFailed,
+        stop: stopDictation,
+    } = dictation;
 
-    // * With voice replies on, the wave follows the microphone while dictating (the level is simulated without the permission).
     useEffect(() => {
         if (!voiceReply) {
             return;
@@ -148,9 +130,6 @@ export const Composer = memo(function Composer({
             void followMicrophone(false);
         };
     }, [voiceReply, listening]);
-
-    // * Escape stops listening and reading, whatever has the focus.
-    const { stop: stopDictation } = dictation;
 
     useEffect(() => {
         if (!listening && !reading.active) {
@@ -169,6 +148,7 @@ export const Composer = memo(function Composer({
         return () => window.removeEventListener('keydown', onKey);
     }, [listening, reading.active, stopDictation, stopReading]);
 
+    const canSend = value.trim() !== '' || attachments.length > 0;
     const submit = (event: FormEvent) => {
         event.preventDefault();
 
@@ -182,9 +162,8 @@ export const Composer = memo(function Composer({
             return;
         }
 
-        if (value.trim() !== '' || attachments.length > 0) {
-            dictation.stop();
-            // * A new message ends the reading of the old answer.
+        if (canSend) {
+            stopDictation();
             stopReading();
             onSubmit();
         }
@@ -235,7 +214,7 @@ export const Composer = memo(function Composer({
                     reading={reading.active}
                     failed={!listening && !reading.active}
                     onClose={() => {
-                        dictation.stop();
+                        stopDictation();
 
                         if (reading.active) {
                             reading.stop();
@@ -247,36 +226,33 @@ export const Composer = memo(function Composer({
             )}
             {project !== null && (
                 <div className="mb-2 flex items-center gap-2">
-                    <>
-                        <span className="flex h-9 items-center gap-2 rounded-md bg-card px-3 text-sm">
-                            <Folder
-                                aria-hidden="true"
-                                className="size-4 shrink-0 text-muted-foreground"
-                            />
-                            <span className="truncate">{project}</span>
-                            <button
-                                type="button"
-                                aria-label={t('composer.deselect_project')}
-                                onClick={onClearProject}
-                                className="rounded-sm text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                            >
-                                <X aria-hidden="true" className="size-3.5" />
-                            </button>
-                        </span>
-                        <Inert
-                            label={t('composer.add_project')}
-                            className="text-muted-foreground"
+                    <span className="flex h-9 items-center gap-2 rounded-md bg-card px-3 text-sm">
+                        <Folder
+                            aria-hidden="true"
+                            className="size-4 shrink-0 text-muted-foreground"
+                        />
+                        <span className="truncate">{project}</span>
+                        <button
+                            type="button"
+                            aria-label={t('composer.deselect_project')}
+                            onClick={onClearProject}
+                            className="rounded-sm text-muted-foreground transition-colors duration-150 hover:text-foreground motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                         >
-                            <Plus aria-hidden="true" />
-                        </Inert>
-                    </>
+                            <X aria-hidden="true" className="size-3.5" />
+                        </button>
+                    </span>
+                    <Inert
+                        label={t('composer.add_project')}
+                        className="text-muted-foreground"
+                    >
+                        <Plus aria-hidden="true" />
+                    </Inert>
                 </div>
             )}
             <div
                 data-testid="chat-composer-surface"
-                className="relative @container cursor-text rounded-2xl border border-border/70 bg-card/80 p-3 shadow-sm transition-shadow focus-within:ring-2 focus-within:ring-primary/15 sm:p-4"
+                className="relative @container cursor-text rounded-2xl border border-border/70 bg-card/80 p-3 shadow-sm transition-shadow duration-150 ease-out focus-within:ring-2 focus-within:ring-primary/15 motion-reduce:transition-none sm:p-4"
                 onMouseDown={(event) => {
-                    // * A click on the empty parts of the box (not a button or the text itself) lands in the message field.
                     if (
                         event.target === event.currentTarget ||
                         (event.target instanceof HTMLElement &&
@@ -320,12 +296,10 @@ export const Composer = memo(function Composer({
                         const paths = pastedPaths(pastedText);
                         const reference = referenceForPaste(pastedText);
 
-                        // * Pasted images and files become attachments; so do pasted paths of files on disk (Finder's "Copy as Pathname"). Other text pastes as usual.
                         if (files.length > 0) {
                             event.preventDefault();
                             onPasteFiles(files);
                         } else if (reference !== null) {
-                            // * Code copied from the editor becomes a `file:lines` chip: the AI reads the file itself, so the message stays short.
                             event.preventDefault();
                             onPasteReference(reference);
                         } else if (paths.length > 0) {
@@ -334,7 +308,6 @@ export const Composer = memo(function Composer({
                         }
                     }}
                     onKeyDown={(event) => {
-                        // * Ctrl+C with nothing selected (so copying still works) stops the running turn.
                         if (
                             busy &&
                             event.ctrlKey &&
@@ -438,13 +411,11 @@ export const Composer = memo(function Composer({
 
                                 setVoiceReply(next);
 
-                                // * Off: every voice stops at once and the audio machinery is let go.
                                 if (!next) {
                                     shutdownSpeech();
                                 }
                             }}
                             onContextMenu={(event) => {
-                                // * Right click reads the last answer (or stops reading), as the old speaker button did.
                                 event.preventDefault();
 
                                 if (lastAnswer.trim() !== '') {
@@ -477,8 +448,7 @@ export const Composer = memo(function Composer({
                             className={cn(
                                 'text-muted-foreground',
                                 dictation.listening &&
-                                    'animate-pulse text-red-500',
-                                // * A failed recording (permission refused...) is a warning, not the red of "listening".
+                                    'animate-pulse text-red-500 motion-reduce:animate-none',
                                 !dictation.listening &&
                                     dictation.failed &&
                                     'text-amber-500',
@@ -489,11 +459,9 @@ export const Composer = memo(function Composer({
                         <Button
                             type="submit"
                             size="icon-sm"
-                            disabled={
-                                value.trim() === '' && attachments.length === 0
-                            }
+                            disabled={!canSend}
                             aria-label={t('common.send')}
-                            className="rounded-full"
+                            className="rounded-full transition-[color,background-color,opacity,transform] duration-150 ease-out active:scale-95 motion-reduce:transition-none motion-reduce:active:scale-100"
                         >
                             <ArrowUp aria-hidden="true" />
                         </Button>

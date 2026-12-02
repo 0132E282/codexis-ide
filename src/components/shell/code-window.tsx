@@ -10,10 +10,8 @@ import { t } from '@/lib/i18n';
 
 const noop = () => undefined;
 
-/** The window once the folder is known: the files and editor with the terminal under them. */
 function CodeWindowBody({ root }: { root: string }) {
     const repo = `local:${root}`;
-    // * A key of its own (the tree starts on the left here); an older saved choice under the former key does not apply.
     const treePlacement = usePanelPlacement('code-window-tree-left', 'left');
     const background = useBackgroundTasks(root);
     const [terminalOpen, setTerminalOpen] = useState(true);
@@ -26,7 +24,6 @@ function CodeWindowBody({ root }: { root: string }) {
 
     return (
         <div className="flex h-full flex-col">
-            {/* * There is no chat to take the rest of the width, so the editor column (its empty state too) fills it and the tree keeps its own width. */}
             <div className="flex min-h-0 min-w-0 flex-1 [&>aside]:grow-0 [&>section]:w-auto! [&>section]:flex-1">
                 <CodeViewer
                     alwaysShowEditor
@@ -58,7 +55,7 @@ function CodeWindowBody({ root }: { root: string }) {
                 />
             </div>
             {terminalOpen && (
-                <div className="h-2/5 min-h-40 shrink-0 border-t">
+                <div className="h-2/5 min-h-40 shrink-0 animate-in border-t duration-200 ease-out fade-in slide-in-from-bottom-2 motion-reduce:animate-none">
                     <BottomPanel
                         tab="terminal"
                         root={root}
@@ -87,7 +84,6 @@ function CodeWindowBody({ root }: { root: string }) {
     );
 }
 
-/** The page of the separate code window: files, editor and terminal of one project, or of every project of a group (tabs on top, each kept alive while another is shown), with no chat, sidebar or sign-in check. */
 export function CodeWindow() {
     const [roots, setRoots] = useState<string[] | null | undefined>(undefined);
     const [current, setCurrent] = useState(0);

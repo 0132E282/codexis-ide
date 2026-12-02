@@ -7,30 +7,22 @@ import type { PermissionRequest, Turn } from '@/components/shell/chat/turn';
 import { TurnView } from '@/components/shell/chat/turn-view';
 import { t } from '@/lib/i18n';
 
-/** The conversation, or what one sub-agent did when `viewSubagent` is set. The ref points at the end of the list, to scroll to. */
 export const MessageList = forwardRef<
     HTMLDivElement,
     {
         turns: Turn[];
         viewSubagent: string | null;
         onLeaveSubagent: () => void;
-        /** Stable between renders: the memoised turns depend on it. */
         onChoose: (text: string) => void;
-        /** The pending choice card is shown in a popup above the message box, not in the thread. */
         choicesInPopup?: boolean;
-        /** Stable between renders: sends a turn that hit a limit again under another account. */
         onSwitchAccount: (turn: Turn) => void;
-        /** Stable between renders: answers a question of the AI (allow or deny). */
         onPermission: (
             turn: Turn,
             request: PermissionRequest,
             allow: boolean,
         ) => void;
-        /** Name of the project, shown on the card of the files a turn changed. */
         projectName: string;
-        /** Messages sent while a turn runs: shown at the end at once, as sent but not answered yet. */
         waiting?: string[];
-        /** Sub-agents still working: the last running turn shows it waits for them once its own answer is written. */
         runningSubagentCount?: number;
     }
 >(function MessageList(
@@ -51,10 +43,8 @@ export const MessageList = forwardRef<
     return (
         <div
             data-chat-scroll
-            // * As tall as its messages (it shrinks and scrolls when they are many): a short chat keeps the message box right under it instead of pushing it to the bottom.
             className="min-h-0 flex-initial overflow-x-hidden overflow-y-auto overscroll-contain p-4"
         >
-            {/* * One centred column, as wide as the message box: a wide panel keeps lines readable instead of pushing the two sides apart. */}
             <div className="mx-auto w-full max-w-3xl min-w-0 space-y-6">
                 {turns.length === 0 && (
                     <div className="flex flex-col items-center gap-3 pt-[20vh] text-center">
