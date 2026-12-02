@@ -1,5 +1,10 @@
 import { invoke } from '@/lib/invoke';
 import { t } from '@/lib/i18n';
+import {
+    DEFAULT_MODEL_PRICES,
+    sanitizeModelPrices,
+    type ModelPrice,
+} from '@/lib/model-pricing';
 
 /** Chat settings ("Cài đặt chat"): persona and advanced options. */
 export type ChatSettings = {
@@ -49,7 +54,57 @@ export type ChatSettings = {
     terminalFontSize: number;
     /** Whether new chats should start in an isolated Git worktree. */
     defaultWorktree: boolean;
+    /** Font family of the code editor; empty = the system monospace font. */
+    editorFontFamily: EditorFontFamily | '';
+    /** Code editor font size in pixels (10–32). */
+    editorFontSize: number;
+    /** Code editor line height as a multiple of the font size (1.00–2.50). */
+    editorLineHeight: number;
+    /** Code editor letter spacing in pixels (−1.0–5.0). */
+    editorLetterSpacing: number;
+    /** Code editor font weight. */
+    editorFontWeight: EditorFontWeight;
+    /** Programming ligatures in the code editor. */
+    editorLigatures: boolean;
+    /** How Markdown is shown; empty = GitHub. */
+    markdownStyle: MarkdownStyle | '';
+    /** Id of the imported color theme in use; empty = none. */
+    customTheme: string;
+    /** API prices of the model families, used to estimate the cost of the logged tokens. */
+    modelPrices: ModelPrice[];
+    /** Show the Claude and Codex limit rings in the sidebar. */
+    showQuotaRings: boolean;
 };
+
+export const EDITOR_FONT_FAMILIES = [
+    'system',
+    'jetbrains-mono',
+    'fira-code',
+    'cascadia-code',
+    'sf-mono',
+    'menlo',
+    'consolas',
+] as const;
+export type EditorFontFamily = (typeof EDITOR_FONT_FAMILIES)[number];
+
+export const EDITOR_FONT_WEIGHTS = [300, 400, 500, 600, 700] as const;
+export type EditorFontWeight = (typeof EDITOR_FONT_WEIGHTS)[number];
+
+export const MARKDOWN_STYLES = ['github', 'compact', 'document'] as const;
+export type MarkdownStyle = (typeof MARKDOWN_STYLES)[number];
+
+export const MIN_EDITOR_FONT_SIZE = 10;
+export const MAX_EDITOR_FONT_SIZE = 32;
+export const MIN_EDITOR_LINE_HEIGHT = 1;
+export const MAX_EDITOR_LINE_HEIGHT = 2.5;
+export const EDITOR_LINE_HEIGHT_STEP = 0.05;
+export const MIN_EDITOR_LETTER_SPACING = -1;
+export const MAX_EDITOR_LETTER_SPACING = 5;
+export const EDITOR_LETTER_SPACING_STEP = 0.1;
+/** 13 px and 1.6 (21 px rows) are the look the editor always had. */
+export const DEFAULT_EDITOR_FONT_SIZE = 13;
+export const DEFAULT_EDITOR_LINE_HEIGHT = 1.6;
+const THEME_ID = /^[0-9a-f]{16}$/;
 
 export const DEFAULT_PLANS_DIR = 'docs/plans';
 export const MAX_STORAGE_WARN_MULTIPLIER = 100;
@@ -88,7 +143,28 @@ export const defaultChatSettings: ChatSettings = {
     storageWarnMultiplier: 1,
     terminalFontSize: 12,
     defaultWorktree: false,
+    editorFontFamily: '',
+    editorFontSize: DEFAULT_EDITOR_FONT_SIZE,
+    editorLineHeight: DEFAULT_EDITOR_LINE_HEIGHT,
+    editorLetterSpacing: 0,
+    editorFontWeight: 400,
+    editorLigatures: false,
+    markdownStyle: '',
+    customTheme: '',
+    modelPrices: DEFAULT_MODEL_PRICES.map((price) => ({ ...price })),
+    showQuotaRings: true,
 };
+
+const inRange = (value: unknown, min: number, max: number): value is number =>
+    typeof value === 'number' &&
+    Number.isFinite(value) &&
+    value >= min &&
+    value <= max;
+
+const isOneOf = <Value>(
+    values: readonly Value[],
+    value: unknown,
+): value is Value => values.includes(value as Value);
 
 /** Plans each CLI can be marked with; the `value` is what is saved. */
 export const CLI_PLANS = {
@@ -122,6 +198,46 @@ const withSpeechDefaults = (settings: ChatSettings): ChatSettings => ({
             ? settings.terminalFontSize
             : 12,
     defaultWorktree: settings.defaultWorktree === true,
+    editorFontFamily: isOneOf(EDITOR_FONT_FAMILIES, settings.editorFontFamily)
+        ? settings.editorFontFamily
+        : '',
+    editorFontSize:
+        Number.isInteger(settings.editorFontSize) &&
+        inRange(
+            settings.editorFontSize,
+            MIN_EDITOR_FONT_SIZE,
+            MAX_EDITOR_FONT_SIZE,
+        )
+            ? settings.editorFontSize
+            : DEFAULT_EDITOR_FONT_SIZE,
+    editorLineHeight: inRange(
+        settings.editorLineHeight,
+        MIN_EDITOR_LINE_HEIGHT,
+        MAX_EDITOR_LINE_HEIGHT,
+    )
+        ? settings.editorLineHeight
+        : DEFAULT_EDITOR_LINE_HEIGHT,
+    editorLetterSpacing: inRange(
+        settings.editorLetterSpacing,
+        MIN_EDITOR_LETTER_SPACING,
+        MAX_EDITOR_LETTER_SPACING,
+    )
+        ? settings.editorLetterSpacing
+        : 0,
+    editorFontWeight: isOneOf(EDITOR_FONT_WEIGHTS, settings.editorFontWeight)
+        ? settings.editorFontWeight
+        : 400,
+    editorLigatures: settings.editorLigatures === true,
+    markdownStyle: isOneOf(MARKDOWN_STYLES, settings.markdownStyle)
+        ? settings.markdownStyle
+        : '',
+    customTheme:
+        typeof settings.customTheme === 'string' &&
+        THEME_ID.test(settings.customTheme)
+            ? settings.customTheme
+            : '',
+    modelPrices: sanitizeModelPrices(settings.modelPrices),
+    showQuotaRings: settings.showQuotaRings !== false,
 });
 
 /** Raised on `window` after settings are saved, so a reader (the speech output) can pick the new ones up. */

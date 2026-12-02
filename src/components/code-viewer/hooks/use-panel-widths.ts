@@ -16,6 +16,7 @@ export function usePanelWidths(
     availableWidth: number,
     hasMeasuredWidth: boolean,
     treeEdge: 'leading' | 'trailing' = 'leading',
+    treeVisible = true,
 ) {
     const chatReserve = chatCollapsed ? 0 : CHAT_MIN_WIDTH;
     // * The tree may grow only while a file column (320 at least) and a usable chat still fit in the viewer's actual column.
@@ -34,7 +35,8 @@ export function usePanelWidths(
         treeEdge,
     );
     // * The room a column may take: the viewer's measured width less the tree and a usable chat while the chat is open.
-    const columnMax = () => availableWidth - treeWidth.width - chatReserve;
+    const visibleTreeWidth = treeVisible ? treeWidth.width : 0;
+    const columnMax = () => availableWidth - visibleTreeWidth - chatReserve;
     const fileWidth = useResizableWidth(
         'ai-chat.width.file',
         FILE_PANEL_DEFAULT_WIDTH,
@@ -57,7 +59,7 @@ export function usePanelWidths(
     // * Mounted with the chat open, or the chat was opened again: the columns (only in memory, the saved widths stay) give the chat the room it needs, or it would be squeezed shut at once and leave a gap.
     const wasCollapsed = useRef(true);
     const availableWidthRef = useRef(availableWidth);
-    const treePanelWidth = treeWidth.width;
+    const treePanelWidth = visibleTreeWidth;
     const shrinkTreeTo = treeWidth.shrinkTo;
     const shrinkFileTo = fileWidth.shrinkTo;
     const shrinkChangesTo = changesWidth.shrinkTo;
@@ -74,7 +76,9 @@ export function usePanelWidths(
         if (wasCollapsed.current && !chatCollapsed) {
             const room = availableWidthRef.current - CHAT_OPEN_WIDTH;
 
-            shrinkTreeTo(room - 320);
+            if (treeVisible) {
+                shrinkTreeTo(room - 320);
+            }
             shrinkFileTo(room - Math.min(treePanelWidth, room - 320));
             shrinkChangesTo(room - Math.min(treePanelWidth, room - 320));
         }
@@ -83,6 +87,7 @@ export function usePanelWidths(
     }, [
         hasMeasuredWidth,
         chatCollapsed,
+        treeVisible,
         shrinkTreeTo,
         treePanelWidth,
         shrinkFileTo,

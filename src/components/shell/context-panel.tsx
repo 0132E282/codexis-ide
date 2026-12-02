@@ -15,6 +15,8 @@ type ContextPanelProps = {
     usage: ContextUsage | null;
     className?: string;
     onClick?: () => void;
+    /** * Whether the session rail the button toggles is open; given, the button is that toggle (label, pressed look, popup state). */
+    railOpen?: boolean;
 };
 
 /** * Compact count: 203900 → `203.9k`, 400000 → `400k`. Only formats; the backend does the maths. */
@@ -73,9 +75,22 @@ function UsageRow({ label, tokens }: { label: string; tokens: number }) {
     );
 }
 
-/** * Button holding the ring and the share of the model's context the chat has used; hovering it shows the breakdown, and it opens the session rail through `onClick`. */
-export function ContextPanel({ usage, className, onClick }: ContextPanelProps) {
+/** * Button holding the ring and the share of the model's context the chat has used; hovering it shows the breakdown, and it opens or closes the session rail through `onClick`. Without usage yet the ring stays empty, so the toggle keeps its place and look. */
+export function ContextPanel({
+    usage,
+    className,
+    onClick,
+    railOpen,
+}: ContextPanelProps) {
     const percent = usage?.percent ?? null;
+    const contextLabel =
+        percent === null
+            ? t('context_panel.trigger')
+            : `${t('context_panel.trigger')} ${Math.round(percent)}%`;
+    const label =
+        railOpen === undefined
+            ? t('context_panel.trigger')
+            : `${t(railOpen ? 'session_rail.hide' : 'session_rail.show')} · ${contextLabel}`;
 
     return (
         <HoverCard openDelay={150} closeDelay={100}>
@@ -84,8 +99,16 @@ export function ContextPanel({ usage, className, onClick }: ContextPanelProps) {
                     type="button"
                     variant="ghost"
                     size="sm"
-                    className={cn('gap-1.5 text-muted-foreground', className)}
-                    aria-label={t('context_panel.trigger')}
+                    className={cn(
+                        'gap-1.5 text-muted-foreground',
+                        railOpen && 'bg-accent text-accent-foreground',
+                        className,
+                    )}
+                    aria-label={label}
+                    aria-expanded={railOpen}
+                    aria-haspopup={
+                        railOpen === undefined ? undefined : 'dialog'
+                    }
                     data-rail-toggle=""
                     onClick={onClick}
                 >

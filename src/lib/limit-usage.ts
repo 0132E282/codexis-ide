@@ -1,4 +1,5 @@
-import { t } from '@/lib/i18n';
+import type { LimitUsage } from '@/lib/ide-auth';
+import { getLanguage, t } from '@/lib/i18n';
 
 const MONTHS = [
     'Jan',
@@ -15,38 +16,21 @@ const MONTHS = [
     'Dec',
 ];
 
-// * `/usage` prints "Nov 5 at 12:30am (Asia/Saigon)"; shown as "00:30 5/11", or as printed when the text is not in that shape.
-export const formatReset = (resets: string): string => {
-    const timestamp = Date.parse(resets);
-    if (!Number.isNaN(timestamp)) {
-        return new Date(timestamp).toLocaleString('vi', {
-            dateStyle: 'short',
-            timeStyle: 'short',
-        });
-    }
-
-    const match = /^(\w{3}) (\d{1,2}) at (\d{1,2})(?::(\d{2}))?(am|pm)/i.exec(
-        resets,
-    );
-    const month = match === null ? -1 : MONTHS.indexOf(match[1]);
-
-    if (match === null || month < 0) {
-        return resets.replace(/\s*\(.*\)$/, '');
-    }
-
-    const hour = (Number(match[3]) % 12) + (/pm/i.test(match[5]) ? 12 : 0);
-    const minute = match[4] ?? '00';
-
-    return `${String(hour).padStart(2, '0')}:${minute} ${match[2]}/${month + 1}`;
-};
-
 const HALF_YEAR_MILLISECONDS = 183 * 24 * 60 * 60 * 1000;
+// * Codex reports its resets as ISO 8601 times ("2026-12-05T09:00:00Z").
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
 
-// * Time left until a reset printed like "Nov 5 at 12:30am (Asia/Saigon)" (read as local time): "2 ngày 3g", "4g 30p", "45p"; null when it cannot be read.
-export const formatRemaining = (
+/** When a reset happens: an ISO time as it is, or "Nov 5 at 12:30am (Asia/Saigon)" read as local time, in the coming half year; null when it cannot be read. */
+export const resetTime = (
     resets: string,
     now: Date = new Date(),
-): string | null => {
+): Date | null => {
+    if (ISO_TIME.test(resets)) {
+        const timestamp = Date.parse(resets);
+
+        return Number.isNaN(timestamp) ? null : new Date(timestamp);
+    }
+
     const match = /^(\w{3}) (\d{1,2}) at (\d{1,2})(?::(\d{2}))?(am|pm)/i.exec(
         resets,
     );
@@ -61,60 +45,130 @@ export const formatRemaining = (
     const day = Number(match[2]);
     const build = (year: number): Date =>
         new Date(year, month, day, hour, minute);
-    let target = build(now.getFullYear());
+    const target = build(now.getFullYear());
 
-    if (target.getTime() <= now.getTime()) {
-        if (now.getTime() - target.getTime() <= HALF_YEAR_MILLISECONDS) {
-            return null;
-        }
-
-        target = build(now.getFullYear() + 1);
-    }
-
-    const totalMinutes = Math.ceil((target.getTime() - now.getTime()) / 60_000);
-    const days = Math.floor(totalMinutes / 1440);
-    const hours = Math.floor((totalMinutes % 1440) / 60);
-    const minutes = totalMinutes % 60;
-    const parts: string[] = [];
-
-    if (days > 0) {
-        parts.push(`${days}${t('limit_usage.unit_day')}`);
-    }
-
-    if (hours > 0) {
-        parts.push(`${hours}${t('limit_usage.unit_hour')}`);
-    }
-
-    if (minutes > 0 && days === 0) {
-        parts.push(`${minutes}${t('limit_usage.unit_minute')}`);
-    }
-
-    return parts.length === 0
-        ? `1${t('limit_usage.unit_minute')}`
-        : parts.join(' ');
+    return now.getTime() - target.getTime() > HALF_YEAR_MILLISECONDS
+        ? build(now.getFullYear() + 1)
+        : target;
 };
 
-// * Tooltip text: the reset time, followed by the time left when it can be worked out.
-export const formatResetTitle = (resets: string): string => {
-    const remaining = formatRemaining(resets);
-    const text = t('common.resets_time', { time: formatReset(resets) });
+/** The printed text without its time zone note, for a reset that cannot be read. */
+const rawReset = (resets: string): string => resets.replace(/\s*\(.*\)$/, '');
 
-    return remaining === null
-        ? text
-        : `${text} · ${t('limit_usage.remaining', { duration: remaining })}`;
+const isSameDay = (left: Date, right: Date) =>
+    left.getFullYear() === right.getFullYear() &&
+    left.getMonth() === right.getMonth() &&
+    left.getDate() === right.getDate();
+
+/** Short reset moment in local time: "17:00" today, else "06/12 09:00" (vi) or "Dec 6, 09:00" (en); the printed text when it cannot be read. */
+export const formatResetShort = (
+    resets: string,
+    now: Date = new Date(),
+): string => {
+    const target = resetTime(resets, now);
+
+    if (target === null) {
+        return rawReset(resets);
+    }
+
+    const language = getLanguage();
+    const time = new Intl.DateTimeFormat(language, {
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+    }).format(target);
+
+    if (isSameDay(target, now)) {
+        return time;
+    }
+
+    if (language === 'vi') {
+        const day = String(target.getDate()).padStart(2, '0');
+        const month = String(target.getMonth() + 1).padStart(2, '0');
+
+        return `${day}/${month} ${time}`;
+    }
+
+    const date = new Intl.DateTimeFormat(language, {
+        month: 'short',
+        day: 'numeric',
+    }).format(target);
+
+    return `${date}, ${time}`;
 };
+
+/** Full reset moment in local time, e.g. "09:00 thứ Bảy, 06/12/2026"; the printed text when it cannot be read. */
+export const formatReset = (resets: string): string => {
+    const target = resetTime(resets);
+
+    if (target === null) {
+        return rawReset(resets);
+    }
+
+    const language = getLanguage();
+    const time = new Intl.DateTimeFormat(language, {
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+    }).format(target);
+    const date = new Intl.DateTimeFormat(language, {
+        weekday: 'long',
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+    }).format(target);
+
+    return `${time} ${date}`;
+};
+
+// * Tooltip text: when the limit resets.
+export const formatResetTitle = (resets: string): string =>
+    t('common.resets_time', { time: formatReset(resets) });
+
+/** How close a limit is to being used up: room left, getting close, nearly used up. */
+export const limitLevel = (percent: number): 'normal' | 'warning' | 'danger' =>
+    percent >= 80 ? 'danger' : percent >= 50 ? 'warning' : 'normal';
 
 // * Green while there is room, yellow when the limit gets close, red when it is nearly used up.
 export const limitColor = (percent: number): string =>
-    percent >= 80
-        ? 'bg-red-500'
-        : percent >= 50
-          ? 'bg-yellow-500'
-          : 'bg-green-500';
+    ({
+        danger: 'bg-red-500',
+        warning: 'bg-yellow-500',
+        normal: 'bg-green-500',
+    })[limitLevel(percent)];
+
+/** The names the backend gives the session and weekly windows. */
+export const SESSION_LABEL = 'Current session';
+export const WEEK_LABEL = 'Current week (all models)';
 
 export const LIMIT_LABELS: Record<string, string> = {
-    'Current session': 'limit_usage.session',
-    'Current week (all models)': 'limit_usage.week',
+    [SESSION_LABEL]: 'limit_usage.session',
+    [WEEK_LABEL]: 'limit_usage.week',
+};
+
+/**
+ * The short (session) and weekly windows of a plan, picked by the label the backend gives each window:
+ * Codex names them from `windowDurationMins` (at most 5 hours: "Current session", at least a day: "Current week (all models)"), Claude prints the same names in `/usage`.
+ * The weekly window is the all-models one; without it, the most used model-specific week ("Current week (Sonnet)").
+ */
+export const limitWindows = (
+    limits: LimitUsage[] | null | undefined,
+): { session: LimitUsage | null; week: LimitUsage | null } => {
+    const all = limits ?? [];
+    const weeks = all.filter((limit) => limit.label.startsWith('Current week'));
+
+    return {
+        session: all.find((limit) => limit.label === SESSION_LABEL) ?? null,
+        week:
+            weeks.find((limit) => limit.label === WEEK_LABEL) ??
+            weeks.reduce<LimitUsage | null>(
+                (most, limit) =>
+                    most === null || limit.percent > most.percent
+                        ? limit
+                        : most,
+                null,
+            ),
+    };
 };
 
 /** The limit's name as the user reads it: the CLI prints it in English ("Current week (Fable)"), so the known ones are translated. */

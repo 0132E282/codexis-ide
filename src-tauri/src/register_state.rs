@@ -1,6 +1,7 @@
 use crate::{
     activity, app_update, chats, commands, credentials, db, git_history, language_server,
-    language_server_config, profiles, projects, remote, settings, terminal, tools, usage,
+    language_server_config, profiles, projects, remote, session_logs, settings, terminal, tools,
+    usage,
 };
 use std::sync::Arc;
 use tauri::Manager;
@@ -32,6 +33,7 @@ pub fn register(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     credentials::setup(app, &database)?;
     profiles::setup(app, &database)?;
     usage::setup(app, &database)?;
+    session_logs::setup(app, &app.path().app_data_dir()?)?;
     settings::setup(app, &database)?;
     activity::setup(app, &database)?;
     tools::setup(app, &database)?;

@@ -14,7 +14,7 @@ export type RailPullRequest = { number: number; title: string; url: string };
 
 /** How far the GitHub block got: `ok`, or why there is nothing to show. */
 export type RailGithubStatus =
-    'ok' | 'no_cli' | 'signed_out' | 'no_remote' | 'failed';
+    'ok' | 'no_cli' | 'signed_out' | 'no_remote' | 'failed' | 'conflict';
 
 export type RailGithub = {
     status: RailGithubStatus;
@@ -30,7 +30,7 @@ export type RailGithubPullRequest = {
     url: string;
     state: string;
     author: string;
-    body: string;
+    body: string | null;
     baseRefName: string;
     headRefName: string;
     isDraft: boolean;
@@ -51,12 +51,39 @@ export type RailGithubPullRequestFile = {
     additions: number;
     deletions: number;
     changeType: string;
+    patch: string | null;
 };
 
 export type RailGithubPullRequestFiles = {
     status: RailGithubStatus;
     files: RailGithubPullRequestFile[];
 };
+
+export type RailGithubPullRequestBody = {
+    status: RailGithubStatus;
+    body: string | null;
+};
+
+export type RailGithubPullRequestDiscussionItem = {
+    kind: 'comment' | 'review';
+    author: string;
+    body: string;
+    createdAt: string;
+    url: string | null;
+    state: string | null;
+    path: string | null;
+    line: number | null;
+};
+
+export type RailGithubPullRequestDiscussion = {
+    status: RailGithubStatus;
+    items: RailGithubPullRequestDiscussionItem[];
+};
+
+export type RailGithubPullRequestAction = { status: RailGithubStatus };
+export type RailGithubInlineCommentSide = 'LEFT' | 'RIGHT';
+export type RailGithubReviewMode = 'comment' | 'approve' | 'request_changes';
+export type RailGithubMergeMethod = 'merge' | 'squash' | 'rebase';
 
 /** The Usage block: sizes of the open conversation (null: none open) and of the last 24 hours over every project. Tokens are estimated from text length. */
 export type RailUsage = {
@@ -71,7 +98,7 @@ export type RailUsage = {
     today: { turns: number; tokens: number };
 };
 
-/** The Rust commands behind the session rail; every one only reads. */
+/** The Rust commands behind the session rail. */
 export const ideSessionRail = {
     environment: (root: string) =>
         invoke<RailEnvironment>('session_rail_environment', { root }),
@@ -88,6 +115,88 @@ export const ideSessionRail = {
         invoke<RailGithubPullRequests>('session_rail_github_pull_requests', {
             root,
         }),
+    githubPullRequestBody: (root: string, number: number) =>
+        invoke<RailGithubPullRequestBody>(
+            'session_rail_github_pull_request_body',
+            { root, number },
+        ),
+    githubPullRequestDiscussion: (root: string, number: number) =>
+        invoke<RailGithubPullRequestDiscussion>(
+            'session_rail_github_pull_request_discussion',
+            { root, number },
+        ),
+    githubPullRequestReview: (
+        root: string,
+        number: number,
+        mode: RailGithubReviewMode,
+        body: string,
+    ) =>
+        invoke<RailGithubPullRequestAction>(
+            'session_rail_github_pull_request_review',
+            { root, number, mode, body },
+        ),
+    githubPullRequestComment: (root: string, number: number, body: string) =>
+        invoke<RailGithubPullRequestAction>(
+            'session_rail_github_pull_request_comment',
+            { root, number, body },
+        ),
+    githubPullRequestInlineComment: (
+        root: string,
+        number: number,
+        path: string,
+        line: number,
+        side: RailGithubInlineCommentSide,
+        body: string,
+        startLine?: number,
+    ) =>
+        invoke<RailGithubPullRequestAction>(
+            'session_rail_github_pull_request_inline_comment',
+            {
+                root,
+                number,
+                path,
+                line,
+                side,
+                body,
+                startLine: startLine ?? null,
+            },
+        ),
+    githubPullRequestMerge: (
+        root: string,
+        number: number,
+        method: RailGithubMergeMethod,
+    ) =>
+        invoke<RailGithubPullRequestAction>(
+            'session_rail_github_pull_request_merge',
+            { root, number, method },
+        ),
+    githubPullRequestRevert: (root: string, number: number) =>
+        invoke<RailGithubPullRequestAction>(
+            'session_rail_github_pull_request_revert',
+            { root, number },
+        ),
+    githubPullRequestAiReview: (
+        root: string,
+        number: number,
+        cliName: string,
+        model: string | null,
+        patch: string,
+    ) =>
+        invoke<string>('session_rail_github_pull_request_ai_review', {
+            root,
+            request: { number, cliName, model, patch },
+        }),
+    githubPullRequestAiConflictSuggestion: (
+        root: string,
+        number: number,
+        cliName: string,
+        model: string | null,
+        patch: string,
+    ) =>
+        invoke<string>(
+            'session_rail_github_pull_request_ai_conflict_suggestion',
+            { root, request: { number, cliName, model, patch } },
+        ),
     githubPullRequestFiles: (root: string, number: number) =>
         invoke<RailGithubPullRequestFiles>(
             'session_rail_github_pull_request_files',

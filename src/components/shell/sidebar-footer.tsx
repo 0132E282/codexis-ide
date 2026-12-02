@@ -82,12 +82,12 @@ export function AccountMenu({
                         })}
                     </DropdownMenuItem>
                 )}
-                <DropdownMenuItem onSelect={() => onOpenSettings('advanced')}>
+                <DropdownMenuItem onSelect={() => onOpenSettings('chat')}>
                     <Settings aria-hidden="true" />
                     {t('sidebar.app_settings')}
                 </DropdownMenuItem>
                 {/* The sign-in itself is the "Kết nối" tab: GitHub's own `gh` login, which shows the one-time code there. Always available, so a signed-in user can switch account. */}
-                <DropdownMenuItem onSelect={() => onOpenSettings('connect')}>
+                <DropdownMenuItem onSelect={() => onOpenSettings('accounts')}>
                     <Github aria-hidden="true" />
                     {t(
                         github?.loggedIn
@@ -95,7 +95,7 @@ export function AccountMenu({
                             : 'sidebar.sign_in_with_github',
                     )}
                 </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => onOpenSettings('character')}>
+                <DropdownMenuItem onSelect={() => onOpenSettings('chat')}>
                     <Settings aria-hidden="true" />
                     {t('common.chat_settings')}
                 </DropdownMenuItem>

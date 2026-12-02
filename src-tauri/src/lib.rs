@@ -10,6 +10,7 @@ pub mod cli;
 pub mod commands;
 pub mod context;
 pub mod credentials;
+pub mod custom_themes;
 pub mod db;
 pub mod formatter;
 pub mod git;
@@ -34,6 +35,7 @@ pub mod remote;
 pub mod run_log;
 pub mod seeders;
 pub mod session_cleanup;
+pub mod session_logs;
 pub mod session_rail;
 pub mod settings;
 pub mod speech;
@@ -115,6 +117,15 @@ pub fn run() {
             commands::session_rail::session_rail_outputs,
             commands::session_rail::session_rail_github,
             commands::session_rail::session_rail_github_pull_requests,
+            commands::session_rail::session_rail_github_pull_request_body,
+            commands::session_rail::session_rail_github_pull_request_discussion,
+            commands::session_rail::session_rail_github_pull_request_review,
+            commands::session_rail::session_rail_github_pull_request_comment,
+            commands::session_rail::session_rail_github_pull_request_inline_comment,
+            commands::session_rail::session_rail_github_pull_request_merge,
+            commands::session_rail::session_rail_github_pull_request_revert,
+            commands::session_rail::session_rail_github_pull_request_ai_review,
+            commands::session_rail::session_rail_github_pull_request_ai_conflict_suggestion,
             commands::session_rail::session_rail_github_pull_request_files,
             commands::session_rail::session_rail_usage,
             commands::files::local_put_file,
@@ -195,7 +206,10 @@ pub fn run() {
             commands::storage::storage_cleanup,
             commands::system::machine_resources_snapshot,
             commands::session_cleanup::session_cleanup_list,
+            commands::session_cleanup::session_cleanup_suggest,
             commands::session_cleanup::session_cleanup_delete,
+            commands::session_cleanup::session_cleanup_temp_list,
+            commands::session_cleanup::session_cleanup_temp_delete,
             profiles::profiles_list,
             profiles::profile_add,
             profiles::profile_remove,
@@ -207,8 +221,14 @@ pub fn run() {
             usage::usage_record,
             usage::usage_stats,
             usage::usage_stats_profile,
+            usage::usage_history,
+            session_logs::usage_session_logs,
             settings::settings_get,
             settings::settings_save,
+            commands::custom_themes::custom_themes_list,
+            commands::custom_themes::custom_theme_import,
+            commands::custom_themes::custom_theme_remove,
+            commands::custom_themes::custom_theme_download_starter,
             commands::speech::speech_status,
             commands::agent::agent_models,
             commands::speech::speech_synthesize,

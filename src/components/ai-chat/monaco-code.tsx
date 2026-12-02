@@ -19,6 +19,10 @@ import {
     monacoTheme,
 } from '@/components/ai-chat/monaco-setup';
 import { t } from '@/lib/i18n';
+import {
+    editorMonacoOptions,
+    useEditorTypography,
+} from '@/lib/editor-typography';
 import { useLanguageServer } from '@/components/code-viewer/hooks/use-language-server';
 import { useEslint } from '@/components/code-viewer/hooks/use-eslint';
 import { useBlameAnnotation } from '@/components/ai-chat/blame-annotation';
@@ -597,9 +601,11 @@ export default function MonacoCode({
 
     // * One options object per real change: a new object on every render would make the editor apply its options (a layout) on every key.
     const isMarkdown = languageOf(path) === 'markdown';
+    const typography = useEditorTypography();
     const monacoOptions = useMemo(
         () => ({
             ...READ_ONLY_OPTIONS,
+            ...editorMonacoOptions(typography),
             readOnly: !editable,
             domReadOnly: !editable,
             // * Markdown is prose: its long lines wrap (keeping their indent) instead of running off the side.
@@ -635,7 +641,7 @@ export default function MonacoCode({
                   }
                 : {}),
         }),
-        [editable, isMarkdown, editorOptions, serverActive],
+        [editable, isMarkdown, editorOptions, serverActive, typography],
     );
 
     return (

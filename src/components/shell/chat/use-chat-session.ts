@@ -222,7 +222,16 @@ export function useChatSession({
     const busy = turns.some((turn) => turn.running);
 
     useEffect(() => {
-        if (shared.loaded || shared.loading) {
+        // * A conversation kept from an earlier visit is shown again without loading: the pane is still told which one it shows (its sidebar row and tab follow).
+        if (shared.loaded) {
+            if (shared.conversation.current !== null) {
+                notifyConversation(shared.conversation.current);
+            }
+
+            return;
+        }
+
+        if (shared.loading) {
             return;
         }
 

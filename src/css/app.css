@@ -321,3 +321,50 @@ html.no-transitions *::after {
 .monaco-editor .pm-blame-card:not(.pm-blame-card-open) {
     display: none !important;
 }
+
+/* * Markdown styles chosen in Settings → Appearance (`data-markdown-style` on the page). "github" is the look of the components themselves; these rules sit outside the layers so they win over the utility classes. */
+html[data-markdown-style='compact'] .pm-markdown {
+    line-height: 1.45;
+}
+
+html[data-markdown-style='compact'] .pm-markdown :is(p, ul, ol, blockquote) {
+    margin-block: 0.25rem;
+}
+
+html[data-markdown-style='compact'] .pm-markdown li {
+    margin-block: 0.125rem;
+}
+
+html[data-markdown-style='compact'] .pm-markdown :is(h1, h2, h3, h4, h5, h6) {
+    margin-top: 0.75rem;
+    margin-bottom: 0.25rem;
+}
+
+html[data-markdown-style='compact'] .pm-markdown hr {
+    margin-block: 0.5rem;
+}
+
+html[data-markdown-style='document'] .pm-markdown {
+    font-family: ui-serif, Georgia, Cambria, 'Times New Roman', serif;
+    line-height: 1.75;
+}
+
+html[data-markdown-style='document'] .pm-markdown :is(p, ul, ol, blockquote) {
+    margin-block: 0.875rem;
+}
+
+html[data-markdown-style='document'] .pm-markdown :is(h1, h2, h3, h4, h5, h6) {
+    margin-top: 1.5rem;
+    margin-bottom: 0.75rem;
+    font-family: var(--font-sans);
+    letter-spacing: -0.01em;
+}
+
+html[data-markdown-style='document'] .pm-markdown h1 {
+    padding-bottom: 0.375rem;
+    border-bottom: 1px solid var(--border);
+}
+
+html[data-markdown-style='document'] .pm-markdown :is(pre, code) {
+    font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+}

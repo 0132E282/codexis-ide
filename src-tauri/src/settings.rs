@@ -25,6 +25,32 @@ pub const MAX_WARN_MULTIPLIER: u32 = 100;
 /// Smallest and largest supported terminal font size in points.
 pub const MIN_TERMINAL_FONT_SIZE: u32 = 10;
 pub const MAX_TERMINAL_FONT_SIZE: u32 = 24;
+/// Smallest, largest and default code editor font size in pixels.
+pub const MIN_EDITOR_FONT_SIZE: u32 = 10;
+pub const MAX_EDITOR_FONT_SIZE: u32 = 32;
+pub const DEFAULT_EDITOR_FONT_SIZE: u32 = 13;
+/// Smallest, largest and default code editor line height, as a multiple of the font size (13 px × 1.6 rounds to the 21 px the editor always used).
+pub const MIN_EDITOR_LINE_HEIGHT: f64 = 1.0;
+pub const MAX_EDITOR_LINE_HEIGHT: f64 = 2.5;
+pub const DEFAULT_EDITOR_LINE_HEIGHT: f64 = 1.6;
+/// Smallest and largest code editor letter spacing in pixels.
+pub const MIN_EDITOR_LETTER_SPACING: f64 = -1.0;
+pub const MAX_EDITOR_LETTER_SPACING: f64 = 5.0;
+pub const DEFAULT_EDITOR_FONT_WEIGHT: u32 = 400;
+/// Font families of the code editor; empty = `system` (the system monospace font).
+const EDITOR_FONT_FAMILIES: [&str; 8] = [
+    "",
+    "system",
+    "jetbrains-mono",
+    "fira-code",
+    "cascadia-code",
+    "sf-mono",
+    "menlo",
+    "consolas",
+];
+const EDITOR_FONT_WEIGHTS: [u32; 5] = [300, 400, 500, 600, 700];
+/// How Markdown is shown; empty = `github`.
+const MARKDOWN_STYLES: [&str; 4] = ["", "github", "compact", "document"];
 /// Slowest and fastest reading speed, in percent.
 pub const MIN_VOICE_RATE: u32 = 80;
 pub const MAX_VOICE_RATE: u32 = 125;
@@ -33,6 +59,65 @@ pub const MAX_AVATAR_BYTES: usize = validation::MAX_AVATAR_DATA_URL_BYTES;
 /// Subscription plans a CLI can be marked with; empty = not chosen. Only shown in the statistics, never sent anywhere.
 const CLAUDE_PLANS: [&str; 5] = ["", "free", "pro", "max5", "max20"];
 const CODEX_PLANS: [&str; 4] = ["", "free", "plus", "pro"];
+/// Largest price per million tokens accepted for a model family, in USD.
+pub const MAX_PRICE_PER_MILLION: f64 = 10_000.0;
+/// Reference API prices per million tokens in USD (input, output, cache write, cache read), as published by Anthropic, OpenAI and Google and last checked on 2026-12-01 (Gemini at the up-to-200K-token prompt tier).
+/// Only used to estimate what the logged tokens would cost at API rates; the person can edit them. Keep in step with `src/lib/model-pricing.ts`.
+const DEFAULT_MODEL_PRICES: [(&str, f64, f64, f64, f64); 18] = [
+    ("claude-opus", 5.0, 25.0, 6.25, 0.5),
+    ("claude-opus-legacy", 15.0, 75.0, 18.75, 1.5),
+    ("claude-sonnet", 3.0, 15.0, 3.75, 0.3),
+    ("claude-haiku", 1.0, 5.0, 1.25, 0.1),
+    ("claude-haiku-legacy", 0.8, 4.0, 1.0, 0.08),
+    ("gpt-5", 1.25, 10.0, 1.25, 0.125),
+    ("gpt-5-mini", 0.25, 2.0, 0.25, 0.025),
+    ("gpt-5-nano", 0.05, 0.4, 0.05, 0.005),
+    ("gpt-4.1", 2.0, 8.0, 2.0, 0.5),
+    ("gpt-4o", 2.5, 10.0, 2.5, 1.25),
+    ("gpt-4o-mini", 0.15, 0.6, 0.15, 0.075),
+    ("o3", 2.0, 8.0, 2.0, 0.5),
+    ("o4-mini", 1.1, 4.4, 1.1, 0.275),
+    ("o1", 15.0, 60.0, 15.0, 7.5),
+    ("gemini-3-pro", 2.0, 12.0, 2.0, 0.2),
+    ("gemini-2.5-pro", 1.25, 10.0, 1.25, 0.31),
+    ("gemini-2.5-flash", 0.3, 2.5, 0.3, 0.075),
+    ("gemini-2.5-flash-lite", 0.1, 0.4, 0.1, 0.025),
+];
+
+/// API price of one model family, in USD per million tokens.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelPrice {
+    pub family: String,
+    pub input: f64,
+    pub output: f64,
+    pub cache_write: f64,
+    pub cache_read: f64,
+}
+
+impl ModelPrice {
+    fn prices_valid(&self) -> bool {
+        [self.input, self.output, self.cache_write, self.cache_read]
+            .into_iter()
+            .all(|price| price.is_finite() && (0.0..=MAX_PRICE_PER_MILLION).contains(&price))
+    }
+}
+
+/// The built-in price table, one row per known model family.
+pub fn default_model_prices() -> Vec<ModelPrice> {
+    DEFAULT_MODEL_PRICES
+        .iter()
+        .map(
+            |&(family, input, output, cache_write, cache_read)| ModelPrice {
+                family: family.to_string(),
+                input,
+                output,
+                cache_write,
+                cache_read,
+            },
+        )
+        .collect()
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingsError {
@@ -63,7 +148,7 @@ impl fmt::Display for SettingsError {
 
 impl std::error::Error for SettingsError {}
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ChatSettings {
     /// Data URL of the assistant's picture; empty = default avatar.
@@ -111,6 +196,26 @@ pub struct ChatSettings {
     pub terminal_font_size: u32,
     /// Open new chats in a Git worktree by default.
     pub default_worktree: bool,
+    /// Font family of the code editor: one of `EDITOR_FONT_FAMILIES`; empty = the system monospace font.
+    pub editor_font_family: String,
+    /// Code editor font size in pixels (10 to 32).
+    pub editor_font_size: u32,
+    /// Code editor line height as a multiple of the font size (1.0 to 2.5).
+    pub editor_line_height: f64,
+    /// Code editor letter spacing in pixels (-1.0 to 5.0).
+    pub editor_letter_spacing: f64,
+    /// Code editor font weight: 300, 400, 500, 600 or 700.
+    pub editor_font_weight: u32,
+    /// Programming ligatures (`->`, `=>`, `!=`) in the code editor.
+    pub editor_ligatures: bool,
+    /// How Markdown is shown: `github`, `compact`, `document` or empty (github).
+    pub markdown_style: String,
+    /// Id of the imported color theme in use; empty = none.
+    pub custom_theme: String,
+    /// API prices of the model families, used to estimate the cost of the logged tokens; the built-in table by default.
+    pub model_prices: Vec<ModelPrice>,
+    /// Show the Claude and Codex limit rings in the sidebar; on by default.
+    pub show_quota_rings: bool,
 }
 
 impl Default for ChatSettings {
@@ -141,6 +246,16 @@ impl Default for ChatSettings {
             storage_warn_multiplier: 0,
             terminal_font_size: 12,
             default_worktree: false,
+            editor_font_family: String::new(),
+            editor_font_size: DEFAULT_EDITOR_FONT_SIZE,
+            editor_line_height: DEFAULT_EDITOR_LINE_HEIGHT,
+            editor_letter_spacing: 0.0,
+            editor_font_weight: DEFAULT_EDITOR_FONT_WEIGHT,
+            editor_ligatures: false,
+            markdown_style: String::new(),
+            custom_theme: String::new(),
+            model_prices: default_model_prices(),
+            show_quota_rings: true,
         }
     }
 }
@@ -167,6 +282,59 @@ impl ChatSettings {
 
     fn terminal_font_size_valid(font_size: u32) -> bool {
         (MIN_TERMINAL_FONT_SIZE..=MAX_TERMINAL_FONT_SIZE).contains(&font_size)
+    }
+
+    fn editor_font_size_valid(font_size: u32) -> bool {
+        (MIN_EDITOR_FONT_SIZE..=MAX_EDITOR_FONT_SIZE).contains(&font_size)
+    }
+
+    fn editor_line_height_valid(line_height: f64) -> bool {
+        line_height.is_finite()
+            && (MIN_EDITOR_LINE_HEIGHT..=MAX_EDITOR_LINE_HEIGHT).contains(&line_height)
+    }
+
+    fn editor_letter_spacing_valid(letter_spacing: f64) -> bool {
+        letter_spacing.is_finite()
+            && (MIN_EDITOR_LETTER_SPACING..=MAX_EDITOR_LETTER_SPACING).contains(&letter_spacing)
+    }
+
+    fn editor_valid(&self) -> bool {
+        EDITOR_FONT_FAMILIES.contains(&self.editor_font_family.as_str())
+            && Self::editor_font_size_valid(self.editor_font_size)
+            && Self::editor_line_height_valid(self.editor_line_height)
+            && Self::editor_letter_spacing_valid(self.editor_letter_spacing)
+            && EDITOR_FONT_WEIGHTS.contains(&self.editor_font_weight)
+    }
+
+    /// Known families, each at most once, with finite prices from 0 to `MAX_PRICE_PER_MILLION`.
+    fn model_prices_valid(prices: &[ModelPrice]) -> bool {
+        prices.iter().enumerate().all(|(index, price)| {
+            DEFAULT_MODEL_PRICES
+                .iter()
+                .any(|(family, ..)| *family == price.family)
+                && !prices[..index]
+                    .iter()
+                    .any(|earlier| earlier.family == price.family)
+                && price.prices_valid()
+        })
+    }
+
+    /// The full table in the built-in order: a saved valid row is kept, a missing or broken one gets the built-in price.
+    fn sanitized_model_prices(prices: &[ModelPrice]) -> Vec<ModelPrice> {
+        default_model_prices()
+            .into_iter()
+            .map(|default| {
+                prices
+                    .iter()
+                    .find(|price| price.family == default.family && price.prices_valid())
+                    .cloned()
+                    .unwrap_or(default)
+            })
+            .collect()
+    }
+
+    fn custom_theme_valid(id: &str) -> bool {
+        id.is_empty() || crate::custom_themes::is_theme_id(id)
     }
 
     fn validate(&self) -> Result<(), SettingsError> {
@@ -226,6 +394,10 @@ impl ChatSettings {
         let storage_ok = Self::plans_dir_valid(&self.plans_dir)
             && Self::multiplier_valid(self.storage_warn_multiplier);
         let terminal_font_size_ok = Self::terminal_font_size_valid(self.terminal_font_size);
+        let display_ok = self.editor_valid()
+            && MARKDOWN_STYLES.contains(&self.markdown_style.as_str())
+            && Self::custom_theme_valid(&self.custom_theme)
+            && Self::model_prices_valid(&self.model_prices);
 
         cli_ok
             && language_ok
@@ -236,6 +408,7 @@ impl ChatSettings {
             && speech_ok
             && storage_ok
             && terminal_font_size_ok
+            && display_ok
     }
 
     fn rate_valid(rate: u32) -> bool {
@@ -337,12 +510,34 @@ impl ChatSettings {
         if !Self::terminal_font_size_valid(self.terminal_font_size) {
             self.terminal_font_size = defaults.terminal_font_size;
         }
+        if !EDITOR_FONT_FAMILIES.contains(&self.editor_font_family.as_str()) {
+            self.editor_font_family.clear();
+        }
+        if !Self::editor_font_size_valid(self.editor_font_size) {
+            self.editor_font_size = defaults.editor_font_size;
+        }
+        if !Self::editor_line_height_valid(self.editor_line_height) {
+            self.editor_line_height = defaults.editor_line_height;
+        }
+        if !Self::editor_letter_spacing_valid(self.editor_letter_spacing) {
+            self.editor_letter_spacing = defaults.editor_letter_spacing;
+        }
+        if !EDITOR_FONT_WEIGHTS.contains(&self.editor_font_weight) {
+            self.editor_font_weight = defaults.editor_font_weight;
+        }
+        if !MARKDOWN_STYLES.contains(&self.markdown_style.as_str()) {
+            self.markdown_style.clear();
+        }
+        if !Self::custom_theme_valid(&self.custom_theme) {
+            self.custom_theme.clear();
+        }
         if !Self::speech_valid("", &self.vieneu_url) {
             self.vieneu_url.clear();
         }
         if !Self::speech_valid(&self.voice_engine, "") {
             self.voice_engine.clear();
         }
+        self.model_prices = Self::sanitized_model_prices(&self.model_prices);
 
         self
     }

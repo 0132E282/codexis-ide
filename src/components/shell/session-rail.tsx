@@ -231,6 +231,7 @@ function GithubBlock({ github }: { github: RailGithub }) {
         signed_out: t('session_rail.github_signed_out'),
         no_remote: t('session_rail.github_no_remote'),
         failed: t('github_pr.failed'),
+        conflict: t('github_pr.merge_conflict'),
     }[github.status];
 
     return (

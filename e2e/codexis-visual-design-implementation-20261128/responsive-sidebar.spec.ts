@@ -173,9 +173,8 @@ test('desktop sidebar still opens and closes beside the app rail', async ({
     const projectHeader = page.getByTestId('workspace-project-header');
     const chat = page.getByRole('region', { name: 'Trò chuyện với AI' });
     const emptyChat = page.getByTestId('chat-empty-starters');
-    const filesToggle = page.getByRole('button', {
-        name: /(?:Hiện|Ẩn) khung tệp/,
-    });
+    // * The files open from "Tệp" of the titlebar strip's "+" menu (the old Files toggle of the header is gone).
+    const newTab = page.getByTestId('titlebar-new-tab');
     const fileToolbar = page.getByRole('toolbar', {
         name: 'Công cụ cây thư mục',
     });
@@ -186,7 +185,7 @@ test('desktop sidebar still opens and closes beside the app rail', async ({
     await expect(projectHeader).toHaveCount(0);
     await expect(fileToolbar).toBeHidden();
     await expect(emptyChat).toBeVisible();
-    await expect(filesToggle).toBeVisible();
+    await expect(newTab).toBeVisible();
     await expect
         .poll(async () => {
             const [railBounds, sidebarBounds, workAreaBounds, chatBounds] =
@@ -223,12 +222,14 @@ test('desktop sidebar still opens and closes beside the app rail', async ({
     await page.screenshot({
         path: '.agents/storage/codexis-main-chat-layout-20261128/workspace-985x235-before-files.png',
     });
-    await filesToggle.click();
+    await newTab.click();
+    await page.getByTestId('titlebar-panel-files').click();
     await expect(fileToolbar).toBeVisible();
-    await expect(projectHeader).toBeVisible();
+    // * The tab strip sits in the app titlebar, and the sidebar toggle is only there (not in the file tree's toolbar).
+    await expect(titlebar.getByTestId('titlebar-tabs')).toBeVisible();
     await expect(
         fileToolbar.getByRole('button', { name: 'Thu gọn thanh bên' }),
-    ).toBeVisible();
+    ).toHaveCount(0);
     await expect(
         sidebar.getByRole('button', { name: 'Thu gọn thanh bên' }),
     ).toHaveCount(0);
@@ -236,9 +237,7 @@ test('desktop sidebar still opens and closes beside the app rail', async ({
         path: '.agents/storage/codexis-controls-under-project-header-20261128/workspace-985x235.png',
     });
 
-    await fileToolbar
-        .getByRole('button', { name: 'Thu gọn thanh bên' })
-        .click();
+    await titlebar.getByRole('button', { name: 'Thu gọn thanh bên' }).click();
     await page.getByRole('button', { name: 'Mở thanh bên' }).last().click();
 
     await expect
@@ -357,9 +356,8 @@ test('moves the active workspace toolbar into the app titlebar', async ({
     await expect(localWorkspaceHeader).toHaveCount(0);
     await expect(workspaceHeader).toContainText('startup');
     await expect(workspaceHeader).toContainText('Cài đặt');
-    await expect(
-        workspaceHeader.getByRole('button', { name: 'Terminal' }),
-    ).toBeVisible();
+    // * A terminal opens from the titlebar strip's "+" menu now, not from a header button.
+    await expect(titlebar.getByTestId('titlebar-new-tab')).toBeVisible();
 
     await expect
         .poll(async () => {
@@ -406,13 +404,11 @@ test('desktop fresh projects open a chat-first workspace with tools accessible',
     const projectHeader = page.getByTestId('workspace-project-header');
     const chat = page.getByRole('region', { name: 'Trò chuyện với AI' });
     const emptyChat = page.getByTestId('chat-empty-starters');
-    const filesToggle = page.getByRole('button', {
-        name: /(?:Hiện|Ẩn) khung tệp/,
-    });
+    // * Files and terminals open from the titlebar strip's "+" menu (the old header toggles are gone).
+    const newTab = page.getByTestId('titlebar-new-tab');
     const fileToolbar = page.getByRole('toolbar', {
         name: 'Công cụ cây thư mục',
     });
-    const terminal = page.getByRole('button', { name: 'Terminal' });
     const gitNavigation = page.getByRole('button', {
         name: 'Lịch sử và nhánh Git',
     });
@@ -422,8 +418,8 @@ test('desktop fresh projects open a chat-first workspace with tools accessible',
     await expect(titlebar).toBeVisible();
     await expect(projectHeader).toHaveCount(0);
     await expect(emptyChat).toBeVisible();
-    await expect(filesToggle).toHaveAttribute('aria-pressed', 'false');
-    await expect(terminal).toBeVisible();
+    await expect(fileToolbar).toBeHidden();
+    await expect(newTab).toBeVisible();
     await expect(gitNavigation).toBeVisible();
     await expect
         .poll(async () => (await chat.boundingBox())?.width ?? null)
@@ -452,8 +448,8 @@ test('desktop fresh projects open a chat-first workspace with tools accessible',
         'Chuẩn bị dự án startup',
     );
 
-    await filesToggle.click();
-    await expect(filesToggle).toHaveAttribute('aria-pressed', 'true');
+    await newTab.click();
+    await page.getByTestId('titlebar-panel-files').click();
     await expect(fileToolbar).toBeVisible();
 
     await gitNavigation.click();

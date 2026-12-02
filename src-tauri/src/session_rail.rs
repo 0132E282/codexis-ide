@@ -162,11 +162,155 @@ pub struct GithubPullRequest {
     pub state: String,
     #[serde(deserialize_with = "deserialize_github_author")]
     pub author: String,
-    pub body: String,
+    #[serde(default)]
+    pub body: Option<String>,
     pub base_ref_name: String,
     pub head_ref_name: String,
     pub is_draft: bool,
     pub updated_at: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct GithubPullRequestDescription {
+    body: Option<String>,
+}
+
+/// Parse the body returned by `gh pr view --json body`.
+pub fn parse_github_pull_request_body(json: &str) -> Option<String> {
+    serde_json::from_str::<GithubPullRequestDescription>(json)
+        .ok()
+        .map(|description| description.body.unwrap_or_default())
+}
+
+/// Parse the head commit id returned by `gh pr view --json headRefOid`.
+pub fn parse_github_pull_request_head_oid(json: &str) -> Option<String> {
+    serde_json::from_str::<Value>(json)
+        .ok()?
+        .get("headRefOid")?
+        .as_str()
+        .filter(|oid| !oid.is_empty())
+        .map(str::to_string)
+}
+
+/// One comment or submitted review on a GitHub pull request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GithubPullRequestDiscussionItem {
+    pub kind: String,
+    pub author: String,
+    pub body: String,
+    pub created_at: String,
+    pub url: Option<String>,
+    pub state: Option<String>,
+    pub path: Option<String>,
+    pub line: Option<u64>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GithubPullRequestComment {
+    #[serde(deserialize_with = "deserialize_github_author")]
+    author: String,
+    body: String,
+    created_at: String,
+    url: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GithubPullRequestReview {
+    #[serde(deserialize_with = "deserialize_github_author")]
+    author: String,
+    body: String,
+    state: String,
+    submitted_at: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+struct GithubPullRequestReviewComment {
+    #[serde(rename = "user", deserialize_with = "deserialize_github_author")]
+    author: String,
+    body: String,
+    created_at: String,
+    html_url: Option<String>,
+    path: String,
+    line: Option<u64>,
+    original_line: Option<u64>,
+}
+
+#[derive(Debug, Deserialize)]
+struct GithubPullRequestDiscussion {
+    #[serde(default)]
+    comments: Vec<GithubPullRequestComment>,
+    #[serde(default)]
+    reviews: Vec<GithubPullRequestReview>,
+}
+
+/// Parse comment and review history returned by `gh pr view --json comments,reviews`.
+pub fn parse_github_pull_request_discussion(
+    json: &str,
+) -> Option<Vec<GithubPullRequestDiscussionItem>> {
+    let discussion = serde_json::from_str::<GithubPullRequestDiscussion>(json).ok()?;
+    let mut items = discussion
+        .comments
+        .into_iter()
+        .map(|comment| GithubPullRequestDiscussionItem {
+            kind: "comment".to_string(),
+            author: comment.author,
+            body: comment.body,
+            created_at: comment.created_at,
+            url: comment.url,
+            state: None,
+            path: None,
+            line: None,
+        })
+        .chain(
+            discussion
+                .reviews
+                .into_iter()
+                .map(|review| GithubPullRequestDiscussionItem {
+                    kind: "review".to_string(),
+                    author: review.author,
+                    body: review.body,
+                    created_at: review.submitted_at.unwrap_or_default(),
+                    url: None,
+                    state: Some(review.state),
+                    path: None,
+                    line: None,
+                }),
+        )
+        .collect::<Vec<_>>();
+    items.sort_by(|left, right| left.created_at.cmp(&right.created_at));
+
+    Some(items)
+}
+
+/// Parse paginated GitHub REST pull request review comments.
+pub fn parse_github_pull_request_review_comments(
+    json: &str,
+) -> Option<Vec<GithubPullRequestDiscussionItem>> {
+    let comments: Vec<GithubPullRequestReviewComment> =
+        match serde_json::from_str::<Vec<Vec<GithubPullRequestReviewComment>>>(json) {
+            Ok(pages) => pages.into_iter().flatten().collect(),
+            Err(_) => serde_json::from_str(json).ok()?,
+        };
+
+    Some(
+        comments
+            .into_iter()
+            .map(|comment| GithubPullRequestDiscussionItem {
+                kind: "comment".to_string(),
+                author: comment.author,
+                body: comment.body,
+                created_at: comment.created_at,
+                url: comment.html_url,
+                state: None,
+                path: Some(comment.path),
+                line: comment.line.or(comment.original_line),
+            })
+            .collect(),
+    )
 }
 
 fn deserialize_github_author<'de, D>(deserializer: D) -> Result<String, D::Error>
@@ -197,10 +341,13 @@ pub struct GithubPullRequests {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GithubPullRequestFile {
+    #[serde(alias = "filename")]
     pub path: String,
     pub additions: u64,
     pub deletions: u64,
+    #[serde(alias = "status")]
     pub change_type: String,
+    pub patch: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -209,11 +356,15 @@ struct GithubPullRequestFiles {
     files: Vec<GithubPullRequestFile>,
 }
 
-/// Parse the changed file list returned by `gh pr view --json files`.
+/// Parse changed files returned by the GitHub pull request files endpoint.
 pub fn parse_github_pull_request_files(json: &str) -> Option<Vec<GithubPullRequestFile>> {
-    serde_json::from_str::<GithubPullRequestFiles>(json)
+    if let Ok(reply) = serde_json::from_str::<GithubPullRequestFiles>(json) {
+        return Some(reply.files);
+    }
+
+    serde_json::from_str::<Vec<Vec<GithubPullRequestFile>>>(json)
         .ok()
-        .map(|reply| reply.files)
+        .map(|pages| pages.into_iter().flatten().collect())
 }
 
 /// Parse `gh pr list --state all` output and discard non-github.com links.
@@ -247,6 +398,7 @@ pub enum GithubStatus {
     SignedOut,
     NoRemote,
     Failed,
+    Conflict,
 }
 
 #[cfg(test)]

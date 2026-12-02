@@ -1,4 +1,4 @@
-import { Github } from 'lucide-react';
+import { Github, Loader2 } from 'lucide-react';
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import logo from '@/assets/logo.png';
 import { Badge } from '@/components/ui/badge';
@@ -305,6 +305,26 @@ export function LoginScreen({
 }) {
     const isChecking = statuses === null && error === null;
 
+    if (isChecking) {
+        // * Fades in after a short delay so a fast check does not flash.
+        return (
+            <div
+                role="status"
+                aria-live="polite"
+                className="flex h-screen flex-col items-center justify-center gap-4 bg-background text-sm text-muted-foreground transition-opacity delay-150 duration-300 starting:opacity-0 motion-reduce:transition-none"
+            >
+                <img src={logo} alt="" className="size-12" />
+                <div className="flex items-center gap-2">
+                    <Loader2
+                        aria-hidden="true"
+                        className="size-4 animate-spin motion-reduce:animate-none"
+                    />
+                    <span>{t('accounts.checking_sign_in')}</span>
+                </div>
+            </div>
+        );
+    }
+
     return (
         <div className="flex h-screen items-center justify-center bg-background p-6 text-sm text-foreground">
             <div className="flex w-full max-w-md flex-col gap-4">
@@ -324,19 +344,10 @@ export function LoginScreen({
                         {error}
                     </p>
                 )}
-                {isChecking ? (
-                    <p role="status" className="text-muted-foreground">
-                        {t('accounts.checking_sign_in')}
-                    </p>
-                ) : statuses !== null ? (
+                {statuses !== null && (
                     <AccountList statuses={statuses} onChanged={onChanged} />
-                ) : null}
-                <Button
-                    type="button"
-                    variant="outline"
-                    disabled={isChecking}
-                    onClick={onChanged}
-                >
+                )}
+                <Button type="button" variant="outline" onClick={onChanged}>
                     {t('accounts.check_again')}
                 </Button>
             </div>

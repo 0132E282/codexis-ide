@@ -633,6 +633,13 @@ export function useFileSession({
         }
     };
 
+    // * Tabs of the last run come back without loading each file: the file loads when its tab is picked.
+    const addTabs = (paths: string[]) =>
+        setTabs((current) => [
+            ...current,
+            ...paths.filter((path) => !current.includes(path)),
+        ]);
+
     return {
         selected,
         tabs,
@@ -659,6 +666,7 @@ export function useFileSession({
         closeTab,
         closeTabs,
         discardTabs,
+        addTabs,
         confirmDialog,
     };
 }

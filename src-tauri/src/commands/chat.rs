@@ -1,7 +1,7 @@
 use super::state::AppState;
 use crate::activity::ActivityStore;
 use crate::attachments;
-use crate::chats::{ChatHistory, ChatTurn, Conversation, GridMember};
+use crate::chats::{ChatHistory, ChatTurn, Conversation, GridMember, GridTile};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
 
@@ -114,31 +114,31 @@ pub fn chat_delete(
     Ok(())
 }
 
-/// A chat of the grid as the interface sends it: its project folder and conversation.
+/// A chat of the split screen as the interface sends it: its project folder, conversation and tile.
 #[derive(Debug, Deserialize)]
 pub struct GridPick {
-    group: i64,
     root: String,
     conversation: i64,
+    tile: GridTile,
 }
 
-/// The chats picked for the chat grid, across projects (the interface shows the grid from two on).
+/// The chats of the split screen with their tiles, across projects (the interface shows it from two on).
 #[tauri::command]
 pub fn chat_grid_get(state: State<AppState>) -> Result<Vec<GridMember>, String> {
     state.lock_chats().grid().map_err(|error| error.to_string())
 }
 
-/// Saves the chat grids: each group has up to four chats, each in its project; an empty list clears them.
+/// Saves the split screen: up to four chats, each in its project, whose tiles cover the screen; an empty list clears it.
 #[tauri::command]
 pub fn chat_grid_save(state: State<AppState>, picks: Vec<GridPick>) -> Result<(), String> {
     let members = picks
         .into_iter()
         .map(|pick| {
             Ok(GridMember {
-                group: pick.group,
                 workspace: state.workspace_key(Some(&pick.root))?,
                 conversation: pick.conversation,
                 title: String::new(),
+                tile: pick.tile,
             })
         })
         .collect::<Result<Vec<_>, String>>()?;

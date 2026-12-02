@@ -1,9 +1,6 @@
 /** English texts of the group `shell-settings`: key → English. */
 export const shellSettingsEnglish: Record<string, string> = {
-    'advanced_tab.appearance': 'Appearance',
     'advanced_tab.appearance_dark': 'Dark',
-    'advanced_tab.appearance_hint':
-        'System: switches between light and dark with the screen of the machine.',
     'advanced_tab.appearance_light': 'Light',
     'advanced_tab.appearance_system': 'System',
     'advanced_tab.code_colors': 'Code colors',
@@ -90,22 +87,13 @@ export const shellSettingsEnglish: Record<string, string> = {
     'mcp_tab.no_mcp_servers_configured': 'No MCP servers configured yet.',
     'rules_tab.beginning_of_content': 'Beginning of content',
     'rules_tab.no_rules_files_yet': 'No rules files yet.',
-    'settings_dialog.advanced': 'Advanced',
-    'settings_dialog.advanced_settings': 'Advanced settings',
     'settings_dialog.agents': 'Agents',
     'settings_dialog.back_to_sections': 'Back to sections',
-    'settings_dialog.connections': 'Connections',
     'character_tab.could_not_load_github':
         'Could not load the GitHub picture. The name was filled in.',
     'character_tab.use_github_profile': 'Use GitHub profile',
-    'settings_dialog.character': 'Profile',
     'settings_dialog.character_advanced_options_skills':
         'Profile, advanced options, skills, agents, MCP, rules and hooks.',
-    'settings_dialog.character_settings': 'Profile settings',
-    'settings_dialog.group_ai_agents': 'AI & Agents',
-    'settings_dialog.group_connections': 'Connections',
-    'settings_dialog.group_developer_tools': 'Developer tools',
-    'settings_dialog.group_general': 'General',
     'settings_dialog.hooks': 'Hooks',
     'settings_dialog.mcp': 'MCP servers',
     'settings_dialog.no_search_results': 'No settings match your search.',
@@ -340,4 +328,110 @@ export const shellSettingsEnglish: Record<string, string> = {
     'voice_quality.natural': 'Natural',
     'voice_quality.download_hint':
         'Standard voices sound robotic. Download an Enhanced/Premium Vietnamese voice: System Settings → Accessibility → Spoken Content → System Voice → Manage Voices.',
+    'settings_dialog.group_ai': 'AI',
+    'settings_dialog.chat': 'Chat',
+    'settings_dialog.chat_description':
+        'Choose the default AI and personalize your assistant and its voice.',
+    'settings_dialog.appearance': 'Appearance',
+    'settings_dialog.appearance_description':
+        'Customize how Codexis IDE and its code editor look on your device.',
+    'settings_dialog.files': 'Files & Folders',
+    'settings_dialog.files_description':
+        'Where plans are saved and when stored data gets too large.',
+    'settings_dialog.terminal': 'Terminal',
+    'settings_dialog.terminal_description':
+        'How text looks in the terminal panels.',
+    'settings_dialog.version_control': 'Version Control',
+    'settings_dialog.version_control_description': 'How new chats use Git.',
+    'settings_dialog.extensions_description':
+        'Language servers shared from the editors installed on this machine.',
+    'settings_dialog.accounts': 'Accounts',
+    'settings_dialog.accounts_description':
+        'Sign in to the AI tools and GitHub, and connect a phone.',
+    'settings_dialog.skills_description':
+        'Skills of the open project and this machine (read-only).',
+    'settings_dialog.agents_description':
+        'Agents of the open project and this machine (read-only).',
+    'settings_dialog.mcp_description':
+        'MCP servers the AI tools can use (read-only).',
+    'settings_dialog.rules_description':
+        'Rules files given to the AI (read-only).',
+    'settings_dialog.hooks_description':
+        'Hooks that run on AI events (read-only).',
+    'settings_layout.decrease': 'Decrease',
+    'settings_layout.increase': 'Increase',
+    'appearance_tab.theme': 'Theme',
+    'appearance_tab.theme_hint': 'Choose a color theme for the IDE.',
+    'appearance_tab.custom_themes': 'Custom themes',
+    'appearance_tab.custom_themes_hint':
+        'Download the starter JSON, edit its colors, then import it.',
+    'appearance_tab.imported_themes': 'Imported themes',
+    'appearance_tab.remove_theme': 'Remove {name}',
+    'appearance_tab.download_starter': 'Download starter',
+    'appearance_tab.import': 'Import',
+    'appearance_tab.starter_saved': 'Starter theme saved.',
+    'appearance_tab.theme_imported':
+        'Imported "{name}". Choose it under Theme.',
+    'appearance_tab.markdown_style': 'Markdown style',
+    'appearance_tab.markdown_style_hint':
+        'Choose how Markdown is shown in chat answers and file previews.',
+    'appearance_tab.markdown_github': 'GitHub (Default)',
+    'appearance_tab.markdown_compact': 'Compact',
+    'appearance_tab.markdown_document': 'Document',
+    'editor_typography.heading': 'Typography',
+    'editor_typography.title': 'Editor typography',
+    'editor_typography.hint':
+        'Configure the font and text rendering for the code editor.',
+    'editor_typography.preview': 'Code preview (Rust)',
+    'editor_typography.font_family': 'Font family',
+    'editor_typography.font_system': 'System monospace',
+    'editor_typography.font_size': 'Font size',
+    'editor_typography.line_height': 'Line height',
+    'editor_typography.letter_spacing': 'Letter spacing',
+    'editor_typography.font_weight': 'Font weight',
+    'editor_typography.weight_light': 'Light',
+    'editor_typography.weight_regular': 'Regular',
+    'editor_typography.weight_medium': 'Medium',
+    'editor_typography.weight_semibold': 'Semibold',
+    'editor_typography.weight_bold': 'Bold',
+    'editor_typography.ligatures': 'Ligatures',
+    'editor_typography.ligatures_hint':
+        'Use programming ligatures (e.g. ->, =>, !=).',
+    'model_pricing.title': 'Model pricing',
+    'model_pricing.hint':
+        "Public API prices in USD per million tokens, used by the statistics to estimate costs (reference values as of 2026-12-01; check them against the providers' price pages).",
+    'model_pricing.reset': 'Reset to defaults',
+    'model_pricing.family': 'Model family',
+    'model_pricing.input': 'Input',
+    'model_pricing.output': 'Output',
+    'model_pricing.cache_write': 'Cache write',
+    'model_pricing.cache_read': 'Cache read',
+    'usage_tab.range': 'Time range',
+    'usage_tab.range_all': 'All',
+    'usage_tab.no_usage_in_range':
+        'No chat turns were recorded in this period. Try a longer range.',
+    'usage_tab.change_vs_previous': '{change} vs. previous {days} days',
+    'usage_tab.model_usage': 'Model usage',
+    'usage_tab.model': 'Model',
+    'usage_tab.share': 'Share',
+    'usage_tab.cli_default_model': 'CLI default',
+    'errors.custom_themes.too_large':
+        'The theme file is too large (64 KB at most).',
+    'errors.custom_themes.not_json':
+        'The file is not a theme JSON (name, appearance and colors only).',
+    'errors.custom_themes.bad_name':
+        'The theme needs a name of 1 to 60 characters.',
+    'errors.custom_themes.bad_appearance':
+        '"appearance" must be "light" or "dark".',
+    'errors.custom_themes.no_colors': 'The theme sets no colors.',
+    'errors.custom_themes.unknown_token':
+        'The theme sets a color name the app does not use. Start from the starter file.',
+    'errors.custom_themes.bad_color':
+        'A color value is not valid (use #hex, rgb(), hsl() or oklch()).',
+    'errors.custom_themes.too_many':
+        'The limit of 50 imported themes is reached.',
+    'errors.custom_themes.bad_id': 'The theme id is not valid.',
+    'errors.custom_themes.not_found': 'The theme was already removed.',
+    'errors.custom_themes.read_failed': 'Could not read the theme file.',
+    'errors.custom_themes.save_failed': 'Could not save the theme file.',
 };

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { KeyboardEvent, MouseEvent, PointerEvent } from 'react';
+import type { KeyboardEvent, MouseEvent, PointerEvent, RefObject } from 'react';
 
 const KEYBOARD_STEP = 16;
 
@@ -15,6 +15,17 @@ function unlockPage() {
     document.body.style.userSelect = '';
     document.body.style.removeProperty('-webkit-user-select');
     document.body.style.cursor = '';
+}
+
+// * A live drag writes the size straight onto the panel and the handle's value, without a render.
+function showLiveSize(
+    element: HTMLElement,
+    handle: HTMLElement,
+    axis: 'x' | 'y',
+    size: number,
+) {
+    element.style[axis === 'x' ? 'width' : 'height'] = `${size}px`;
+    handle.setAttribute('aria-valuenow', String(Math.round(size)));
 }
 
 function readWidth(key: string, fallback: number, min: number, max: number) {
@@ -35,6 +46,7 @@ function readWidth(key: string, fallback: number, min: number, max: number) {
  * With `axis` 'y' the same hook sizes a panel by its top edge (its "width" is then the height; dragging up makes it taller).
  * `max` may be a function: it is read each time, so the width follows the room there is now (e.g. a window resized after the width was saved). The displayed width is clamped to it; the saved width is only changed by a drag, a key or `setTo`.
  * With `edge` 'trailing' the handle is on the right (or bottom) edge instead, so dragging right (or down) makes the panel larger.
+ * With `liveElement` a drag writes the size straight onto that element (and the handle's `aria-valuenow`) each frame and sets the state once, on release: the component that owns the panel is not rendered again on every frame.
  */
 export function useResizableWidth(
     storageKey: string,
@@ -43,6 +55,7 @@ export function useResizableWidth(
     max: number | (() => number),
     axis: 'x' | 'y' = 'x',
     edge: 'leading' | 'trailing' = 'leading',
+    liveElement?: RefObject<HTMLElement | null>,
 ) {
     const direction = edge === 'leading' ? 1 : -1;
     const readMax = typeof max === 'function' ? max : () => max;
@@ -68,7 +81,11 @@ export function useResizableWidth(
 
         return () => window.removeEventListener('resize', onResize);
     }, [max]);
-    const drag = useRef<{ start: number; startWidth: number } | null>(null);
+    const drag = useRef<{
+        start: number;
+        startWidth: number;
+        handle: HTMLElement;
+    } | null>(null);
     const frame = useRef<number | undefined>(undefined);
     const limit = Math.max(min, readMax());
     const shownWidth = Math.min(width, limit);
@@ -117,6 +134,7 @@ export function useResizableWidth(
         drag.current = {
             start: axis === 'x' ? event.clientX : event.clientY,
             startWidth: latest.current,
+            handle: event.currentTarget,
         };
         // * No text selection while dragging.
         lockPage(axis === 'x' ? 'col-resize' : 'row-resize');
@@ -138,19 +156,46 @@ export function useResizableWidth(
 
         const next = clamp(wanted);
 
+        const element = liveElement?.current;
+
+        // * A live drag keeps the size it shows here, so a release before the next frame still keeps the last move.
+        if (element !== null && element !== undefined) {
+            latest.current = next;
+        }
+
         cancelAnimationFrame(frame.current ?? 0);
-        frame.current = requestAnimationFrame(() => setWidth(next));
+        frame.current = requestAnimationFrame(() => {
+            if (element === null || element === undefined) {
+                setWidth(next);
+
+                return;
+            }
+
+            showLiveSize(element, current.handle, axis, next);
+        });
     };
 
     // * Runs on pointer up, pointer cancel and lost capture (e.g. a drag released outside the window), so the drag never stays stuck.
     const endDrag = (event: PointerEvent<HTMLElement>) => {
-        if (drag.current === null) {
+        const current = drag.current;
+
+        if (current === null) {
             return;
         }
 
         drag.current = null;
         setDragging(false);
         unlockPage();
+
+        // * A live drag only touched the element: a frame still pending is applied now, and the last size becomes the state.
+        const element = liveElement?.current;
+
+        if (element !== null && element !== undefined) {
+            cancelAnimationFrame(frame.current ?? 0);
+            frame.current = undefined;
+            showLiveSize(element, current.handle, axis, latest.current);
+            setWidth(latest.current);
+        }
 
         if (event.currentTarget.hasPointerCapture(event.pointerId)) {
             event.currentTarget.releasePointerCapture(event.pointerId);

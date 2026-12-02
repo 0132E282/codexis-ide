@@ -1,9 +1,6 @@
 /** Vietnamese texts of the group `shell-settings`: key → Vietnamese. */
 export const shellSettingsVietnamese: Record<string, string> = {
-    'advanced_tab.appearance': 'Chế độ giao diện',
     'advanced_tab.appearance_dark': 'Tối',
-    'advanced_tab.appearance_hint':
-        'Theo hệ thống: tự sáng hoặc tối theo màn hình của máy.',
     'advanced_tab.appearance_light': 'Sáng',
     'advanced_tab.appearance_system': 'Theo hệ thống',
     'advanced_tab.code_colors': 'Màu code',
@@ -88,22 +85,13 @@ export const shellSettingsVietnamese: Record<string, string> = {
         'Chưa có MCP server nào được cấu hình.',
     'rules_tab.beginning_of_content': 'Nội dung đầu',
     'rules_tab.no_rules_files_yet': 'Chưa có tệp rules nào.',
-    'settings_dialog.advanced': 'Nâng cao',
-    'settings_dialog.advanced_settings': 'Cài đặt nâng cao',
     'settings_dialog.agents': 'Agent',
     'settings_dialog.back_to_sections': 'Quay lại danh sách mục',
-    'settings_dialog.connections': 'Kết nối',
     'character_tab.could_not_load_github':
         'Không tải được ảnh GitHub. Tên đã được điền.',
     'character_tab.use_github_profile': 'Lấy từ GitHub',
-    'settings_dialog.character': 'Profile',
     'settings_dialog.character_advanced_options_skills':
         'Profile, tuỳ chọn nâng cao, skill, agent, MCP, rules và hook.',
-    'settings_dialog.character_settings': 'Cài đặt Profile',
-    'settings_dialog.group_ai_agents': 'AI và agent',
-    'settings_dialog.group_connections': 'Kết nối',
-    'settings_dialog.group_developer_tools': 'Công cụ phát triển',
-    'settings_dialog.group_general': 'Chung',
     'settings_dialog.hooks': 'Hook',
     'settings_dialog.mcp': 'MCP server',
     'settings_dialog.no_search_results': 'Không có mục cài đặt phù hợp.',
@@ -325,4 +313,106 @@ export const shellSettingsVietnamese: Record<string, string> = {
     'voice_quality.natural': 'Tự nhiên',
     'voice_quality.download_hint':
         'Giọng thường nghe còn máy móc. Tải giọng Enhanced/Premium tiếng Việt: Cài đặt hệ thống → Trợ năng → Nội dung được đọc → Giọng hệ thống → Quản lý giọng nói.',
+    'settings_dialog.group_ai': 'AI',
+    'settings_dialog.chat': 'Chat',
+    'settings_dialog.chat_description':
+        'Chọn AI mặc định và cá nhân hóa trợ lý cùng giọng đọc.',
+    'settings_dialog.appearance': 'Giao diện',
+    'settings_dialog.appearance_description':
+        'Tùy chỉnh giao diện của Codexis IDE và trình soạn thảo mã trên thiết bị của bạn.',
+    'settings_dialog.files': 'Tệp & thư mục',
+    'settings_dialog.files_description':
+        'Nơi lưu plan và khi nào dữ liệu đã lưu quá lớn.',
+    'settings_dialog.terminal': 'Terminal',
+    'settings_dialog.terminal_description':
+        'Cách chữ hiển thị trong các khung terminal.',
+    'settings_dialog.version_control': 'Quản lý phiên bản',
+    'settings_dialog.version_control_description':
+        'Cách cuộc trò chuyện mới dùng Git.',
+    'settings_dialog.extensions_description':
+        'Language server dùng chung từ các trình soạn thảo đã cài trên máy.',
+    'settings_dialog.accounts': 'Tài khoản',
+    'settings_dialog.accounts_description':
+        'Đăng nhập công cụ AI và GitHub, kết nối điện thoại.',
+    'settings_dialog.skills_description':
+        'Skill của dự án đang mở và của máy này (chỉ đọc).',
+    'settings_dialog.agents_description':
+        'Agent của dự án đang mở và của máy này (chỉ đọc).',
+    'settings_dialog.mcp_description':
+        'Máy chủ MCP mà công cụ AI dùng được (chỉ đọc).',
+    'settings_dialog.rules_description': 'Tệp quy tắc đưa cho AI (chỉ đọc).',
+    'settings_dialog.hooks_description':
+        'Hook chạy theo sự kiện của AI (chỉ đọc).',
+    'settings_layout.decrease': 'Giảm',
+    'settings_layout.increase': 'Tăng',
+    'appearance_tab.theme': 'Chủ đề',
+    'appearance_tab.theme_hint': 'Chọn chủ đề màu cho IDE.',
+    'appearance_tab.custom_themes': 'Chủ đề tùy chỉnh',
+    'appearance_tab.custom_themes_hint':
+        'Tải tệp JSON mẫu, sửa màu rồi nhập lại.',
+    'appearance_tab.imported_themes': 'Chủ đề đã nhập',
+    'appearance_tab.remove_theme': 'Xóa {name}',
+    'appearance_tab.download_starter': 'Tải mẫu',
+    'appearance_tab.import': 'Nhập',
+    'appearance_tab.starter_saved': 'Đã lưu chủ đề mẫu.',
+    'appearance_tab.theme_imported': 'Đã nhập "{name}". Chọn nó ở mục Chủ đề.',
+    'appearance_tab.markdown_style': 'Kiểu Markdown',
+    'appearance_tab.markdown_style_hint':
+        'Chọn cách hiển thị Markdown trong câu trả lời và bản xem trước tệp.',
+    'appearance_tab.markdown_github': 'GitHub (Mặc định)',
+    'appearance_tab.markdown_compact': 'Gọn',
+    'appearance_tab.markdown_document': 'Tài liệu',
+    'editor_typography.heading': 'Kiểu chữ',
+    'editor_typography.title': 'Kiểu chữ trình soạn thảo',
+    'editor_typography.hint':
+        'Cấu hình phông và cách hiển thị chữ của trình soạn thảo mã.',
+    'editor_typography.preview': 'Xem trước mã (Rust)',
+    'editor_typography.font_family': 'Phông chữ',
+    'editor_typography.font_system': 'Phông đơn cách của hệ thống',
+    'editor_typography.font_size': 'Cỡ chữ',
+    'editor_typography.line_height': 'Chiều cao dòng',
+    'editor_typography.letter_spacing': 'Giãn chữ',
+    'editor_typography.font_weight': 'Độ đậm',
+    'editor_typography.weight_light': 'Mảnh',
+    'editor_typography.weight_regular': 'Thường',
+    'editor_typography.weight_medium': 'Vừa',
+    'editor_typography.weight_semibold': 'Hơi đậm',
+    'editor_typography.weight_bold': 'Đậm',
+    'editor_typography.ligatures': 'Chữ ghép',
+    'editor_typography.ligatures_hint':
+        'Dùng chữ ghép lập trình (vd. ->, =>, !=).',
+    'model_pricing.title': 'Bảng giá model',
+    'model_pricing.hint':
+        'Giá API công khai, USD cho mỗi triệu token, dùng để ước tính chi phí trong thống kê (giá tham khảo tại 2026-12-01; hãy đối chiếu với trang giá của nhà cung cấp).',
+    'model_pricing.reset': 'Khôi phục mặc định',
+    'model_pricing.family': 'Nhóm model',
+    'model_pricing.input': 'Đầu vào',
+    'model_pricing.output': 'Đầu ra',
+    'model_pricing.cache_write': 'Ghi cache',
+    'model_pricing.cache_read': 'Đọc cache',
+    'usage_tab.range': 'Khoảng thời gian',
+    'usage_tab.range_all': 'Tất cả',
+    'usage_tab.no_usage_in_range':
+        'Không có lượt chat nào trong khoảng này. Hãy chọn khoảng dài hơn.',
+    'usage_tab.change_vs_previous': '{change} so với {days} ngày trước đó',
+    'usage_tab.model_usage': 'Mức dùng theo mô hình',
+    'usage_tab.model': 'Mô hình',
+    'usage_tab.share': 'Tỷ lệ',
+    'usage_tab.cli_default_model': 'Mặc định của CLI',
+    'errors.custom_themes.too_large': 'Tệp chủ đề quá lớn (tối đa 64 KB).',
+    'errors.custom_themes.not_json':
+        'Tệp không phải JSON chủ đề (chỉ gồm name, appearance và colors).',
+    'errors.custom_themes.bad_name': 'Chủ đề cần tên dài 1 đến 60 ký tự.',
+    'errors.custom_themes.bad_appearance':
+        '"appearance" phải là "light" hoặc "dark".',
+    'errors.custom_themes.no_colors': 'Chủ đề không đặt màu nào.',
+    'errors.custom_themes.unknown_token':
+        'Chủ đề có tên màu mà ứng dụng không dùng. Hãy bắt đầu từ tệp mẫu.',
+    'errors.custom_themes.bad_color':
+        'Có giá trị màu không hợp lệ (dùng #hex, rgb(), hsl() hoặc oklch()).',
+    'errors.custom_themes.too_many': 'Đã đạt giới hạn 50 chủ đề đã nhập.',
+    'errors.custom_themes.bad_id': 'Mã chủ đề không hợp lệ.',
+    'errors.custom_themes.not_found': 'Chủ đề đã bị xóa trước đó.',
+    'errors.custom_themes.read_failed': 'Không đọc được tệp chủ đề.',
+    'errors.custom_themes.save_failed': 'Không lưu được tệp chủ đề.',
 };

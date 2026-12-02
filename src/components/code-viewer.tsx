@@ -64,15 +64,22 @@ export function CodeViewer({
     fillsColumn = false,
     active = true,
     tabsStart,
-    toolbarStart,
+    treeToolbarInfo,
     tabsEnd,
     treePlacement,
     treeClosed,
+    widthBudget,
     onTreeClosedChange,
     alwaysShowEditor = false,
     onAttachFile,
     onMarkedFiles,
     hasWindowButtons = true,
+    onFilesReport,
+    onGitChanges,
+    closeRequest = null,
+    pinRequest = null,
+    revealRequest = null,
+    restoreTabs,
 }: {
     /** * The project whose files are shown. */
     repo: string;
@@ -116,14 +123,16 @@ export function CodeViewer({
     active?: boolean;
     /** Buttons pinned to the left end of the tab bar. */
     tabsStart?: ReactNode;
-    /** Drawn first in the toolbar of the file tree when it is on the left. */
-    toolbarStart?: ReactNode;
+    /** Drawn after the tools in the file tree's toolbar (the project's branch and folder). */
+    treeToolbarInfo?: ReactNode;
     /** Buttons pinned to the right end of the tab bar. */
     tabsEnd?: ReactNode;
     /** Left or right of the editor; the owner also moves the whole file area in front of the chat when it is left. */
     treePlacement: ReturnType<typeof usePanelPlacement>;
     /** The host holds whether the file tree is closed (and draws the button that opens it). */
     treeClosed?: boolean;
+    /** Whole workspace width when this viewer shares an outer layout with the chat. */
+    widthBudget?: number;
     onTreeClosedChange?: (closed: boolean) => void;
     /** The editor column is always there: with no file open it shows an empty state instead of hiding. */
     alwaysShowEditor?: boolean;
@@ -133,6 +142,20 @@ export function CodeViewer({
     onMarkedFiles?: (paths: string[]) => void;
     /** The native window buttons overlay the top-left of the window (the main window); false in a window with the standard frame, so no room is kept for them. */
     hasWindowButtons?: boolean;
+    /** The open file tabs and the preview tab changed: the titlebar strip lists the same files. */
+    onFilesReport?: (tabs: string[], preview: string | null) => void;
+    /** The project's changed files as git sees them (the same list the tree marks). */
+    onGitChanges?: (
+        files: { path: string; status: string; added: number | null }[],
+    ) => void;
+    /** A file tab closed from outside (the titlebar strip); `id` changes per request. */
+    closeRequest?: { path: string; id: number } | null;
+    /** A preview tab kept from outside (double-click in the strip). */
+    pinRequest?: { path: string; id: number } | null;
+    /** A folder to open and show in the tree (a breadcrumb segment). */
+    revealRequest?: { path: string; id: number } | null;
+    /** Files reopened as tabs on the first mount (the tabs of the last run); only the first is loaded. */
+    restoreTabs?: () => string[];
 }) {
     // * No room is kept for the window buttons in fullscreen, nor where they are not over the window.
     const isFullscreen = useFullscreen() || !hasWindowButtons;
@@ -142,11 +165,13 @@ export function CodeViewer({
         () => window.innerWidth,
     );
     const [hasMeasuredWidth, setHasMeasuredWidth] = useState(false);
+    const sizingWidth = widthBudget ?? availableWidth;
     const { fileWidth, changesWidth, treeWidth } = usePanelWidths(
         chatCollapsed,
-        availableWidth,
+        sizingWidth,
         hasMeasuredWidth,
         treePlacement.placement === 'left' ? 'trailing' : 'leading',
+        treeClosed !== true,
     );
 
     useEffect(() => {
@@ -221,6 +246,7 @@ export function CodeViewer({
         closeTab,
         closeTabs,
         discardTabs,
+        addTabs,
         confirmDialog,
     } = useFileSession({
         repo,
@@ -232,6 +258,91 @@ export function CodeViewer({
         isPreviewTabEnabled: editorOptions.previewTabs,
         isAutoSaveEnabled: editorOptions.autoSave,
     });
+
+    useEffect(() => {
+        onFilesReport?.(tabs, previewTab);
+    }, [tabs, previewTab, onFilesReport]);
+
+    useEffect(() => {
+        if (localChanges.files !== null) {
+            onGitChanges?.(localChanges.files);
+        }
+    }, [localChanges.files, onGitChanges]);
+
+    const isRestored = useRef(false);
+
+    useEffect(() => {
+        if (isRestored.current || restoreTabs === undefined || paths === null) {
+            return;
+        }
+
+        isRestored.current = true;
+
+        const [first, ...rest] = restoreTabs().filter((path) =>
+            paths.includes(path),
+        );
+
+        if (first !== undefined) {
+            void openFile(first).then(() => {
+                // * Tabs kept from the last run are kept tabs, not previews.
+                setPreviewTab(null);
+                addTabs(rest);
+            });
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the tree is known
+    }, [paths]);
+
+    const [seenCloseRequest, setSeenCloseRequest] = useState(closeRequest);
+
+    if (closeRequest !== seenCloseRequest) {
+        setSeenCloseRequest(closeRequest);
+
+        if (closeRequest !== null) {
+            void closeTab(closeRequest.path);
+        }
+    }
+
+    const [seenPinRequest, setSeenPinRequest] = useState(pinRequest);
+    // * A file asked to be kept before it was open (an auto tab): kept once the viewer has opened it as its preview.
+    const [pendingPin, setPendingPin] = useState<string | null>(null);
+
+    if (pinRequest !== seenPinRequest) {
+        setSeenPinRequest(pinRequest);
+
+        if (pinRequest !== null) {
+            if (previewTab === pinRequest.path) {
+                setPreviewTab(null);
+            } else if (!tabs.includes(pinRequest.path)) {
+                setPendingPin(pinRequest.path);
+            }
+        }
+    }
+
+    if (pendingPin !== null && previewTab === pendingPin) {
+        setPendingPin(null);
+        setPreviewTab(null);
+    }
+
+    useEffect(() => {
+        if (revealRequest === null) {
+            return;
+        }
+
+        setView('files');
+        // * The tree opens the parents of a path: a child of the folder opens the folder itself too.
+        revealPath(`${revealRequest.path}/-`);
+
+        const frame = requestAnimationFrame(() =>
+            document
+                .querySelector(
+                    `[role="treeitem"][data-path="${CSS.escape(revealRequest.path)}"]`,
+                )
+                ?.scrollIntoView({ block: 'nearest' }),
+        );
+
+        return () => cancelAnimationFrame(frame);
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- once per request
+    }, [revealRequest]);
 
     // * Blame lines belong to the saved text: unsaved edits (typed or by the AI) hide the note.
     const isBlameVisible = draft === null && typing === null;
@@ -513,7 +624,12 @@ export function CodeViewer({
     // * The chat may be squeezed out by a wide file: give it its 22rem back before it takes the snippet.
     const askFromEditor = onAsk
         ? (reference: AskReference) => {
-              fileWidth.shrinkTo(availableWidth - 352 - 96 - treeWidth.width);
+              fileWidth.shrinkTo(
+                  sizingWidth -
+                      352 -
+                      96 -
+                      (treeClosed === true ? 0 : treeWidth.width),
+              );
               onAsk(reference);
           }
         : undefined;
@@ -533,7 +649,7 @@ export function CodeViewer({
             repos={repos}
             onViewRepo={onViewRepo}
             headerActions={headerActions}
-            toolbarStart={toolbarStart}
+            toolbarInfo={treeToolbarInfo}
             isLocal={localRoot !== null}
             view={view}
             onViewChange={setView}
@@ -619,8 +735,8 @@ export function CodeViewer({
                                 label={t('code_viewer.resize_file_panel')}
                                 className={
                                     treePlacement.placement === 'left'
-                                        ? 'right-0 left-auto translate-x-0'
-                                        : 'translate-x-0'
+                                        ? 'right-0 left-auto w-4 translate-x-0'
+                                        : 'w-4 translate-x-0'
                                 }
                                 {...fileWidth.handleProps}
                             />
@@ -775,8 +891,8 @@ export function CodeViewer({
                             label={t('code_viewer.resize_file_panel')}
                             className={
                                 treePlacement.placement === 'left'
-                                    ? 'right-0 left-auto translate-x-0'
-                                    : 'translate-x-0'
+                                    ? 'right-0 left-auto w-4 translate-x-0'
+                                    : 'w-4 translate-x-0'
                             }
                             {...fileWidth.handleProps}
                         />

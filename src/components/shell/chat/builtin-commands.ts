@@ -13,7 +13,7 @@ export const BUILTIN_COMMANDS = [
 export type BuiltinCommand = (typeof BUILTIN_COMMANDS)[number];
 
 /** Window event that asks the app to open the statistics dialog (`/cost`). */
-export const OPEN_USAGE_EVENT = 'open-usage-dialog';
+export const OPEN_USAGE_EVENT = 'open-usage-page';
 
 /** The built-in command the whole message names (`/clear`), or null. */
 export function builtinCommandOf(message: string): BuiltinCommand | null {

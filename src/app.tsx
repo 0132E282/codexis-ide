@@ -6,18 +6,19 @@ import {
     useRef,
     useState,
 } from 'react';
-import { createPortal } from 'react-dom';
-import { Code2 } from 'lucide-react';
-import {
-    listShellIds,
-    markShellsHandedOff,
-} from '@/components/ai-chat/activity-terminal';
-import { FloatingFrame } from '@/components/shell/floating-frame';
-import type {
-    BottomTab,
-    TerminalCommand,
-} from '@/components/shell/bottom-panel';
+import { Code2, GitCompareArrows } from 'lucide-react';
 import { ChatGrid } from '@/components/shell/chat-grid';
+import { RightPane } from '@/components/shell/right-pane';
+import type { RightPanel } from '@/components/shell/right-pane';
+import { FileBreadcrumb, FilePane } from '@/components/shell/tab-pane';
+import {
+    TerminalSlot,
+    TerminalTabsHost,
+} from '@/components/shell/terminal-tabs-host';
+import { TitlebarTabs, splitChatOfTab } from '@/components/shell/titlebar-tabs';
+import type { PanelChoice } from '@/components/shell/titlebar-tabs';
+import { SplitDropTarget } from '@/components/shell/split-drop-target';
+import type { SplitDrop } from '@/components/shell/split-drop-target';
 import { AppRail, HomeScreen } from '@/components/shell/home-screen';
 import { GitHistoryPane } from '@/components/shell/git-history-pane';
 import { OnboardingScreen } from '@/components/shell/onboarding';
@@ -33,12 +34,12 @@ import { Sidebar } from '@/components/shell/sidebar';
 import { SidebarToggle } from '@/components/shell/sidebar-toggle';
 import { UpdateBanner } from '@/components/shell/update-banner';
 import { WorkspacePane } from '@/components/shell/workspace-pane';
+import { useConfirm } from '@/hooks/use-confirm';
 import { useFullscreen } from '@/hooks/use-fullscreen';
 import { useActivityEvents } from '@/hooks/use-activity-events';
 import { useFileDropGuard } from '@/hooks/use-file-drop-guard';
 import { FRESH, usePaneState } from '@/hooks/use-pane-state';
 import { canChat, useAuthStatus } from '@/hooks/use-auth-status';
-import { usePanelPlacement } from '@/hooks/use-panel-placement';
 import { useResizableWidth } from '@/hooks/use-resizable-width';
 import { useBackgroundTasks } from '@/components/shell/chat/use-background-tasks';
 import { useWorkspace } from '@/hooks/use-workspace';
@@ -50,29 +51,151 @@ import {
     onFileMenu,
     onTerminalMenu,
     onCodeWindowClosed,
-    onTerminalWindowClosed,
     pickFolders,
 } from '@/lib/ide';
 import type { GridMember, Project } from '@/lib/ide';
+import type { SplitDragSource } from '@/lib/split-drag';
+import {
+    fullPane,
+    layOutEvenly,
+    planDrop,
+    readingOrder,
+    removePane,
+} from '@/lib/split-layout';
+import type { DropPlan, SplitChat } from '@/lib/split-layout';
 import { cn } from '@/lib/utils';
+import {
+    addTerminalTab,
+    chatTabKey,
+    ensureChatTab,
+    fileTabKey,
+    getProjectTabs,
+    isTabPane,
+    listTabs,
+    moveTab,
+    paneIdOfTab,
+    removeTab,
+    setActiveTab,
+    tabOfPane,
+    useProjectTabs,
+} from '@/lib/workbench-tabs';
+import type { WorkbenchTab } from '@/lib/workbench-tabs';
 
-// * The bottom panel (terminal, history, plans, data) is closed at start-up: its code is fetched on the first open, and quietly a moment after the first screen so that open is still instant.
-const loadBottomPanel = () =>
-    import('@/components/shell/bottom-panel').then((module) => ({
-        default: module.BottomPanel,
-    }));
-const BottomPanel = lazy(loadBottomPanel);
 const SettingsPage = lazy(() =>
     import('@/components/shell/settings-dialog').then((module) => ({
         default: module.SettingsPage,
     })),
 );
 const UsagePage = lazy(() =>
-    import('@/components/shell/usage-dialog').then((module) => ({
+    import('@/components/shell/usage-page').then((module) => ({
         default: module.UsagePage,
     })),
 );
-const BOTTOM_PANEL_PREFETCH_MILLISECONDS = 1500;
+// * A split screen holding terminal or file tabs: the backend keeps chats only, so such a layout is kept here, whole.
+const MIXED_SPLIT_STORAGE_KEY = 'codexis.split-layout';
+// * Requests to the editor (close, keep, reveal) carry a new id each, so the same file asked twice is acted on twice.
+let requestCounter = 0;
+const nextRequestId = () => ++requestCounter;
+// * The pane id of a new chat not saved yet (conversation ids start at 1, tab panes are negative).
+const NEW_CHAT_PANE = 0;
+
+type SavedPane = {
+    root: string;
+    /** A chat's conversation, or the key of a terminal or file tab. */
+    conversation?: number;
+    tab?: string;
+    title: string;
+    tile: GridMember['tile'];
+};
+
+function readMixedSplit(): GridMember[] {
+    try {
+        const saved: unknown = JSON.parse(
+            localStorage.getItem(MIXED_SPLIT_STORAGE_KEY) ?? '[]',
+        );
+
+        if (!Array.isArray(saved)) {
+            return [];
+        }
+
+        const panes = (saved as SavedPane[]).flatMap((pane): GridMember[] => {
+            if (typeof pane.root !== 'string') {
+                return [];
+            }
+
+            if (typeof pane.conversation === 'number') {
+                return [
+                    {
+                        workspace: pane.root,
+                        conversation: pane.conversation,
+                        title: pane.title,
+                        tile: pane.tile,
+                    },
+                ];
+            }
+
+            const key = pane.tab ?? '';
+            // * A terminal tab closed since is gone; a file pane only needs its path.
+            const isLive =
+                key.startsWith('file:') ||
+                getProjectTabs(pane.root).terminals.some(
+                    (terminal) => terminal.key === key,
+                );
+
+            return isLive
+                ? [
+                      {
+                          workspace: pane.root,
+                          conversation: paneIdOfTab(pane.root, key),
+                          title: pane.title,
+                          tile: pane.tile,
+                      },
+                  ]
+                : [];
+        });
+
+        return panes.length === saved.length
+            ? panes
+            : layOutEvenly(readingOrder(panes));
+    } catch {
+        return [];
+    }
+}
+
+function saveMixedSplit(panes: GridMember[]) {
+    try {
+        if (panes.every((pane) => !isTabPane(pane.conversation))) {
+            localStorage.removeItem(MIXED_SPLIT_STORAGE_KEY);
+
+            return;
+        }
+
+        localStorage.setItem(
+            MIXED_SPLIT_STORAGE_KEY,
+            JSON.stringify(
+                panes.map((pane): SavedPane => {
+                    const tab = tabOfPane(pane.conversation);
+
+                    return tab === null
+                        ? {
+                              root: pane.workspace,
+                              conversation: pane.conversation,
+                              title: pane.title,
+                              tile: pane.tile,
+                          }
+                        : {
+                              root: tab.root,
+                              tab: tab.key,
+                              title: pane.title,
+                              tile: pane.tile,
+                          };
+                }),
+            ),
+        );
+    } catch (caught) {
+        toast.error(errorText(caught));
+    }
+}
 const ONBOARDING_COMPLETED_STORAGE_KEY = 'codexis.onboarding.completed';
 
 function shouldShowOnboarding() {
@@ -89,17 +212,8 @@ function shouldShowOnboarding() {
 const SIDEBAR_OPEN_WIDTH = 224;
 const SIDEBAR_MIN_WIDTH = 120;
 
-/** Where the active pane holds the shared bottom panel: the panel's own node is put in here, and taken along when another pane shows it. */
-function BottomHostSlot({ host }: { host: HTMLElement }) {
-    const attach = useCallback(
-        (slot: HTMLDivElement | null) => {
-            slot?.appendChild(host);
-        },
-        [host],
-    );
-
-    return <div ref={attach} className="h-full min-h-0" />;
-}
+// * The start screen shows no chat: a drop there fills the screen.
+const NO_PANES: GridMember[] = [];
 
 export default function App() {
     const workspace = useWorkspace();
@@ -117,55 +231,40 @@ export default function App() {
     const isCompactWindow = windowWidth <= 900;
     const [mobileProjectsVisible, setMobileProjectsVisible] = useState(false);
     const { paneStates, patchPane } = usePaneState();
-    // * The bottom panel: the tab shown, or null when it is closed (the toolbar's Terminal and Background tasks buttons each open it on their own tab).
-    const [bottomTab, setBottomTab] = useState<BottomTab | null>(null);
-    // * The Terminal menu of the menu bar: opens the Terminal tab and asks it for a new or a split terminal.
-    const [terminalCommand, setTerminalCommand] =
-        useState<TerminalCommand | null>(null);
-    const isBottomOpen = useRef(false);
-
-    useEffect(() => {
-        isBottomOpen.current = bottomTab !== null;
-
-        // * A command is carried out once: a panel opened again later does not repeat it.
-        if (bottomTab === null) {
-            setTerminalCommand(null);
-        }
-    }, [bottomTab]);
-
-    // * The tab the panel was detached on: while it is set, the whole panel lives in the separate window and the main window shows none.
-    const [detachedTab, setDetachedTab] = useState<BottomTab | null>(null);
-    const detachedTabRef = useRef<BottomTab | null>(null);
-
-    useEffect(() => {
-        detachedTabRef.current = detachedTab;
-    }, [detachedTab]);
-
-    // * Shows a tab of the panel: in the separate window when it holds the panel (brought to the front), otherwise in the main window.
-    const showBottomTab = useCallback((tab: BottomTab, root?: string) => {
-        if (detachedTabRef.current === null) {
-            setBottomTab(tab);
-
-            return;
-        }
-
-        void ide.terminalWindowOpen(root, tab).catch(() => undefined);
+    // * The right pane: the panels open in it as tabs (they lived in the bottom panel before), and the one shown.
+    const [rightTabs, setRightTabs] = useState<RightPanel[]>([]);
+    const [rightActive, setRightActive] = useState<RightPanel>('plans');
+    const openRightPanel = useCallback((panel: RightPanel) => {
+        setRightTabs((current) =>
+            current.includes(panel) ? current : [...current, panel],
+        );
+        setRightActive(panel);
     }, []);
+    const closeRightPanel = (panel: RightPanel) => {
+        const rest = rightTabs.filter((item) => item !== panel);
+
+        setRightTabs(rest);
+
+        if (rightActive === panel && rest.length > 0) {
+            setRightActive(rest[Math.max(0, rightTabs.indexOf(panel) - 1)]);
+        }
+    };
     const activeRootRef = useRef<string | undefined>(undefined);
 
-    useEffect(() => {
-        const stop = onTerminalMenu((action) => {
-            if (detachedTabRef.current === null) {
-                setTerminalCommand({ action, isFresh: !isBottomOpen.current });
-            }
+    // * The Terminal menu of the menu bar: a new terminal tab, or (Split Terminal) one added to the split screen; set after the tab helpers exist, so the one-time listener never holds old state.
+    const terminalMenuRef = useRef<(action: 'new' | 'split') => void>(
+        () => undefined,
+    );
 
-            showBottomTab('terminal', activeRootRef.current);
-        });
+    useEffect(() => {
+        const stop = onTerminalMenu((action) =>
+            terminalMenuRef.current(action),
+        );
 
         return () => {
             void stop.then((unlisten) => unlisten());
         };
-    }, [showBottomTab]);
+    }, []);
     // * File > New Project… / Open Folder… (and New Chat): pick folders and add them as a project (the sidebar's "Thêm mới dự án" does the same through its dialog).
     const createdProjectRef = useRef(workspace.createdProject);
     // * File > New Chat does what the sidebar's new chat button does; set after leaveGrid exists, so the one-time listener never holds old state.
@@ -220,7 +319,7 @@ export default function App() {
     // * The code side of a folder is in a window of its own: the terminal and files buttons bring that window forward instead of opening them here.
     const isCodeDetached = (root: string | null) =>
         root !== null && detachedRoots.includes(root);
-    // * A window shared by a group is brought forward under the whole group, not as a new window of that one project.
+    // * A window shared by the split screen is brought forward under all its projects, not as a new window of that one project.
     const focusCodeWindow = (root: string | null) => {
         const shared = [...detachedPanes.current.values()].find(
             (targets) =>
@@ -237,29 +336,12 @@ export default function App() {
             )
             .catch((caught) => toast.error(errorText(caught)));
     };
-    const toggleBottomTab = (tab: BottomTab) =>
-        tab === 'terminal' && isCodeDetached(activeRoot)
-            ? focusCodeWindow(activeRoot)
-            : detachedTab === null
-              ? setBottomTab((current) => (current === tab ? null : tab))
-              : showBottomTab(tab, activeRoot ?? undefined);
     // * The file whose history the Lịch sử tab shows (null: the whole project).
     const [historyPath, setHistoryPath] = useState<string | null>(null);
     const showFileHistory = (path: string | null = null) => {
         setHistoryPath(path);
-        showBottomTab('history', activeRoot ?? undefined);
+        openRightPanel('history');
     };
-    // * Where the bottom panel sits: under the work area, filling it, or floating over it.
-    const bottomPlacement = usePanelPlacement('bottom-panel', 'bottom');
-
-    useEffect(() => {
-        const timer = window.setTimeout(
-            () => void loadBottomPanel(),
-            BOTTOM_PANEL_PREFETCH_MILLISECONDS,
-        );
-
-        return () => window.clearTimeout(timer);
-    }, []);
 
     useFileDropGuard();
     useActivityEvents();
@@ -329,19 +411,13 @@ export default function App() {
         activeRootRef.current = activeRoot ?? undefined;
     }, [activeRoot]);
 
-    // * The separate window holding the panel: what it needs from the chats and the editor comes back here (acting on the pane active now), it is told the prompts running, and closing it brings the panel back on the tab it was detached on.
+    // * The code window (its own panel of terminals, plans and data): what it needs from the chats and the editor comes back here, acting on the pane active now, and it is told the prompts running.
     const windowBridge = useRef({ patchPane, activeKey, paneStates, panes });
 
     useEffect(() => {
         windowBridge.current = { patchPane, activeKey, paneStates, panes };
     });
     const runningPromptsKey = JSON.stringify(activeState.runningPrompts);
-
-    useEffect(() => {
-        if (detachedTab !== null) {
-            void emitBottomState(JSON.parse(runningPromptsKey) as string[]);
-        }
-    }, [detachedTab, runningPromptsKey]);
 
     useEffect(() => {
         const stopAction = onBottomAction((action) => {
@@ -372,14 +448,8 @@ export default function App() {
                 patch(key, { viewSubagent: action.id });
             }
         });
-        const stopClosed = onTerminalWindowClosed(() => {
-            setBottomTab(detachedTabRef.current ?? 'terminal');
-            setDetachedTab(null);
-        });
-
         return () => {
             void stopAction.then((unlisten) => unlisten());
-            void stopClosed.then((unlisten) => unlisten());
         };
     }, [runningPromptsKey]);
     // * Chat settings (the open tab) and the AI statistics, both opened from the sidebar's ⋮ menu.
@@ -406,24 +476,24 @@ export default function App() {
                 activeKey: key,
                 panes: allPanes,
             } = windowBridge.current;
-            // * In a group of chats, every project of the group goes to the one window.
-            const groupRoots = groupRootsRef.current;
-            const openRoot = groupRoots?.length === 1 ? groupRoots[0] : root;
+            // * On the split screen, every project of the split goes to the one window.
+            const splitRoots = splitRootsRef.current;
+            const openRoot = splitRoots?.length === 1 ? splitRoots[0] : root;
             const targets =
-                groupRoots !== undefined
-                    ? groupRoots.flatMap((groupRoot) => {
+                splitRoots !== undefined
+                    ? splitRoots.flatMap((splitRoot) => {
                           const pane = allPanes.find(
-                              (candidate) => candidate.root === groupRoot,
+                              (candidate) => candidate.root === splitRoot,
                           );
 
                           return pane === undefined
                               ? []
-                              : [{ key: pane.key, root: groupRoot }];
+                              : [{ key: pane.key, root: splitRoot }];
                       })
                     : [{ key, root }];
 
             void ide
-                .projectCodeWindowOpen(openRoot, groupRoots)
+                .projectCodeWindowOpen(openRoot, splitRoots)
                 .then((folder) => {
                     // * Keyed by the folders the backend answers with: the closing event carries that same text (the path the pane holds may be written differently).
                     if (detachedPanes.current.has(folder)) {
@@ -444,8 +514,6 @@ export default function App() {
                             chatCollapsed: false,
                         });
                     }
-
-                    setBottomTab(null);
                 })
                 .catch((caught) => toast.error(errorText(caught)));
         };
@@ -488,16 +556,11 @@ export default function App() {
     // * Sign-in of the AI CLIs and GitHub: the app stays behind the login screen until one AI CLI is signed in.
     const auth = useAuthStatus(false);
 
-    // * The chat grids span projects, so they are one list for the whole app, kept in the backend: read at start, read again after each change (it brings the titles). Each chat has its group; a group is shown from two chats on.
+    // * The split screen spans projects, so it is one list for the whole app, kept in the backend with each chat's tile: read at start, read again after each change (it brings the titles). It is shown from two chats on; a saved one is shown again at start.
     const [grid, setGrid] = useState<GridMember[]>([]);
-    const [openGroup, setOpenGroup] = useState<number | null>(null);
-    const [focus, setFocus] = useState<{ root: string; n: number } | null>(
-        null,
-    );
-    // * The group the next chat added goes to.
-    const [targetGroup, setTargetGroup] = useState(1);
-    const targetChosen = useRef(false);
-    // * The latest grid, so two quick changes build on each other and not on a stale render; the request counter drops a read that a newer change or read has passed.
+    const [splitOpen, setSplitOpen] = useState(false);
+    const splitRestored = useRef(false);
+    // * The latest split, so two quick changes build on each other and not on a stale render; the request counter drops a read that a newer change or read has passed.
     const gridRef = useRef<GridMember[]>([]);
     const gridRequest = useRef(0);
     const applyGrid = useCallback((members: GridMember[]) => {
@@ -509,90 +572,369 @@ export default function App() {
 
         void ide
             .chatGridGet()
-            .then((members) => {
+            .then((saved) => {
                 if (request !== gridRequest.current) {
                     return;
                 }
 
+                // * The backend keeps a split of chats only; one with terminal or file tabs is kept in this window.
+                const members = saved.length > 0 ? saved : readMixedSplit();
+
                 applyGrid(members);
 
-                // * At start the next chat goes to the last saved group, not to a group 1 that no longer exists.
-                if (!targetChosen.current && members.length > 0) {
-                    targetChosen.current = true;
-                    setTargetGroup(members[members.length - 1].group);
+                if (!splitRestored.current) {
+                    splitRestored.current = true;
+                    setSplitOpen(members.length >= 2);
                 }
             })
             .catch(() => undefined);
     }, [applyGrid]);
     useEffect(readGrid, [readGrid]);
-    const countIn = (members: GridMember[], group: number) =>
-        members.filter((member) => member.group === group).length;
-    const saveGrid = (picks: GridMember[], open: number | null) => {
-        setOpenGroup(open);
+    const saveSplit = (panes: GridMember[]) => {
+        splitRestored.current = true;
         gridRequest.current += 1;
-        applyGrid(picks);
+        applyGrid(panes);
+        saveMixedSplit(panes);
+
+        const hasTabPanes = panes.some((pane) => isTabPane(pane.conversation));
+
         void ide
             .chatGridSave(
-                picks.map((member) => ({
-                    group: member.group,
-                    root: member.workspace,
-                    conversation: member.conversation,
-                })),
+                hasTabPanes
+                    ? []
+                    : panes.map((pane) => ({
+                          root: pane.workspace,
+                          conversation: pane.conversation,
+                          tile: pane.tile,
+                      })),
             )
             .then(readGrid)
-            .catch(readGrid);
+            .catch((caught) => {
+                toast.error(errorText(caught));
+                readGrid();
+            });
     };
-    // * The group stays open while it still has two chats.
-    const stillOpen = (members: GridMember[]) =>
-        openGroup !== null && countIn(members, openGroup) >= 2
-            ? openGroup
-            : null;
-    const toggleGrid = (root: string, conversation: number, group: number) => {
-        const grid = gridRef.current;
+    const closeOverlays = () => {
+        setSettingsTab(null);
+        setUsageOpen(false);
+        setGitWorkspaceOpen(false);
+        setHomeVisible(false);
+    };
+    // * One chat on its own: its project's pane shows it, as a click in the sidebar does.
+    const openChatAlone = (root: string, conversation: number) => {
+        setSplitOpen(false);
+        closeOverlays();
 
-        if (grid.some((member) => member.conversation === conversation)) {
-            const rest = grid.filter(
-                (member) => member.conversation !== conversation,
-            );
-
-            saveGrid(rest, stillOpen(rest));
-        } else {
-            setTargetGroup(group);
-
-            const next = [
-                ...grid,
-                {
-                    group,
-                    workspace: root,
-                    conversation,
-                    title: '',
+        const pick = (key: string) =>
+            patchPane(key, {
+                picked: {
+                    id: conversation,
+                    n: (paneStates[key]?.picked?.n ?? 0) + 1,
                 },
-            ];
+                chatCollapsed: false,
+            });
 
-            // * The second chat of a group shows it at once.
-            saveGrid(next, countIn(next, group) >= 2 ? group : stillOpen(next));
+        if (root === activeRoot) {
+            pick(activeKey);
+
+            return;
+        }
+
+        const project = projects.find(
+            (candidate) => candidate.folders[0] === root,
+        );
+
+        if (project !== undefined) {
+            void workspace
+                .selectProject(project.id)
+                .then(() => pick(project.id));
         }
     };
-    const removeGridProject = (root: string, group: number) => {
-        const rest = gridRef.current.filter(
-            (member) => !(member.workspace === root && member.group === group),
+    // * The tabs of the open project, in strip order.
+    const projectTabs = useProjectTabs(activeRoot);
+    const stripTabs =
+        activeRoot === null ? [] : listTabs(projectTabs, activeRoot);
+    const activeTab = stripTabs.find((tab) => tab.key === projectTabs.active);
+    const isTerminalShown = activeTab?.kind === 'terminal';
+    // * A terminal or file tab shown on its own: the single view takes it, a file opens in the editor of its project.
+    const openTabAlone = (tab: WorkbenchTab) => {
+        if (tab.kind === 'chat') {
+            if (tab.conversation === null) {
+                setSplitOpen(false);
+                closeOverlays();
+            } else {
+                openChatAlone(tab.root, tab.conversation);
+            }
+        } else {
+            setSplitOpen(false);
+            closeOverlays();
+
+            if (tab.kind === 'file') {
+                patchPane(activeKey, {
+                    filesHidden: false,
+                    openFile: {
+                        path: tab.path,
+                        n: (activeState.openFile?.n ?? 0) + 1,
+                    },
+                });
+            }
+        }
+
+        setActiveTab(tab.root, tab.key);
+    };
+    const tabOfMember = (member: GridMember): WorkbenchTab | undefined => {
+        const owner = tabOfPane(member.conversation);
+
+        return owner === null
+            ? undefined
+            : listTabs(getProjectTabs(owner.root), owner.root).find(
+                  (tab) => tab.key === owner.key,
+              );
+    };
+    const openPaneAlone = (member: GridMember) => {
+        if (!isTabPane(member.conversation)) {
+            openChatAlone(member.workspace, member.conversation);
+
+            return;
+        }
+
+        const tab = tabOfMember(member);
+
+        if (tab !== undefined) {
+            openTabAlone(tab);
+        }
+    };
+    const applyDropPlan = (plan: DropPlan) => {
+        if (plan.kind === 'full') {
+            toast.error(t('chat_split.full'));
+
+            return;
+        }
+
+        if (plan.kind === 'none') {
+            return;
+        }
+
+        // * A drop that leaves one pane (an empty area, a fill or a replace on a single chat) just opens it.
+        if (plan.panes.length < 2) {
+            const [only] = plan.panes;
+
+            if (only !== undefined) {
+                openPaneAlone(only);
+            }
+
+            return;
+        }
+
+        closeOverlays();
+        setSplitOpen(true);
+        saveSplit(plan.panes);
+    };
+    // * A project brings its latest chat that is not on screen yet (the open project dropped on its own chat splits off another one), or a new chat when every one is shown or it has none. Tabs picked together bring each of them.
+    const chatsOfSource = async (
+        source: SplitDragSource,
+        panes: GridMember[],
+    ): Promise<SplitChat[]> => {
+        if (source.kind === 'chat') {
+            return [source.chat];
+        }
+
+        if (source.kind === 'tabs') {
+            return source.chats;
+        }
+
+        const latest = (await ide.chatList(source.root)).find(
+            (conversation) =>
+                !panes.some((pane) => pane.conversation === conversation.id),
         );
 
-        saveGrid(rest, stillOpen(rest));
+        return [
+            latest === undefined
+                ? {
+                      workspace: source.root,
+                      conversation: await ide.chatNew(source.root),
+                      title: '',
+                  }
+                : {
+                      workspace: source.root,
+                      conversation: latest.id,
+                      title: latest.title,
+                  },
+        ];
     };
-    const showGroup = (group: number, root?: string) => {
-        // * A project row of the group also picks that project's chat, so the file tree follows it.
-        setHomeVisible(false);
-        setFocus(root === undefined ? null : { root, n: (focus?.n ?? 0) + 1 });
-        setOpenGroup(group);
-        setTargetGroup(group);
+    // * The chat the single view shows, as the one pane a drop starts from (none for a new empty chat or the start-up folder); a terminal tab shown on its own is that pane instead.
+    const shownChat =
+        activeRoot !== null && activeState.conversation !== null
+            ? {
+                  workspace: activeRoot,
+                  conversation: activeState.conversation,
+                  title:
+                      workspace.conversations.find(
+                          (conversation) =>
+                              conversation.id === activeState.conversation,
+                      )?.title ?? '',
+              }
+            : null;
+    const shownTerminal =
+        activeTab?.kind === 'terminal'
+            ? splitChatOfTab(
+                  activeTab,
+                  t('titlebar_tabs.terminal_title', {
+                      number: activeTab.number,
+                  }),
+              )
+            : null;
+    // * A new chat that has nothing said yet is still an open pane: dropping on its edges splits it (it is saved as a conversation only then), only its center replaces it.
+    const shownNewChat =
+        activeRoot !== null &&
+        activePane !== null &&
+        activeState.conversation === null
+            ? {
+                  workspace: activeRoot,
+                  conversation: NEW_CHAT_PANE,
+                  title: t('titlebar_tabs.new_chat_title'),
+              }
+            : null;
+    const singlePane = shownTerminal ?? shownChat ?? shownNewChat;
+    const panesOnScreen = () =>
+        showGrid
+            ? gridRef.current
+            : singlePane === null
+              ? []
+              : [fullPane(singlePane)];
+    /** The first item takes the zone it was dropped on; the others join the split evenly while there is room. */
+    const planItems = (
+        panes: GridMember[],
+        chats: SplitChat[],
+        x: number,
+        y: number,
+        append: boolean,
+    ): DropPlan => {
+        const [first, ...rest] = chats;
+
+        if (first === undefined) {
+            return { kind: 'none' };
+        }
+
+        const plan = planDrop(panes, first, x, y, append);
+
+        if (rest.length === 0 || plan.kind === 'full' || plan.kind === 'none') {
+            return plan;
+        }
+
+        let placed = plan.panes;
+
+        for (const chat of rest.filter(
+            (item) =>
+                !placed.some((pane) => pane.conversation === item.conversation),
+        )) {
+            const next = planDrop(placed, chat, 0, 0, true);
+
+            if (next.kind !== 'append') {
+                break;
+            }
+
+            placed = next.panes;
+        }
+
+        // * The first item, and every other one that found room.
+        const count = 1 + placed.length - plan.panes.length;
+
+        if (count < chats.length) {
+            toast.warning(t('titlebar_tabs.not_all_fit', { count }));
+        }
+
+        return { ...plan, panes: placed };
     };
-    const newGroup = () =>
-        setTargetGroup(
-            Math.max(targetGroup, ...grid.map((member) => member.group)) + 1,
+    /** The new chat kept in a split becomes a saved conversation, which the split and the single view then share. */
+    const withSavedNewChat = async (plan: DropPlan): Promise<DropPlan> => {
+        if (
+            plan.kind === 'full' ||
+            plan.kind === 'none' ||
+            plan.panes.length < 2
+        ) {
+            return plan;
+        }
+
+        const fresh = plan.panes.find(
+            (pane) => pane.conversation === NEW_CHAT_PANE,
         );
-    // * Any other pick in the sidebar leaves the grid for the project or chat picked.
-    const leaveGrid = () => setOpenGroup(null);
+
+        if (fresh === undefined) {
+            return plan;
+        }
+
+        const conversation = await ide.chatNew(fresh.workspace);
+
+        patchPane(activeKey, {
+            picked: {
+                id: conversation,
+                n: (activeState.picked?.n ?? 0) + 1,
+            },
+        });
+
+        return {
+            ...plan,
+            panes: plan.panes.map((pane) =>
+                pane === fresh ? { ...pane, conversation, title: '' } : pane,
+            ),
+        };
+    };
+    // * Planned against the panes of the area it was dropped on, as its preview was: the start screen holds none, even while a project's chat waits hidden behind it.
+    const dropOnSplit = (drop: SplitDrop) => {
+        const { panes } = drop;
+
+        void chatsOfSource(drop.source, panes)
+            .then((chats) =>
+                withSavedNewChat(
+                    planItems(panes, chats, drop.x, drop.y, drop.append),
+                ),
+            )
+            .then(applyDropPlan)
+            .catch((caught) => toast.error(errorText(caught)));
+    };
+    // * The menu item does what a drop with Option/Alt does: the chat joins an even split with what is on screen.
+    const openInSplit = (root: string, conversation: number, title: string) => {
+        const plan = planDrop(
+            panesOnScreen(),
+            { workspace: root, conversation, title },
+            0,
+            0,
+            true,
+        );
+
+        if (plan.kind === 'none' && !showGrid) {
+            openPaneAlone(fullPane({ workspace: root, conversation, title }));
+
+            return;
+        }
+
+        void withSavedNewChat(plan)
+            .then(applyDropPlan)
+            .catch((caught) => toast.error(errorText(caught)));
+    };
+    const closeSplitPane = (conversation: number) => {
+        const rest = removePane(gridRef.current, conversation);
+
+        if (rest.length >= 2) {
+            saveSplit(rest);
+
+            return;
+        }
+
+        // * One pane left: the split ends; when it was on screen, that pane is shown on its own.
+        saveSplit([]);
+
+        const [only] = rest;
+
+        if (only === undefined || !showGrid) {
+            setSplitOpen(false);
+        } else {
+            openPaneAlone(only);
+        }
+    };
+    // * Any other pick in the sidebar leaves the split screen (it stays saved) for the project or chat picked.
+    const leaveGrid = () => setSplitOpen(false);
     const openOnboarding = () => {
         setSettingsTab(null);
         setUsageOpen(false);
@@ -632,18 +974,14 @@ export default function App() {
     useEffect(() => {
         newChatRef.current = startNewChat;
     });
-    const openMembers = grid.filter((member) => member.group === openGroup);
     const showGrid =
-        !gitWorkspaceOpen &&
-        !homeVisible &&
-        openGroup !== null &&
-        openMembers.length >= 2;
-    // * The projects of the open group of chats, each once: the code window takes them all (none when no group is shown).
-    const groupRootsRef = useRef<string[] | undefined>(undefined);
+        !gitWorkspaceOpen && !homeVisible && splitOpen && grid.length >= 2;
+    // * The projects of the split screen, each once: the code window takes them all (none when the split is not shown).
+    const splitRootsRef = useRef<string[] | undefined>(undefined);
 
     useEffect(() => {
-        groupRootsRef.current = showGrid
-            ? [...new Set(openMembers.map((member) => member.workspace))]
+        splitRootsRef.current = showGrid
+            ? [...new Set(grid.map((member) => member.workspace))]
             : undefined;
     });
 
@@ -660,77 +998,341 @@ export default function App() {
 
     const showPanel =
         !gitWorkspaceOpen && !homeVisible && selected && activePane !== null;
-    // * The bottom panel is one for the whole app, drawn into a node of its own that the active pane takes in under its editor (never under the chat): switching project moves the node, so the terminals are not closed.
-    const [bottomHost] = useState(() => {
-        const host = document.createElement('div');
+    // * The single view of the project: a terminal tab on its own, or the chat with its files.
+    const isSingleView = showPanel && !showGrid;
+    const isTerminalAlone = isSingleView && isTerminalShown;
+    const { confirm: confirmTab, dialog: tabDialog } = useConfirm();
+    // * A pane of the saved split (shown now or not): its tab sits in the strip's group.
+    const gridHas = (pane: number | null) =>
+        grid.length >= 2 &&
+        pane !== null &&
+        grid.some((member) => member.conversation === pane);
+    const paneOfTab = (tab: WorkbenchTab) =>
+        tab.kind === 'chat' ? tab.conversation : paneIdOfTab(tab.root, tab.key);
+    const activateTab = (tab: WorkbenchTab) => {
+        // * A member of the split brings the split back, as it was; any other tab is shown on its own.
+        if (gridHas(paneOfTab(tab))) {
+            openGroup();
+            setActiveTab(tab.root, tab.key);
 
-        host.className = 'h-full min-h-0';
+            return;
+        }
 
-        return host;
+        openTabAlone(tab);
+    };
+    const openGroup = () => {
+        closeOverlays();
+        setSplitOpen(true);
+    };
+    // * The group's ×: the split ends (its chats stay in the sidebar); when it was on screen, its first pane is shown on its own.
+    const closeGroup = () => {
+        const [first] = readingOrder(grid);
+        const wasShown = showGrid;
+
+        saveSplit([]);
+        setSplitOpen(false);
+
+        if (wasShown && first !== undefined) {
+            openPaneAlone(first);
+        }
+    };
+    // * A tab dropped on the group joins the split evenly (or is refused when it is full).
+    const dropOnGroup = (source: SplitDragSource) => {
+        void chatsOfSource(source, grid)
+            .then((chats) =>
+                withSavedNewChat(planItems(grid, chats, 0, 0, true)),
+            )
+            .then(applyDropPlan)
+            .catch((caught) => toast.error(errorText(caught)));
+    };
+    // * A tab dropped on another tab of the strip: the two (any kinds, terminals alone too) form a split, as a drop with Option/Alt on that tab shown alone does.
+    const dropOnTab = (source: SplitDragSource, target: SplitChat) => {
+        const panes = [fullPane(target)];
+
+        void chatsOfSource(source, panes)
+            .then((chats) => applyDropPlan(planItems(panes, chats, 0, 0, true)))
+            .catch((caught) => toast.error(errorText(caught)));
+    };
+    const groupMemberTabs = grid.flatMap((member) => {
+        if (isTabPane(member.conversation)) {
+            const tab = tabOfMember(member);
+
+            return tab === undefined ? [] : [{ tab, tile: member.tile }];
+        }
+
+        const tab: WorkbenchTab = getProjectTabs(member.workspace).chats.find(
+            (chat) => chat.conversation === member.conversation,
+        ) ?? {
+            kind: 'chat',
+            key: chatTabKey(member.conversation),
+            root: member.workspace,
+            conversation: member.conversation,
+            title: member.title,
+            cli: null,
+            model: null,
+        };
+
+        return [{ tab, tile: member.tile }];
     });
-    const isBottomDocked = bottomPlacement.placement === 'bottom';
-    const bottomPanel =
-        bottomTab !== null && activePane !== null ? (
-            <Suspense fallback={null}>
-                <BottomPanel
-                    tab={bottomTab}
-                    root={activePane.root}
-                    background={background}
-                    placement={bottomPlacement.placement}
-                    dockedPlacement={bottomPlacement.dockedPlacement}
-                    onPlacementChange={bottomPlacement.setPlacement}
-                    historyPath={historyPath}
-                    onClearHistoryPath={() => setHistoryPath(null)}
-                    onTabChange={setBottomTab}
-                    onClose={() => setBottomTab(null)}
-                    onDetach={() => {
-                        const tab = bottomTab;
+    const tabGroup =
+        grid.length >= 2
+            ? { members: groupMemberTabs, isShown: showGrid }
+            : null;
+    const projectNameOf = (root: string) =>
+        projects.find((project) => project.folders[0] === root)?.name ??
+        root.split('/').filter(Boolean).pop() ??
+        root;
+    const newTerminalTab = () => {
+        if (activeRoot === null) {
+            return;
+        }
 
-                        // * The running shells move to the window with the panel: closing the panel here must not end them.
-                        const shellIds = listShellIds();
+        addTerminalTab(activeRoot);
+        setSplitOpen(false);
+        closeOverlays();
+    };
+    // * The narrow layout's Terminal button: the project's first terminal, or a new one.
+    const showTerminal = () => {
+        const terminal = stripTabs.find((tab) => tab.kind === 'terminal');
 
-                        void ide
-                            .terminalWindowOpen(activePane.root, tab, shellIds)
-                            .then(() => {
-                                markShellsHandedOff(shellIds);
-                                setDetachedTab(tab);
-                                setBottomTab(null);
-                            })
-                            .catch((caught) =>
-                                console.error(errorText(caught)),
-                            );
-                    }}
-                    terminalCommand={terminalCommand}
-                    onOpenFile={(path) =>
-                        patchPane(activeKey, {
-                            filesHidden: false,
-                            openFile: {
-                                path,
-                                n:
-                                    (paneStates[activeKey]?.openFile?.n ?? 0) +
-                                    1,
-                            },
-                        })
-                    }
-                    runningPrompts={activeState.runningPrompts}
-                    onSendPrompt={(text) =>
-                        patchPane(activeKey, {
-                            sendPrompt: {
-                                text,
-                                n:
-                                    (paneStates[activeKey]?.sendPrompt?.n ??
-                                        0) + 1,
-                            },
-                        })
-                    }
-                    onOpenSubagent={(id) =>
-                        patchPane(activeKey, {
-                            viewSubagent: id,
-                        })
-                    }
-                />
-            </Suspense>
-        ) : null;
+        if (terminal === undefined) {
+            newTerminalTab();
+        } else {
+            activateTab(terminal);
+        }
+    };
+    const closeWorkbenchTab = async (tab: WorkbenchTab) => {
+        if (
+            tab.kind === 'terminal' &&
+            !(await confirmTab({
+                title: t('activity_terminal.close_terminal_confirm_title'),
+                description: t(
+                    'activity_terminal.close_terminal_confirm_description',
+                    {
+                        title: t('titlebar_tabs.terminal_title', {
+                            number: tab.number,
+                        }),
+                    },
+                ),
+                action: t('activity_terminal.close_terminal_confirm_action'),
+            }))
+        ) {
+            return;
+        }
+
+        const index = stripTabs.findIndex((item) => item.key === tab.key);
+        const neighbour = stripTabs[index + 1] ?? stripTabs[index - 1];
+        const wasShown = projectTabs.active === tab.key && !showGrid;
+        const pane = paneOfTab(tab);
+
+        if (gridHas(pane) && pane !== null) {
+            closeSplitPane(pane);
+        }
+
+        // * A file opened by hand is the editor's tab: the editor closes it (and asks about unsaved text); the strip follows.
+        if (tab.kind === 'file' && !tab.isAuto) {
+            patchPane(activeKey, {
+                closeFile: { path: tab.path, id: nextRequestId() },
+            });
+        } else {
+            removeTab(tab.root, tab.key);
+        }
+
+        if (wasShown) {
+            if (neighbour !== undefined) {
+                activateTab(neighbour);
+            } else if (tab.kind !== 'file') {
+                setHomeVisible(true);
+            }
+        }
+    };
+    const pinTab = (tab: WorkbenchTab) => {
+        if (tab.kind !== 'file' || !tab.isPreview) {
+            return;
+        }
+
+        patchPane(activeKey, {
+            filesHidden: false,
+            pinFile: { path: tab.path, id: nextRequestId() },
+            ...(tab.isAuto
+                ? {
+                      openFile: {
+                          path: tab.path,
+                          n: (activeState.openFile?.n ?? 0) + 1,
+                      },
+                  }
+                : {}),
+        });
+        setActiveTab(tab.root, tab.key);
+    };
+    const [gridFilesRequest, setGridFilesRequest] = useState(0);
+    const [gridChangesRequest, setGridChangesRequest] = useState(0);
+    const openPanel = (panel: PanelChoice) => {
+        if (panel === 'mobile') {
+            setPhoneOpen(true);
+
+            return;
+        }
+
+        if (panel === 'changes' || panel === 'files') {
+            if (showGrid) {
+                if (panel === 'files') {
+                    setGridFilesRequest((count) => count + 1);
+                } else {
+                    setGridChangesRequest((count) => count + 1);
+                }
+
+                return;
+            }
+
+            // * The files sit beside the chat: a terminal shown on its own gives way to it.
+            if (isTerminalShown && activeRoot !== null) {
+                setActiveTab(activeRoot, chatTabKey(activeState.conversation));
+            }
+
+            patchPane(
+                activeKey,
+                panel === 'files'
+                    ? {
+                          filesHidden: !(
+                              activeState.filesHidden || isTerminalShown
+                          ),
+                      }
+                    : { changesShown: activeState.changesShown + 1 },
+            );
+
+            return;
+        }
+
+        if (panel === 'side_chat') {
+            leaveGrid();
+
+            if (isTerminalShown && activeRoot !== null) {
+                setActiveTab(activeRoot, chatTabKey(activeState.conversation));
+            }
+
+            // * The side chat sits under the files: they are shown with it.
+            patchPane(activeKey, {
+                filesHidden: false,
+                sideChatShown: activeState.sideChatShown + 1,
+            });
+
+            return;
+        }
+
+        openRightPanel(panel);
+    };
+    const openTerminalInSplit = () => {
+        if (activeRoot === null) {
+            return;
+        }
+
+        const key = addTerminalTab(activeRoot);
+
+        openInSplit(
+            activeRoot,
+            paneIdOfTab(activeRoot, key),
+            t('titlebar_tabs.terminal_title', {
+                number:
+                    getProjectTabs(activeRoot).terminals.find(
+                        (terminal) => terminal.key === key,
+                    )?.number ?? '',
+            }),
+        );
+    };
+
+    useEffect(() => {
+        terminalMenuRef.current = (action) =>
+            action === 'split' ? openTerminalInSplit() : newTerminalTab();
+    });
+
+    // * Cmd/Ctrl+T opens a terminal tab and Cmd/Ctrl+Shift+J a chat, from anywhere: taken before the editor, the terminal or the chat see the keys.
+    const shortcutsRef = useRef({ newTerminalTab, startNewChat });
+
+    useEffect(() => {
+        shortcutsRef.current = { newTerminalTab, startNewChat };
+    });
+
+    useEffect(() => {
+        const onKey = (event: KeyboardEvent) => {
+            if (!(event.metaKey || event.ctrlKey) || event.altKey) {
+                return;
+            }
+
+            const key = event.key.toLowerCase();
+
+            if (key === 't' && !event.shiftKey) {
+                event.preventDefault();
+                event.stopPropagation();
+                shortcutsRef.current.newTerminalTab();
+            } else if (key === 'j' && event.shiftKey) {
+                event.preventDefault();
+                event.stopPropagation();
+                shortcutsRef.current.startNewChat();
+            }
+        };
+
+        window.addEventListener('keydown', onKey, true);
+
+        return () => window.removeEventListener('keydown', onKey, true);
+    }, []);
+
+    // * Every chat on screen has its tab: the chat of the single view (while it is not covered by a terminal), and each chat of the split.
+    const shownTitle = shownChat?.title ?? '';
+
+    useEffect(() => {
+        if (isSingleView && !isTerminalShown && activeRoot !== null) {
+            ensureChatTab(activeRoot, activeState.conversation, shownTitle);
+        }
+    }, [
+        isSingleView,
+        isTerminalShown,
+        activeRoot,
+        activeState.conversation,
+        shownTitle,
+    ]);
+
+    // * A chat opened (from the sidebar, the start screen, a restart) becomes the active tab; coming back to a project keeps the tab it had.
+    const shownConversations = useRef(new Map<string, number | null>());
+
+    useEffect(() => {
+        if (!isSingleView || activeRoot === null) {
+            return;
+        }
+
+        const seen = shownConversations.current;
+        const isFirstVisit = !seen.has(activeRoot);
+
+        if (isFirstVisit || seen.get(activeRoot) !== activeState.conversation) {
+            seen.set(activeRoot, activeState.conversation);
+
+            if (!isFirstVisit || getProjectTabs(activeRoot).active === null) {
+                setActiveTab(activeRoot, chatTabKey(activeState.conversation));
+            }
+        }
+    }, [isSingleView, activeRoot, activeState.conversation]);
+
+    useEffect(() => {
+        if (grid.length >= 2) {
+            grid.forEach((member) => {
+                if (!isTabPane(member.conversation)) {
+                    ensureChatTab(
+                        member.workspace,
+                        member.conversation,
+                        member.title,
+                    );
+                }
+            });
+        }
+    }, [grid]);
+
+    // * A file picked in the editor is the active tab.
+    useEffect(() => {
+        if (activeRoot !== null && activeState.activeFile !== null) {
+            setActiveTab(activeRoot, fileTabKey(activeState.activeFile));
+        }
+    }, [activeRoot, activeState.activeFile]);
+
     // * Desktop reserves a sidebar column; narrow windows float it over the work area.
     const sidebarOverlay = isNarrowWindow;
     const sidebarOverlayOpen =
@@ -797,19 +1399,76 @@ export default function App() {
                 />
                 {sidebarToggle}
             </div>
+            {/* * The tabs of the open project fill the titlebar: chats, terminals and files, then "+". */}
+            <div
+                data-testid="titlebar-project-slot"
+                className="flex h-full min-w-0 shrink items-stretch"
+            >
+                <TitlebarTabs
+                    root={activeRoot}
+                    projectNameOf={projectNameOf}
+                    tabs={stripTabs.filter(
+                        (tab) =>
+                            !groupMemberTabs.some(
+                                (member) =>
+                                    member.tab.root === tab.root &&
+                                    member.tab.key === tab.key,
+                            ),
+                    )}
+                    group={tabGroup}
+                    activeKey={projectTabs.active}
+                    gitMarks={projectTabs.gitMarks}
+                    onActivate={activateTab}
+                    onClose={(tab) => void closeWorkbenchTab(tab)}
+                    onPin={pinTab}
+                    onMove={(key, before) =>
+                        activeRoot !== null && moveTab(activeRoot, key, before)
+                    }
+                    onNewTerminal={newTerminalTab}
+                    onNewChat={startNewChat}
+                    onOpenPanel={openPanel}
+                    onOpenGroup={openGroup}
+                    onCloseGroup={closeGroup}
+                    onDropOnGroup={dropOnGroup}
+                    onDropOnTab={dropOnTab}
+                    onUngroup={(tab) => {
+                        const pane = paneOfTab(tab);
+
+                        if (pane !== null) {
+                            closeSplitPane(pane);
+                        }
+                    }}
+                />
+            </div>
+            {/* * The empty room between the tabs and the actions keeps the window draggable. */}
+            <span data-tauri-drag-region className="min-w-4 flex-1" />
+            {activeRoot !== null && projectTabs.addedLines > 0 && (
+                <button
+                    type="button"
+                    data-testid="titlebar-git-changes"
+                    title={t('titlebar_tabs.git_changes', {
+                        count: projectTabs.addedLines,
+                    })}
+                    aria-label={t('titlebar_tabs.git_changes', {
+                        count: projectTabs.addedLines,
+                    })}
+                    onClick={() => openPanel('changes')}
+                    className="mr-1 flex h-7 shrink-0 items-center gap-1 self-center rounded-md px-2 text-xs font-medium text-green-600 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dark:text-green-400"
+                >
+                    <GitCompareArrows
+                        aria-hidden="true"
+                        className="size-3.5 text-muted-foreground"
+                    />
+                    +{projectTabs.addedLines}
+                </button>
+            )}
             <div
                 ref={setWorkspaceTitlebarTarget}
                 data-testid="titlebar-workspace-slot"
-                className="flex h-full min-w-0 flex-1 items-center overflow-hidden"
+                className="flex h-full max-w-full min-w-0 shrink-0 items-center overflow-hidden"
             />
             <span data-tauri-drag-region className="w-2 shrink-0" />
         </header>
-    );
-    // * Folded, the toggle heads the first header bar, so it starts after the three native window buttons (hidden in fullscreen).
-    const foldedSidebarToggle = (
-        <span className={cn('flex', !isFullscreen && 'pl-16')}>
-            {sidebarToggle}
-        </span>
     );
     const chatProjects = projects.flatMap((project) =>
         project.folders[0] === undefined
@@ -838,7 +1497,9 @@ export default function App() {
                     isGitOpen={
                         settingsTab === null &&
                         !usageOpen &&
-                        (gitWorkspaceOpen || bottomTab === 'history')
+                        (gitWorkspaceOpen ||
+                            (rightTabs.includes('history') &&
+                                rightActive === 'history'))
                     }
                     isUsageOpen={settingsTab === null && usageOpen}
                     github={auth.statuses?.find(
@@ -859,7 +1520,6 @@ export default function App() {
                     onOpenGit={() => {
                         setSettingsTab(null);
                         setUsageOpen(false);
-                        setBottomTab(null);
                         setGitWorkspaceOpen(true);
                         setGitWorkspaceTab('pull_requests');
                         setHomeVisible(false);
@@ -971,13 +1631,7 @@ export default function App() {
                                     });
                                 }}
                                 activeRoot={activeRoot}
-                                grid={grid}
-                                openGroup={showGrid ? openGroup : null}
-                                targetGroup={targetGroup}
-                                onToggleGrid={toggleGrid}
-                                onOpenGroup={showGroup}
-                                onNewGroup={newGroup}
-                                onRemoveGridProject={removeGridProject}
+                                onOpenInSplit={openInSplit}
                                 onDeleteConversation={(id) =>
                                     void ide
                                         .chatDelete(id, activeRoot ?? undefined)
@@ -1019,9 +1673,7 @@ export default function App() {
                             </Suspense>
                         ) : usageOpen ? (
                             <Suspense fallback={null}>
-                                <UsagePage
-                                    onClose={() => setUsageOpen(false)}
-                                />
+                                <UsagePage />
                             </Suspense>
                         ) : (
                             <>
@@ -1107,51 +1759,63 @@ export default function App() {
                                         </div>
                                     </section>
                                 )}
-                                {showGrid && (
-                                    <ChatGrid
-                                        key={openGroup}
-                                        members={openMembers}
-                                        focus={focus}
-                                        codeDetachedRoots={detachedRoots}
-                                        onOpenInVscode={(root) =>
-                                            void openInVscode(root)
+                                {/* * The split stays mounted while another tab is shown: coming back to its group finds every pane as it was (scroll, drafts, terminals). */}
+                                {grid.length >= 2 && (
+                                    <div
+                                        className={
+                                            showGrid
+                                                ? 'flex min-h-0 min-w-0 flex-1 flex-col'
+                                                : 'hidden'
                                         }
-                                        onFocusCodeWindow={focusCodeWindow}
-                                        terminalOpen={bottomTab === 'terminal'}
-                                        backgroundOpen={
-                                            bottomTab === 'background'
-                                        }
-                                        plansOpen={bottomTab === 'plans'}
-                                        onToggleTerminal={() =>
-                                            toggleBottomTab('terminal')
-                                        }
-                                        onToggleBackground={() =>
-                                            toggleBottomTab('background')
-                                        }
-                                        onTogglePlans={() =>
-                                            toggleBottomTab('plans')
-                                        }
-                                        onOpenSettings={() =>
-                                            setSettingsTab('advanced')
-                                        }
-                                        onShowHistory={() => showFileHistory()}
-                                        projects={chatProjects}
-                                        headerStart={
-                                            sidebarCollapsed
-                                                ? foldedSidebarToggle
-                                                : undefined
-                                        }
-                                        onChanged={refreshConversations}
-                                    />
+                                    >
+                                        <ChatGrid
+                                            members={grid}
+                                            codeDetachedRoots={detachedRoots}
+                                            onOpenInVscode={(root) =>
+                                                void openInVscode(root)
+                                            }
+                                            onNewTerminal={newTerminalTab}
+                                            filesRequest={gridFilesRequest}
+                                            changesShown={gridChangesRequest}
+                                            renderTabPane={(member) => {
+                                                const owner = tabOfPane(
+                                                    member.conversation,
+                                                );
+
+                                                if (owner === null) {
+                                                    return null;
+                                                }
+
+                                                return owner.key.startsWith(
+                                                    'file:',
+                                                ) ? (
+                                                    <FilePane
+                                                        root={owner.root}
+                                                        path={owner.key.slice(
+                                                            'file:'.length,
+                                                        )}
+                                                    />
+                                                ) : (
+                                                    <TerminalSlot
+                                                        root={owner.root}
+                                                        tabKey={owner.key}
+                                                        isShown={showGrid}
+                                                    />
+                                                );
+                                            }}
+                                            onOpenSettings={() =>
+                                                setSettingsTab('chat')
+                                            }
+                                            onShowHistory={() =>
+                                                showFileHistory()
+                                            }
+                                            projects={chatProjects}
+                                            onChanged={refreshConversations}
+                                            onDropChat={dropOnSplit}
+                                            onClosePane={closeSplitPane}
+                                        />
+                                    </div>
                                 )}
-                                {/* * The grid has no pane to hold the bottom panel, so it is taken in here, under the grid. */}
-                                {showGrid &&
-                                    isBottomDocked &&
-                                    bottomPanel !== null && (
-                                        <div className="h-72 shrink-0 border-t">
-                                            <BottomHostSlot host={bottomHost} />
-                                        </div>
-                                    )}
                                 {!gitWorkspaceOpen &&
                                     !showPanel &&
                                     !showGrid &&
@@ -1172,84 +1836,130 @@ export default function App() {
                                             onFinish={finishOnboarding}
                                         />
                                     ) : (
-                                        <HomeScreen
-                                            projects={projects}
-                                            activeProjectId={workspace.activeId}
-                                            conversations={
-                                                workspace.conversations
-                                            }
-                                            onNewChat={startNewChat}
-                                            isProjectsView={
-                                                isNarrowWindow &&
-                                                mobileProjectsVisible
-                                            }
-                                            onOpenProjects={() => {
-                                                setSettingsTab(null);
-                                                setUsageOpen(false);
-                                                setGitWorkspaceOpen(false);
-                                                setHomeVisible(true);
-
-                                                if (isNarrowWindow) {
-                                                    setMobileProjectsVisible(
-                                                        true,
-                                                    );
-                                                    void createProjectFromFolder().catch(
-                                                        (caught) =>
-                                                            toast.error(
-                                                                errorText(
-                                                                    caught,
-                                                                ),
-                                                            ),
-                                                    );
-                                                } else {
-                                                    sidebarWidth.setTo(
-                                                        SIDEBAR_OPEN_WIDTH,
-                                                    );
+                                        // * A chat or project dropped on the start screen opens it (two drops in a row split the screen).
+                                        <SplitDropTarget
+                                            testId="home-drop-area"
+                                            panes={NO_PANES}
+                                            onDrop={dropOnSplit}
+                                            className="flex min-h-0 min-w-0 flex-1 flex-col"
+                                        >
+                                            <HomeScreen
+                                                projects={projects}
+                                                activeProjectId={
+                                                    workspace.activeId
                                                 }
-                                            }}
-                                            onOpenProject={(id) => {
-                                                setSettingsTab(null);
-                                                setUsageOpen(false);
-                                                setHomeVisible(false);
-                                                setMobileProjectsVisible(false);
-                                                leaveGrid();
-                                                void workspace.selectProject(
-                                                    id,
-                                                );
-                                            }}
-                                            onOpenConversation={(id) => {
-                                                setSettingsTab(null);
-                                                setUsageOpen(false);
-                                                setGitWorkspaceOpen(false);
-                                                setHomeVisible(false);
-                                                setMobileProjectsVisible(false);
-                                                leaveGrid();
-                                                patchPane(activeKey, {
-                                                    picked: {
+                                                conversations={
+                                                    workspace.conversations
+                                                }
+                                                onNewChat={startNewChat}
+                                                isProjectsView={
+                                                    isNarrowWindow &&
+                                                    mobileProjectsVisible
+                                                }
+                                                onOpenProjects={() => {
+                                                    setSettingsTab(null);
+                                                    setUsageOpen(false);
+                                                    setGitWorkspaceOpen(false);
+                                                    setHomeVisible(true);
+
+                                                    if (isNarrowWindow) {
+                                                        setMobileProjectsVisible(
+                                                            true,
+                                                        );
+                                                        void createProjectFromFolder().catch(
+                                                            (caught) =>
+                                                                toast.error(
+                                                                    errorText(
+                                                                        caught,
+                                                                    ),
+                                                                ),
+                                                        );
+                                                    } else {
+                                                        sidebarWidth.setTo(
+                                                            SIDEBAR_OPEN_WIDTH,
+                                                        );
+                                                    }
+                                                }}
+                                                onOpenProject={(id) => {
+                                                    setSettingsTab(null);
+                                                    setUsageOpen(false);
+                                                    setHomeVisible(false);
+                                                    setMobileProjectsVisible(
+                                                        false,
+                                                    );
+                                                    leaveGrid();
+                                                    void workspace.selectProject(
                                                         id,
-                                                        n:
-                                                            (activeState.picked
-                                                                ?.n ?? 0) + 1,
-                                                    },
-                                                    chatCollapsed: false,
-                                                });
-                                            }}
-                                        />
+                                                    );
+                                                }}
+                                                onOpenConversation={(id) => {
+                                                    setSettingsTab(null);
+                                                    setUsageOpen(false);
+                                                    setGitWorkspaceOpen(false);
+                                                    setHomeVisible(false);
+                                                    setMobileProjectsVisible(
+                                                        false,
+                                                    );
+                                                    leaveGrid();
+                                                    patchPane(activeKey, {
+                                                        picked: {
+                                                            id,
+                                                            n:
+                                                                (activeState
+                                                                    .picked
+                                                                    ?.n ?? 0) +
+                                                                1,
+                                                        },
+                                                        chatCollapsed: false,
+                                                    });
+                                                }}
+                                            />
+                                        </SplitDropTarget>
                                     ))}
                                 {panes.length > 0 && (
-                                    <div
+                                    // * A chat or project dropped here splits the screen with the chat shown.
+                                    <SplitDropTarget
+                                        testId="single-chat-drop-area"
+                                        panes={
+                                            singlePane === null
+                                                ? []
+                                                : [fullPane(singlePane)]
+                                        }
+                                        onDrop={dropOnSplit}
                                         className={
                                             showPanel && !showGrid
-                                                ? 'relative flex min-h-0 min-w-0 flex-1 flex-col'
+                                                ? 'flex min-h-0 min-w-0 flex-1 flex-col'
                                                 : 'hidden'
                                         }
                                     >
+                                        {isSingleView &&
+                                            activeTab?.kind === 'file' && (
+                                                <FileBreadcrumb
+                                                    path={activeTab.path}
+                                                    onRevealFolder={(path) =>
+                                                        patchPane(activeKey, {
+                                                            filesHidden: false,
+                                                            revealFolder: {
+                                                                path,
+                                                                id: nextRequestId(),
+                                                            },
+                                                        })
+                                                    }
+                                                />
+                                            )}
+                                        {/* * A terminal tab shown on its own covers the chat; the chat and its files stay mounted under it. */}
+                                        {isTerminalAlone &&
+                                            activeTab?.kind === 'terminal' && (
+                                                <TerminalSlot
+                                                    key={activeTab.key}
+                                                    root={activeTab.root}
+                                                    tabKey={activeTab.key}
+                                                />
+                                            )}
                                         <div
                                             className={cn(
                                                 'min-h-0 min-w-0 flex-1',
-                                                bottomTab !== null &&
-                                                    bottomPlacement.placement ===
-                                                        'fill'
+                                                isTerminalAlone
                                                     ? 'hidden'
                                                     : 'flex',
                                             )}
@@ -1283,40 +1993,7 @@ export default function App() {
                                                                 : undefined
                                                         }
                                                         projects={chatProjects}
-                                                        terminalOpen={
-                                                            bottomTab ===
-                                                            'terminal'
-                                                        }
-                                                        backgroundOpen={
-                                                            bottomTab ===
-                                                            'background'
-                                                        }
-                                                        plansOpen={
-                                                            bottomTab ===
-                                                            'plans'
-                                                        }
                                                         phoneOpen={phoneOpen}
-                                                        sidebarCollapsed={
-                                                            sidebarCollapsed
-                                                        }
-                                                        sidebarToggle={
-                                                            sidebarToggle
-                                                        }
-                                                        hasWindowButtons={false}
-                                                        bottomPanel={
-                                                            pane.key ===
-                                                                activeKey &&
-                                                            !showGrid &&
-                                                            bottomPanel !==
-                                                                null &&
-                                                            isBottomDocked ? (
-                                                                <BottomHostSlot
-                                                                    host={
-                                                                        bottomHost
-                                                                    }
-                                                                />
-                                                            ) : null
-                                                        }
                                                         codeDetached={isCodeDetached(
                                                             pane.root,
                                                         )}
@@ -1325,24 +2002,15 @@ export default function App() {
                                                                 pane.root,
                                                             )
                                                         }
-                                                        onToggleTerminal={() =>
-                                                            toggleBottomTab(
-                                                                'terminal',
-                                                            )
+                                                        onNewTerminal={
+                                                            newTerminalTab
                                                         }
-                                                        onToggleBackground={() =>
-                                                            toggleBottomTab(
-                                                                'background',
-                                                            )
-                                                        }
-                                                        onTogglePlans={() =>
-                                                            toggleBottomTab(
-                                                                'plans',
-                                                            )
+                                                        onShowTerminal={
+                                                            showTerminal
                                                         }
                                                         onOpenSettings={() =>
                                                             setSettingsTab(
-                                                                'advanced',
+                                                                'chat',
                                                             )
                                                         }
                                                         onOpenPhone={() =>
@@ -1362,37 +2030,59 @@ export default function App() {
                                                 </div>
                                             ))}
                                         </div>
-                                        {bottomTab !== null &&
-                                            activePane !== null &&
-                                            !isBottomDocked && (
-                                                <FloatingFrame
-                                                    storageKey="ide.float.bottom"
-                                                    enabled={
-                                                        bottomPlacement.placement ===
-                                                        'float'
-                                                    }
-                                                    className={cn(
-                                                        'relative',
-                                                        bottomPlacement.placement ===
-                                                            'float' &&
-                                                            'absolute right-3 bottom-3 z-30 h-80 max-h-[80%] w-[min(48rem,calc(100%-1.5rem))] overflow-hidden rounded-lg border shadow-xl',
-                                                        bottomPlacement.placement ===
-                                                            'fill' &&
-                                                            'min-h-0 flex-1',
-                                                    )}
-                                                >
-                                                    {bottomPanel}
-                                                </FloatingFrame>
-                                            )}
-                                    </div>
+                                    </SplitDropTarget>
                                 )}
                             </>
                         )}
                     </main>
+                    {rightTabs.length > 0 &&
+                        settingsTab === null &&
+                        !usageOpen &&
+                        (showPanel || showGrid) && (
+                            <RightPane
+                                root={activeRoot ?? undefined}
+                                tabs={rightTabs}
+                                active={
+                                    rightTabs.includes(rightActive)
+                                        ? rightActive
+                                        : rightTabs[0]
+                                }
+                                background={background}
+                                historyPath={historyPath}
+                                runningPrompts={activeState.runningPrompts}
+                                onActivate={setRightActive}
+                                onClose={closeRightPanel}
+                                onAdd={openRightPanel}
+                                onClearHistoryPath={() => setHistoryPath(null)}
+                                onOpenFile={(path) =>
+                                    patchPane(activeKey, {
+                                        filesHidden: false,
+                                        openFile: {
+                                            path,
+                                            n:
+                                                (paneStates[activeKey]?.openFile
+                                                    ?.n ?? 0) + 1,
+                                        },
+                                    })
+                                }
+                                onSendPrompt={(text) =>
+                                    patchPane(activeKey, {
+                                        sendPrompt: {
+                                            text,
+                                            n:
+                                                (paneStates[activeKey]
+                                                    ?.sendPrompt?.n ?? 0) + 1,
+                                        },
+                                    })
+                                }
+                                onOpenSubagent={(id) =>
+                                    patchPane(activeKey, { viewSubagent: id })
+                                }
+                            />
+                        )}
                 </div>
-                {isBottomDocked &&
-                    bottomPanel !== null &&
-                    createPortal(bottomPanel, bottomHost)}
+                <TerminalTabsHost />
+                {tabDialog}
                 <DialogsHost
                     phoneOpen={phoneOpen}
                     onPhoneClose={() => setPhoneOpen(false)}

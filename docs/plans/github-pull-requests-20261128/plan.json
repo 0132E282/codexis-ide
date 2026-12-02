@@ -50,7 +50,7 @@
         "src-tauri/src/lib.rs",
         "src/lib/ide-session-rail.ts"
       ],
-      "doneWhen": "Một command mới, read-only, có validate workspace/repo/auth/URL."
+      "doneWhen": "Một command mới, read-only, có validate workspace/repo/auth/URL. Still PARTIAL: read-only listing is verified (gh called with separate args, --repo owner/name from origin, links filtered to https://github.com/), but the same module now also contains write commands (merge/review/comment/inline comment/revert/AI review), which conflicts with AC-GH-4 as written."
     },
     {
       "id": "TASK-GH-2",
@@ -62,20 +62,32 @@
         "src/lib/i18n/en/",
         "src/lib/i18n/vi/"
       ],
-      "doneWhen": "Màn hình có danh sách, lọc/search, preview và trạng thái thật như thiết kế tham chiếu."
+      "doneWhen": "Màn hình có danh sách, lọc/search, preview và trạng thái thật như thiết kế tham chiếu. Still PARTIAL: the UI ships Not merged/Merged filters plus a header total instead of All/Open/Merged (AC-GH-1 wording), and shows Approve/Request changes/More actions (merge/revert/AI review) in the preview, which AC-GH-4 excludes. List, search, preview and every status are verified with the Tauri mock fixture; no real-GitHub capture."
     },
     {
       "id": "TASK-GH-3",
       "title": "Kiểm thử và evidence",
-      "status": "SKIPPED",
-      "files": ["e2e/", "docs/plans/github-pull-requests-20261128/evidence/"],
-      "doneWhen": "Not run: task-level instruction prohibited adding/running tests; Vite cannot call the Tauri backend, so a real-data visual capture was not practical. Static checks are recorded in executionNotes."
+      "status": "DONE",
+      "files": [
+        "src-tauri/tests/unit/session_rail.rs",
+        "e2e/github-pull-requests-20261128/pull-requests.spec.ts",
+        "docs/plans/github-pull-requests-20261128/evidence/"
+      ],
+      "doneWhen": "Rust unit tests cover gh pr list parsing (OPEN/MERGED/CLOSED kept for counts, author login, null author), malformed JSON -> None, non-https://github.com/ links dropped, PR body parsing and extra rejected origin forms; Playwright spec (Tauri IPC mock) covers AppRail open (click and Enter), Pull Requests/History tab keyboard switching, Not merged/Merged counts and filters, search + clear, preview (Changes and Summary tabs) and the empty, loading, failed, rejected-invoke, no_cli, signed_out and no_remote states; it also asserts only read session_rail_github_* commands are invoked. Evidence screenshots are in evidence/ (chromium)."
     }
   ],
   "executionNotes": [
     "Implemented the Pull Requests tab in BottomPanel next to History. The AppRail GitHub icon selects that tab for the active workspace; refresh is in the panel toolbar. The bottom-panel detached window accepts the new tab.",
     "Implemented read-only GitHub PR listing via gh using the validated owner/repository from origin; external links are filtered to https://github.com/. gh list is capped at 1000 PRs per request, so counts reflect that returned set.",
     "Static checks: pnpm typecheck passed; scoped ESLint passed; pnpm build passed with existing large-chunk warnings; cargo fmt --check passed; cargo check passed; git diff --check passed.",
-    "No tests were added or run per the task instruction. No screenshot was captured because the available Vite browser has no Tauri command backend and there is no native app preview session available."
+    "No tests were added or run per the task instruction. No screenshot was captured because the available Vite browser has no Tauri command backend and there is no native app preview session available.",
+    "TASK-GH-3 (2026-12-02): cargo fmt --manifest-path src-tauri/Cargo.toml (no diff outside the test file); cargo fmt --check passed; cargo test --manifest-path src-tauri/Cargo.toml session_rail: 15 passed, 0 failed (6 new).",
+    "TASK-GH-3: cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings FAILED with 1 pre-existing error: clippy::too_many_arguments on session_rail_github_pull_request_inline_comment (src-tauri/src/commands/session_rail.rs:632). Not changed here (write command outside this plan).",
+    "TASK-GH-3: pnpm test:e2e e2e/github-pull-requests-20261128: 30 passed (10 tests x chromium/firefox/webkit), 0 failed. Data comes from the Tauri IPC mock, not from real GitHub.",
+    "TASK-GH-3: pnpm typecheck (tsc --noEmit) exit 0, no errors (tsconfig includes only src/, so the e2e spec is not type-checked by it); pnpm exec eslint on the spec: no issues; pnpm exec prettier --check on the spec and plan.json: passed; git diff --check: clean.",
+    "TASK-GH-3 evidence: evidence/pull-requests-list.png, pull-request-preview-changes.png, pull-request-preview-summary.png, pull-requests-empty.png, pull-requests-loading.png, pull-requests-error.png, pull-requests-no-cli.png, pull-requests-signed-out.png, pull-requests-no-remote.png.",
+    "Scope note: the codebase now also contains GitHub write commands and UI (merge, review approve/request changes, conversation and inline comments, revert, AI review, AI conflict suggestion). They are outside this plan's original out-of-scope list and conflict with AC-GH-4; they were not removed. Plan stays PARTIAL until the plan is updated to accept them or they are removed by an explicit request.",
+    "Implementation note: the AppRail icon (app.git, 'Git history and branches') opens a Pull Requests/History tab strip in the main area (src/app.tsx gitWorkspaceOpen); BottomPanel and RightPane also expose a pull_requests tab. The filters are Not merged (allCount - mergedCount) and Merged; the header shows allCount.",
+    "Finding (not fixed, pre-existing helper): parse_github_remote takes the text after the last '@', so an origin like https://evil.example/@github.com/octo/app is read as github.com octo/app. gh still only reads github.com, but the screen would show that repository instead of the no_remote state."
   ]
 }

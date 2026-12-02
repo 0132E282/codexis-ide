@@ -4,19 +4,15 @@ import {
     lazy,
     Suspense,
     useEffect,
-    useMemo,
     useState,
     type ReactNode,
 } from 'react';
 import { useRunningRoots } from '@/components/shell/chat/use-chat-session';
 import { SidebarConversationItem } from '@/components/shell/sidebar-conversation-item';
-import {
-    SidebarGridGroups,
-    buildGridGroups,
-} from '@/components/shell/sidebar-grid-groups';
 import { Button } from '@/components/ui/button';
 import Field from '@/components/form/field';
-import type { ChatConversation, Project, GridMember } from '@/lib/ide';
+import type { ChatConversation, Project } from '@/lib/ide';
+import { beginSplitDrag } from '@/lib/split-drag';
 import { cn } from '@/lib/utils';
 import { t } from '@/lib/i18n';
 
@@ -35,21 +31,6 @@ const plain = (text: string) =>
         .replace(/đ/g, 'd')
         .toLowerCase();
 
-/** A line with a label in the middle, between two sections of the sidebar (the group and the projects). */
-function SectionDivider({ label }: { label: string }) {
-    return (
-        <div
-            role="separator"
-            aria-label={label}
-            className="flex items-center gap-2 px-2.5 pt-2 pb-1 text-xs text-muted-foreground select-none"
-        >
-            <span className="h-px flex-1 bg-border" />
-            {label}
-            <span className="h-px flex-1 bg-border" />
-        </div>
-    );
-}
-
 /** Left column: brand, the saved projects (or the start-up folder while there are none) and the account footer. */
 export function Sidebar({
     projects,
@@ -66,13 +47,7 @@ export function Sidebar({
     onOpenConversation,
     onDeleteConversation,
     activeRoot,
-    grid,
-    openGroup,
-    targetGroup,
-    onToggleGrid,
-    onOpenGroup,
-    onNewGroup,
-    onRemoveGridProject,
+    onOpenInSplit,
     onNewChat,
     toggle,
     hasWindowButtons = true,
@@ -96,22 +71,10 @@ export function Sidebar({
     currentConversation: number | null;
     onOpenConversation: (id: number) => void;
     onDeleteConversation: (id: number) => void;
-    /** Folder of the open project; null for the start-up folder, whose chats cannot join the grid. */
+    /** Folder of the open project; null for the start-up folder, whose chats cannot join the split screen. */
     activeRoot: string | null;
-    /** Chats of the grid, across projects, in grid order (the grid shows from two on). */
-    grid: GridMember[];
-    /** The group shown in the main area; null when none is. */
-    openGroup: number | null;
-    /** The group a chat is added to next. */
-    targetGroup: number;
-    /** Adds the chat to a group, or takes it out when it is in one. */
-    onToggleGrid: (root: string, conversation: number, group: number) => void;
-    /** Shows a group (it needs two chats). */
-    onOpenGroup: (group: number, root?: string) => void;
-    /** Starts an empty group; the next chats added go to it. */
-    onNewGroup: () => void;
-    /** Takes every chat of one project out of one group. */
-    onRemoveGridProject: (root: string, group: number) => void;
+    /** Adds a chat of the open project to the split screen (its menu item; dragging does the same with a tile picked). */
+    onOpenInSplit: (root: string, conversation: number, title: string) => void;
     /** Starts a new conversation with the AI in the open project. */
     onNewChat: () => void;
     /** The button that folds the sidebar away; it ends up at the left edge of the sidebar header. */
@@ -143,16 +106,6 @@ export function Sidebar({
             : startupName !== null
               ? [{ id: null, name: startupName }]
               : [];
-    // * The groups of the chat grid and the chats in it, worked out again only when the grid changes.
-    const gridGroups = useMemo(
-        () => buildGridGroups(grid, targetGroup),
-        [grid, targetGroup],
-    );
-    const gridConversations = useMemo(
-        () => new Set(grid.map((member) => member.conversation)),
-        [grid],
-    );
-    const nextGroup = Math.max(...gridGroups.map((entry) => entry.group)) + 1;
     const visible = rows.filter((row) => plain(row.name).includes(needle));
 
     const newProjectButton = (
@@ -225,27 +178,11 @@ export function Sidebar({
                         {t('sidebar.no_project_found')}
                     </p>
                 )}
-                {grid.length > 0 && (
-                    <SectionDivider label={t('sidebar.group_section')} />
-                )}
-                {grid.length > 0 && (
-                    <SidebarGridGroups
-                        grid={grid}
-                        gridGroups={gridGroups}
-                        projects={projects}
-                        openGroup={openGroup}
-                        targetGroup={targetGroup}
-                        onOpenGroup={onOpenGroup}
-                        onNewGroup={onNewGroup}
-                        onRemoveGridProject={onRemoveGridProject}
-                    />
-                )}
-                {grid.length > 0 && visible.length > 0 && (
-                    <SectionDivider label={t('common.projects')} />
-                )}
                 {visible.map((row) => {
                     const active = selected && row.id === activeId;
                     const folded = foldedId === row.id;
+                    // * A saved project can be dragged onto the main area: it brings its latest chat into the split screen.
+                    const projectRoot = row.folders?.[0];
 
                     return (
                         <Fragment key={row.id ?? 'startup'}>
@@ -254,6 +191,15 @@ export function Sidebar({
                                     type="button"
                                     aria-current={active ? 'true' : undefined}
                                     aria-expanded={active ? !folded : undefined}
+                                    onPointerDown={(event) => {
+                                        if (projectRoot !== undefined) {
+                                            beginSplitDrag(event, {
+                                                kind: 'project',
+                                                root: projectRoot,
+                                                name: row.name,
+                                            });
+                                        }
+                                    }}
                                     onClick={() => {
                                         // * Clicking the open project again folds or unfolds its conversations.
                                         if (active) {
@@ -362,23 +308,15 @@ export function Sidebar({
                                                             conversation.id ===
                                                             currentConversation
                                                         }
-                                                        inGrid={gridConversations.has(
-                                                            conversation.id,
-                                                        )}
                                                         activeRoot={activeRoot}
-                                                        targetGroup={
-                                                            targetGroup
-                                                        }
-                                                        gridGroups={gridGroups}
-                                                        nextGroup={nextGroup}
                                                         onOpenConversation={
                                                             onOpenConversation
                                                         }
                                                         onDeleteConversation={
                                                             onDeleteConversation
                                                         }
-                                                        onToggleGrid={
-                                                            onToggleGrid
+                                                        onOpenInSplit={
+                                                            onOpenInSplit
                                                         }
                                                     />
                                                 ),

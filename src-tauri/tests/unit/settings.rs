@@ -360,3 +360,202 @@ fn plan_saving_and_storage_warning_settings_have_safe_defaults_and_rules() {
 
     assert_eq!(store.save(&too_many), Err(SettingsError::Invalid));
 }
+
+#[test]
+fn editor_and_display_defaults_keep_the_current_look() {
+    let defaults = ChatSettings::default();
+
+    assert_eq!(defaults.editor_font_family, "");
+    assert_eq!(defaults.editor_font_size, 13);
+    assert!((defaults.editor_line_height - 1.6).abs() < f64::EPSILON);
+    assert!(defaults.editor_letter_spacing.abs() < f64::EPSILON);
+    assert_eq!(defaults.editor_font_weight, 400);
+    assert!(!defaults.editor_ligatures);
+    assert_eq!(defaults.markdown_style, "");
+    assert_eq!(defaults.custom_theme, "");
+}
+
+#[test]
+fn old_row_without_editor_fields_loads_with_defaults() {
+    let store = store();
+    put_raw(&store, r#"{"terminalFontSize":14}"#);
+
+    let loaded = store.get().unwrap();
+    assert_eq!(loaded.terminal_font_size, 14);
+    assert_eq!(loaded.editor_font_size, DEFAULT_EDITOR_FONT_SIZE);
+    assert!((loaded.editor_line_height - DEFAULT_EDITOR_LINE_HEIGHT).abs() < f64::EPSILON);
+    assert_eq!(loaded.editor_font_weight, DEFAULT_EDITOR_FONT_WEIGHT);
+    assert_eq!(store.save(&loaded), Ok(()));
+}
+
+#[test]
+fn editor_and_display_settings_are_saved() {
+    let store = store();
+    let settings = ChatSettings {
+        editor_font_family: "jetbrains-mono".into(),
+        editor_font_size: 16,
+        editor_line_height: 1.75,
+        editor_letter_spacing: -0.5,
+        editor_font_weight: 500,
+        editor_ligatures: true,
+        markdown_style: "compact".into(),
+        custom_theme: "0123456789abcdef".into(),
+        ..ChatSettings::default()
+    };
+
+    store.save(&settings).unwrap();
+    assert_eq!(store.get().unwrap(), settings);
+}
+
+#[test]
+fn rejects_invalid_editor_and_display_settings() {
+    let store = store();
+    let invalid = [
+        ChatSettings {
+            editor_font_family: "comic-sans".into(),
+            ..ChatSettings::default()
+        },
+        ChatSettings {
+            editor_font_size: MAX_EDITOR_FONT_SIZE + 1,
+            ..ChatSettings::default()
+        },
+        ChatSettings {
+            editor_font_size: MIN_EDITOR_FONT_SIZE - 1,
+            ..ChatSettings::default()
+        },
+        ChatSettings {
+            editor_line_height: 0.9,
+            ..ChatSettings::default()
+        },
+        ChatSettings {
+            editor_line_height: f64::NAN,
+            ..ChatSettings::default()
+        },
+        ChatSettings {
+            editor_letter_spacing: 5.5,
+            ..ChatSettings::default()
+        },
+        ChatSettings {
+            editor_font_weight: 450,
+            ..ChatSettings::default()
+        },
+        ChatSettings {
+            markdown_style: "fancy".into(),
+            ..ChatSettings::default()
+        },
+        ChatSettings {
+            custom_theme: "../theme".into(),
+            ..ChatSettings::default()
+        },
+    ];
+
+    for settings in invalid {
+        assert_eq!(
+            store.save(&settings),
+            Err(SettingsError::Invalid),
+            "{settings:?}"
+        );
+    }
+}
+
+#[test]
+fn bad_saved_editor_and_display_values_fall_back_to_defaults() {
+    let store = store();
+    put_raw(
+        &store,
+        r#"{"editorFontFamily":"x","editorFontSize":99,"editorLineHeight":9,"editorLetterSpacing":-3,"editorFontWeight":1,"markdownStyle":"y","customTheme":"Z","editorLigatures":true}"#,
+    );
+
+    let loaded = store.get().unwrap();
+    let defaults = ChatSettings::default();
+    assert_eq!(loaded.editor_font_family, defaults.editor_font_family);
+    assert_eq!(loaded.editor_font_size, defaults.editor_font_size);
+    assert!((loaded.editor_line_height - defaults.editor_line_height).abs() < f64::EPSILON);
+    assert!(loaded.editor_letter_spacing.abs() < f64::EPSILON);
+    assert_eq!(loaded.editor_font_weight, defaults.editor_font_weight);
+    assert_eq!(loaded.markdown_style, "");
+    assert_eq!(loaded.custom_theme, "");
+    assert!(loaded.editor_ligatures);
+    assert_eq!(store.save(&loaded), Ok(()));
+}
+
+#[test]
+fn model_prices_default_to_the_built_in_table() {
+    let defaults = ChatSettings::default();
+
+    assert_eq!(defaults.model_prices, default_model_prices());
+    assert!(defaults
+        .model_prices
+        .iter()
+        .any(|price| price.family == "claude-sonnet" && price.input == 3.0));
+
+    // * A row saved before the prices existed gets the whole table and the sidebar rings.
+    let store = store();
+
+    put_raw(&store, r#"{"language":"vi"}"#);
+
+    let loaded = store.get().unwrap();
+
+    assert_eq!(loaded.model_prices, default_model_prices());
+    assert!(loaded.show_quota_rings);
+}
+
+#[test]
+fn model_prices_are_sanitized_and_validated() {
+    let store = store();
+
+    put_raw(
+        &store,
+        r#"{"modelPrices":[
+            {"family":"claude-opus","input":7.5,"output":30,"cacheWrite":9,"cacheRead":0.75},
+            {"family":"claude-sonnet","input":-1,"output":15,"cacheWrite":3.75,"cacheRead":0.3},
+            {"family":"gpt-5","input":1e308,"output":10,"cacheWrite":1.25,"cacheRead":0.125},
+            {"family":"unknown-model","input":1,"output":1,"cacheWrite":1,"cacheRead":1}
+        ],"showQuotaRings":false}"#,
+    );
+
+    let loaded = store.get().unwrap();
+    let price_of = |family: &str| {
+        loaded
+            .model_prices
+            .iter()
+            .find(|price| price.family == family)
+            .cloned()
+            .unwrap()
+    };
+    let defaults = default_model_prices();
+
+    assert_eq!(loaded.model_prices.len(), defaults.len());
+    assert_eq!(price_of("claude-opus").input, 7.5);
+    assert_eq!(price_of("claude-sonnet").input, 3.0);
+    assert_eq!(price_of("gpt-5").input, 1.25);
+    assert!(!loaded
+        .model_prices
+        .iter()
+        .any(|price| price.family == "unknown-model"));
+    assert!(!loaded.show_quota_rings);
+
+    let mut negative = ChatSettings::default();
+
+    negative.model_prices[0].output = -0.01;
+    assert_eq!(store.save(&negative), Err(SettingsError::Invalid));
+
+    let mut not_finite = ChatSettings::default();
+
+    not_finite.model_prices[0].cache_read = f64::NAN;
+    assert_eq!(store.save(&not_finite), Err(SettingsError::Invalid));
+
+    let mut duplicated = ChatSettings::default();
+
+    duplicated
+        .model_prices
+        .push(duplicated.model_prices[0].clone());
+    assert_eq!(store.save(&duplicated), Err(SettingsError::Invalid));
+
+    let mut edited = ChatSettings::default();
+
+    edited.model_prices[2].input = 4.0;
+    edited.show_quota_rings = false;
+    store.save(&edited).unwrap();
+    assert_eq!(store.get().unwrap(), edited);
+}

@@ -1,27 +1,38 @@
 import {
     ArrowLeft,
+    Blocks,
     Bot,
-    Link2,
+    Folder,
+    GitBranch,
+    MessagesSquare,
+    Monitor,
     Plug,
-    Puzzle,
-    Search,
     ScrollText,
-    SlidersHorizontal,
+    Search,
+    Settings,
     Sparkles,
+    SquareTerminal,
     UserRound,
     Webhook,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { AdvancedTab } from '@/components/shell/settings-tabs/advanced-tab';
 import { AgentTab } from '@/components/shell/settings-tabs/agent-tab';
+import { AppearanceTab } from '@/components/shell/settings-tabs/appearance-tab';
 import { CharacterTab } from '@/components/shell/settings-tabs/character-tab';
 import { ConnectTab } from '@/components/shell/settings-tabs/connect-tab';
-import { HookTab } from '@/components/shell/settings-tabs/hook-tab';
 import { ExtensionsTab } from '@/components/shell/settings-tabs/extensions-tab';
+import { GeneralTab } from '@/components/shell/settings-tabs/general-tab';
+import { ModelPricingSection } from '@/components/shell/settings-tabs/model-pricing-section';
+import { HookTab } from '@/components/shell/settings-tabs/hook-tab';
 import { McpTab } from '@/components/shell/settings-tabs/mcp-tab';
 import { RulesTab } from '@/components/shell/settings-tabs/rules-tab';
 import { SkillTab } from '@/components/shell/settings-tabs/skill-tab';
+import { StorageSection } from '@/components/shell/settings-tabs/storage-section';
+import {
+    TerminalTab,
+    VersionControlTab,
+} from '@/components/shell/settings-tabs/terminal-tab';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -30,18 +41,20 @@ import { defaultChatSettings, ideSettings } from '@/lib/ide-settings';
 import type { ChatSettings } from '@/lib/ide-settings';
 
 export type SettingsTab =
-    | 'character'
-    | 'advanced'
+    | 'chat'
+    | 'appearance'
+    | 'files'
+    | 'terminal'
+    | 'version_control'
+    | 'extensions'
+    | 'accounts'
     | 'skill'
     | 'agent'
     | 'mcp'
-    | 'extensions'
     | 'rules'
-    | 'hook'
-    | 'connect';
+    | 'hook';
 
-type SettingsGroup =
-    'general' | 'ai_agents' | 'developer_tools' | 'connections';
+type SettingsGroup = 'main' | 'ai';
 
 type SettingsFieldSearch = {
     targetId: string;
@@ -50,80 +63,203 @@ type SettingsFieldSearch = {
     searchTerms: string[];
 };
 
-const SECTIONS: {
+type SettingsSection = {
     key: SettingsTab;
     label: string;
-    title: string;
+    description: string;
     group: SettingsGroup;
     searchTerms: string[];
     fields?: SettingsFieldSearch[];
     icon: LucideIcon;
-}[] = [
+};
+
+/** Sections whose values are edited in the draft and kept with Save. */
+const DRAFT_SECTIONS: SettingsTab[] = [
+    'chat',
+    'appearance',
+    'files',
+    'terminal',
+    'version_control',
+];
+
+const SECTIONS: SettingsSection[] = [
     {
-        key: 'character',
-        label: 'settings_dialog.character',
-        title: 'settings_dialog.character_settings',
-        group: 'general',
+        key: 'chat',
+        label: 'settings_dialog.chat',
+        description: 'settings_dialog.chat_description',
+        group: 'main',
         searchTerms: [
-            'profile',
+            'chat',
+            'conversation',
             'assistant',
+            'profile',
             'voice',
             'name',
+            'speech',
+            'trò chuyện',
             'hồ sơ',
             'trợ lý',
             'giọng đọc',
             'tên',
-        ],
-        icon: UserRound,
-    },
-    {
-        key: 'advanced',
-        label: 'settings_dialog.advanced',
-        title: 'settings_dialog.advanced_settings',
-        group: 'general',
-        searchTerms: [
-            'appearance',
-            'theme',
-            'language',
-            'model',
-            'permission',
-            'giao diện',
-            'chủ đề',
-            'ngôn ngữ',
-            'mô hình',
-            'quyền',
+            'general',
+            'cli',
             'onboarding',
             'setup',
+            'chung',
             'thiết lập',
             'hướng dẫn',
         ],
         fields: [
             {
-                targetId: 'settings-terminal-font-size',
-                label: 'advanced_tab.terminal_font_size',
-                hint: 'advanced_tab.terminal_font_size_hint',
+                targetId: 'settings-default-cli',
+                label: 'advanced_tab.default_cli',
+                hint: 'advanced_tab.default_cli_hint',
+                searchTerms: ['default cli', 'claude', 'codex', 'cli mặc định'],
+            },
+        ],
+        icon: MessagesSquare,
+    },
+    {
+        key: 'appearance',
+        label: 'settings_dialog.appearance',
+        description: 'settings_dialog.appearance_description',
+        group: 'main',
+        searchTerms: [
+            'appearance',
+            'theme',
+            'language',
+            'editor',
+            'code',
+            'giao diện',
+            'chủ đề',
+            'ngôn ngữ',
+            'trình soạn thảo',
+            'mã nguồn',
+        ],
+        fields: [
+            {
+                targetId: 'settings-theme',
+                label: 'appearance_tab.theme',
+                hint: 'appearance_tab.theme_hint',
                 searchTerms: [
-                    'terminal',
-                    'font size',
-                    'text size',
-                    'cỡ chữ terminal',
-                    'cỡ chữ cửa sổ dòng lệnh',
+                    'theme',
+                    'dark mode',
+                    'light mode',
+                    'chủ đề',
+                    'chế độ tối',
+                    'chế độ sáng',
                 ],
             },
             {
-                targetId: 'settings-default-worktree',
-                label: 'advanced_tab.default_worktree',
-                hint: 'advanced_tab.default_worktree_hint',
+                targetId: 'settings-custom-themes',
+                label: 'appearance_tab.custom_themes',
+                hint: 'appearance_tab.custom_themes_hint',
                 searchTerms: [
-                    'git',
-                    'worktree',
-                    'workspace',
-                    'branch isolation',
-                    'không gian làm việc',
-                    'nhánh riêng',
-                    'worktree mặc định',
+                    'custom theme',
+                    'import theme',
+                    'starter theme',
+                    'colors',
+                    'chủ đề tùy chỉnh',
+                    'nhập chủ đề',
+                    'màu sắc',
                 ],
             },
+            {
+                targetId: 'settings-language',
+                label: 'advanced_tab.language',
+                hint: 'advanced_tab.display_language_of_the',
+                searchTerms: [
+                    'language',
+                    'english',
+                    'vietnamese',
+                    'ngôn ngữ',
+                    'tiếng việt',
+                ],
+            },
+            {
+                targetId: 'settings-markdown-style',
+                label: 'appearance_tab.markdown_style',
+                hint: 'appearance_tab.markdown_style_hint',
+                searchTerms: [
+                    'markdown',
+                    'preview',
+                    'compact',
+                    'document',
+                    'kiểu markdown',
+                    'xem trước',
+                ],
+            },
+            {
+                targetId: 'settings-code-colors',
+                label: 'advanced_tab.code_colors',
+                hint: 'advanced_tab.code_colors_hint',
+                searchTerms: [
+                    'code colors',
+                    'syntax',
+                    'colorblind',
+                    'màu mã',
+                    'màu code',
+                    'mù màu',
+                ],
+            },
+            {
+                targetId: 'settings-editor-font-family',
+                label: 'editor_typography.font_family',
+                hint: 'editor_typography.hint',
+                searchTerms: [
+                    'font',
+                    'typography',
+                    'jetbrains mono',
+                    'fira code',
+                    'phông chữ',
+                    'kiểu chữ',
+                ],
+            },
+            {
+                targetId: 'settings-editor-font-size',
+                label: 'editor_typography.font_size',
+                hint: 'editor_typography.hint',
+                searchTerms: [
+                    'editor font size',
+                    'text size',
+                    'cỡ chữ',
+                    'cỡ chữ trình soạn thảo',
+                ],
+            },
+            {
+                targetId: 'settings-editor-line-height',
+                label: 'editor_typography.line_height',
+                hint: 'editor_typography.hint',
+                searchTerms: ['line height', 'line spacing', 'giãn dòng'],
+            },
+            {
+                targetId: 'settings-editor-letter-spacing',
+                label: 'editor_typography.letter_spacing',
+                hint: 'editor_typography.hint',
+                searchTerms: ['letter spacing', 'giãn chữ', 'khoảng cách chữ'],
+            },
+            {
+                targetId: 'settings-editor-font-weight',
+                label: 'editor_typography.font_weight',
+                hint: 'editor_typography.hint',
+                searchTerms: ['font weight', 'bold', 'độ đậm', 'chữ đậm'],
+            },
+            {
+                targetId: 'settings-editor-ligatures',
+                label: 'editor_typography.ligatures',
+                hint: 'editor_typography.ligatures_hint',
+                searchTerms: ['ligatures', 'chữ ghép', 'ký tự ghép'],
+            },
+        ],
+        icon: Monitor,
+    },
+    {
+        key: 'files',
+        label: 'settings_dialog.files',
+        description: 'settings_dialog.files_description',
+        group: 'main',
+        searchTerms: ['files', 'folders', 'storage', 'tệp', 'thư mục'],
+        fields: [
             {
                 targetId: 'settings-storage-warnings',
                 label: 'storage_section.warnings',
@@ -161,37 +297,59 @@ const SECTIONS: {
                 ],
             },
         ],
-        icon: SlidersHorizontal,
+        icon: Folder,
     },
     {
-        key: 'skill',
-        label: 'settings_dialog.skills',
-        title: 'settings_dialog.skills',
-        group: 'ai_agents',
-        searchTerms: ['skill', 'prompt', 'capability', 'kỹ năng', 'chỉ dẫn'],
-        icon: Sparkles,
+        key: 'terminal',
+        label: 'settings_dialog.terminal',
+        description: 'settings_dialog.terminal_description',
+        group: 'main',
+        searchTerms: ['terminal', 'shell', 'dòng lệnh'],
+        fields: [
+            {
+                targetId: 'settings-terminal-font-size',
+                label: 'advanced_tab.terminal_font_size',
+                hint: 'advanced_tab.terminal_font_size_hint',
+                searchTerms: [
+                    'terminal',
+                    'font size',
+                    'text size',
+                    'cỡ chữ terminal',
+                    'cỡ chữ cửa sổ dòng lệnh',
+                ],
+            },
+        ],
+        icon: SquareTerminal,
     },
     {
-        key: 'agent',
-        label: 'settings_dialog.agents',
-        title: 'settings_dialog.agents',
-        group: 'ai_agents',
-        searchTerms: ['agent', 'cli', 'ai', 'tác tử', 'trí tuệ nhân tạo'],
-        icon: Bot,
-    },
-    {
-        key: 'mcp',
-        label: 'settings_dialog.mcp',
-        title: 'settings_dialog.mcp',
-        group: 'ai_agents',
-        searchTerms: ['mcp', 'server', 'tools', 'máy chủ', 'công cụ'],
-        icon: Plug,
+        key: 'version_control',
+        label: 'settings_dialog.version_control',
+        description: 'settings_dialog.version_control_description',
+        group: 'main',
+        searchTerms: ['git', 'version control', 'quản lý phiên bản'],
+        fields: [
+            {
+                targetId: 'settings-default-worktree',
+                label: 'advanced_tab.default_worktree',
+                hint: 'advanced_tab.default_worktree_hint',
+                searchTerms: [
+                    'git',
+                    'worktree',
+                    'workspace',
+                    'branch isolation',
+                    'không gian làm việc',
+                    'nhánh riêng',
+                    'worktree mặc định',
+                ],
+            },
+        ],
+        icon: GitBranch,
     },
     {
         key: 'extensions',
         label: 'extensions_tab.title',
-        title: 'extensions_tab.title',
-        group: 'developer_tools',
+        description: 'settings_dialog.extensions_description',
+        group: 'main',
         searchTerms: [
             'extension',
             'lsp',
@@ -200,13 +358,54 @@ const SECTIONS: {
             'phần mở rộng',
             'trình soạn thảo',
         ],
-        icon: Puzzle,
+        icon: Blocks,
+    },
+    {
+        key: 'accounts',
+        label: 'settings_dialog.accounts',
+        description: 'settings_dialog.accounts_description',
+        group: 'main',
+        searchTerms: [
+            'connection',
+            'account',
+            'remote',
+            'phone',
+            'github',
+            'kết nối',
+            'tài khoản',
+            'điện thoại',
+        ],
+        icon: UserRound,
+    },
+    {
+        key: 'skill',
+        label: 'settings_dialog.skills',
+        description: 'settings_dialog.skills_description',
+        group: 'ai',
+        searchTerms: ['skill', 'prompt', 'capability', 'kỹ năng', 'chỉ dẫn'],
+        icon: Sparkles,
+    },
+    {
+        key: 'agent',
+        label: 'settings_dialog.agents',
+        description: 'settings_dialog.agents_description',
+        group: 'ai',
+        searchTerms: ['agent', 'cli', 'ai', 'tác tử', 'trí tuệ nhân tạo'],
+        icon: Bot,
+    },
+    {
+        key: 'mcp',
+        label: 'settings_dialog.mcp',
+        description: 'settings_dialog.mcp_description',
+        group: 'ai',
+        searchTerms: ['mcp', 'server', 'tools', 'máy chủ', 'công cụ'],
+        icon: Plug,
     },
     {
         key: 'rules',
         label: 'settings_dialog.rules',
-        title: 'settings_dialog.rules',
-        group: 'ai_agents',
+        description: 'settings_dialog.rules_description',
+        group: 'ai',
         searchTerms: [
             'rules',
             'instructions',
@@ -219,48 +418,26 @@ const SECTIONS: {
     {
         key: 'hook',
         label: 'settings_dialog.hooks',
-        title: 'settings_dialog.hooks',
-        group: 'ai_agents',
+        description: 'settings_dialog.hooks_description',
+        group: 'ai',
         searchTerms: ['hook', 'events', 'automation', 'sự kiện', 'tự động'],
         icon: Webhook,
     },
-    {
-        key: 'connect',
-        label: 'settings_dialog.connections',
-        title: 'settings_dialog.connections',
-        group: 'connections',
-        searchTerms: [
-            'connection',
-            'account',
-            'remote',
-            'phone',
-            'github',
-            'kết nối',
-            'tài khoản',
-            'điện thoại',
-        ],
-        icon: Link2,
-    },
 ];
 
-const GROUPS: SettingsGroup[] = [
-    'general',
-    'ai_agents',
-    'developer_tools',
-    'connections',
+const GROUPS: { key: SettingsGroup; label: string | null }[] = [
+    { key: 'main', label: null },
+    { key: 'ai', label: 'settings_dialog.group_ai' },
 ];
 
-const GROUP_LABELS: Record<SettingsGroup, string> = {
-    general: 'settings_dialog.group_general',
-    ai_agents: 'settings_dialog.group_ai_agents',
-    developer_tools: 'settings_dialog.group_developer_tools',
-    connections: 'settings_dialog.group_connections',
-};
+const IS_MAC =
+    typeof navigator !== 'undefined' &&
+    /Mac|iPhone|iPad/.test(navigator.userAgent);
 
 function normalizeSearchText(text: string) {
     return text
         .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[̀-ͯ]/g, '')
         .toLowerCase()
         .replace(/đ/g, 'd')
         .replace(/[._/-]+/g, ' ')
@@ -284,7 +461,13 @@ function matchesSearchTerms(searchTerms: string[], needle: string) {
     });
 }
 
-/** Settings page with responsive section navigation. */
+const fieldTerms = (field: SettingsFieldSearch) => [
+    t(field.label),
+    t(field.hint),
+    ...field.searchTerms,
+];
+
+/** Settings page: a searchable section list on the left, the chosen section's cards on the right. */
 export function SettingsPage({
     tab,
     onTabChange,
@@ -299,7 +482,7 @@ export function SettingsPage({
     const [draft, setDraft] = useState<ChatSettings>(defaultChatSettings);
     // * False until the saved values are in the draft: the Profile tab must not fill empty fields before that.
     const [loaded, setLoaded] = useState(false);
-    // * The Kết nối tab shows its own page title while a sub-page is open.
+    // * The Accounts section shows its own page title while a sub-page is open.
     const [connectSubpage, setConnectSubpage] = useState(false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -320,6 +503,29 @@ export function SettingsPage({
         return () => mediaQuery.removeEventListener('change', updateNarrow);
     }, []);
 
+    // * Ctrl+, (⌘, on macOS) jumps to the search box while the settings are open.
+    useEffect(() => {
+        const focusSearch = (event: KeyboardEvent) => {
+            if (
+                event.key === ',' &&
+                (event.metaKey || event.ctrlKey) &&
+                !event.altKey &&
+                !event.shiftKey
+            ) {
+                event.preventDefault();
+                setMobileContentOpen(false);
+                window.requestAnimationFrame(() => {
+                    searchInputRef.current?.focus();
+                    searchInputRef.current?.select();
+                });
+            }
+        };
+
+        window.addEventListener('keydown', focusSearch);
+
+        return () => window.removeEventListener('keydown', focusSearch);
+    }, []);
+
     useEffect(() => {
         if (!isNarrow) {
             return;
@@ -337,7 +543,7 @@ export function SettingsPage({
     }, [isNarrow, mobileContentOpen]);
 
     useEffect(() => {
-        if (focusRequest === null || tab !== 'advanced') {
+        if (focusRequest === null) {
             return;
         }
 
@@ -411,12 +617,7 @@ export function SettingsPage({
     const needle = normalizeSearchText(searchQuery.trim());
     const matchedFieldResults = SECTIONS.flatMap((section) =>
         (section.fields ?? [])
-            .filter((field) =>
-                matchesSearchTerms(
-                    [t(field.label), t(field.hint), ...field.searchTerms],
-                    needle,
-                ),
-            )
+            .filter((field) => matchesSearchTerms(fieldTerms(field), needle))
             .map((field) => ({ section, field })),
     );
     const filteredSections = SECTIONS.filter((section) => {
@@ -424,26 +625,25 @@ export function SettingsPage({
             return true;
         }
 
+        const group = GROUPS.find((item) => item.key === section.group);
+
         return (
             matchesSearchTerms(
                 [
                     t(section.label),
-                    t(section.title),
-                    t(GROUP_LABELS[section.group]),
+                    t(section.description),
+                    ...(group?.label ? [t(group.label)] : []),
                     ...section.searchTerms,
                 ],
                 needle,
             ) ||
             (section.fields ?? []).some((field) =>
-                matchesSearchTerms(
-                    [t(field.label), t(field.hint), ...field.searchTerms],
-                    needle,
-                ),
+                matchesSearchTerms(fieldTerms(field), needle),
             )
         );
     });
     const openFieldResult = (
-        section: (typeof SECTIONS)[number],
+        section: SettingsSection,
         field: SettingsFieldSearch,
     ) => {
         setFocusRequest(field.targetId);
@@ -453,213 +653,272 @@ export function SettingsPage({
             setMobileContentOpen(true);
         }
     };
+    const showsHeader = !(tab === 'accounts' && connectSubpage);
+    const showsFooter = DRAFT_SECTIONS.includes(tab);
 
     return (
         <section
             aria-label={t('settings_dialog.title')}
             className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
         >
-            <header className="flex shrink-0 items-center gap-3 border-b px-4 py-2">
-                <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={closeSettings}
-                >
-                    <ArrowLeft aria-hidden="true" />
-                    {t('common.back')}
-                </Button>
-                <h1 className="text-base font-semibold">
-                    {t('settings_dialog.title')}
-                </h1>
-            </header>
-            <div className="flex min-h-0 min-w-0 flex-1 flex-col p-4">
-                <Tabs
-                    orientation="vertical"
-                    value={tab}
-                    onValueChange={(value) => {
-                        onTabChange(value as SettingsTab);
+            <Tabs
+                orientation="vertical"
+                value={tab}
+                onValueChange={(value) => {
+                    const next = SECTIONS.find(
+                        (section) => section.key === value,
+                    );
 
-                        if (isNarrow) {
-                            setMobileContentOpen(true);
-                        }
-                    }}
-                    className="flex min-h-0 flex-1 flex-col gap-4 md:flex-row md:gap-6"
+                    if (next === undefined) {
+                        return;
+                    }
+
+                    onTabChange(next.key);
+
+                    if (isNarrow) {
+                        setMobileContentOpen(true);
+                    }
+                }}
+                className="flex min-h-0 flex-1 flex-col gap-0 md:flex-row"
+            >
+                <aside
+                    className={
+                        isNarrow && mobileContentOpen
+                            ? 'hidden'
+                            : 'flex min-h-0 w-full flex-1 flex-col gap-4 bg-sidebar/40 px-3 py-4 md:w-64 md:flex-none md:border-r md:border-border'
+                    }
                 >
-                    <div
-                        className={
-                            isNarrow && mobileContentOpen
-                                ? 'hidden'
-                                : 'flex min-h-0 w-full flex-1 flex-col gap-3 md:w-52 md:flex-none md:border-r md:border-border md:pr-4'
-                        }
-                    >
-                        <div className="relative">
-                            <Search
-                                aria-hidden="true"
-                                className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
-                            />
-                            <Input
-                                ref={searchInputRef}
-                                value={searchQuery}
-                                onChange={(event) =>
-                                    setSearchQuery(event.target.value)
-                                }
-                                onKeyDown={(event) => {
-                                    if (
-                                        event.key === 'Enter' &&
-                                        matchedFieldResults.length > 0
-                                    ) {
-                                        event.preventDefault();
-                                        openFieldResult(
-                                            matchedFieldResults[0].section,
-                                            matchedFieldResults[0].field,
-                                        );
-                                    }
-                                }}
-                                aria-label={t(
-                                    'settings_dialog.search_sections',
-                                )}
-                                aria-describedby="settings-search-keyboard-hint"
-                                placeholder={t(
-                                    'settings_dialog.search_placeholder',
-                                )}
-                                autoComplete="off"
-                                className="pl-9"
-                            />
-                            <p
-                                id="settings-search-keyboard-hint"
-                                className="sr-only"
-                            >
-                                {t('settings_dialog.search_keyboard_hint')}
-                            </p>
-                        </div>
-                        <TabsList
-                            aria-label={t('settings_dialog.settings_sections')}
-                            className="min-h-0 w-full flex-1 flex-col items-stretch justify-start gap-3 overflow-y-auto bg-transparent p-0 md:w-full"
+                    <div className="flex flex-col gap-2 px-1">
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="-ml-2 w-fit text-muted-foreground"
+                            onClick={closeSettings}
                         >
-                            {GROUPS.map((group) => {
-                                const sections = filteredSections.filter(
-                                    (section) => section.group === group,
-                                );
-
-                                if (sections.length === 0) {
-                                    return null;
-                                }
-
-                                return (
-                                    <div
-                                        key={group}
-                                        className="flex w-full flex-col gap-1"
-                                    >
-                                        <h3 className="px-2 text-xs font-medium text-muted-foreground">
-                                            {t(GROUP_LABELS[group])}
-                                        </h3>
-                                        {sections.map((section) => (
-                                            <TabsTrigger
-                                                key={section.key}
-                                                value={section.key}
-                                                onClick={() => {
-                                                    if (isNarrow) {
-                                                        setMobileContentOpen(
-                                                            true,
-                                                        );
-                                                    }
-                                                }}
-                                                className="h-9 w-full flex-none justify-start data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-none dark:data-[state=active]:bg-primary/10"
-                                            >
-                                                <section.icon aria-hidden="true" />
-                                                {t(section.label)}
-                                            </TabsTrigger>
-                                        ))}
-                                    </div>
-                                );
-                            })}
-                            {filteredSections.length === 0 && (
-                                <p className="px-2 py-3 text-sm text-muted-foreground">
-                                    {t('settings_dialog.no_search_results')}
-                                </p>
-                            )}
-                        </TabsList>
-                        {matchedFieldResults.length > 0 && (
-                            <section
-                                aria-labelledby="settings-field-results-title"
-                                aria-live="polite"
-                            >
-                                <h3
-                                    id="settings-field-results-title"
-                                    className="mb-1 px-2 text-xs font-medium text-muted-foreground"
-                                >
-                                    {t('settings_dialog.search_field_results')}
-                                </h3>
-                                <ul className="flex max-h-40 flex-col gap-1 overflow-y-auto">
-                                    {matchedFieldResults.map(
-                                        ({ section, field }) => (
-                                            <li key={field.targetId}>
-                                                <Button
-                                                    type="button"
-                                                    variant="ghost"
-                                                    className="h-auto w-full justify-start whitespace-normal px-2 py-2 text-left"
-                                                    onClick={() =>
-                                                        openFieldResult(
-                                                            section,
-                                                            field,
-                                                        )
-                                                    }
-                                                >
-                                                    <span className="min-w-0 flex-1">
-                                                        <span className="block truncate">
-                                                            {t(field.label)}
-                                                        </span>
-                                                        <span className="block truncate text-xs text-muted-foreground">
-                                                            {t(section.label)}
-                                                        </span>
-                                                    </span>
-                                                </Button>
-                                            </li>
-                                        ),
-                                    )}
-                                </ul>
-                            </section>
-                        )}
+                            <ArrowLeft aria-hidden="true" />
+                            {t('common.back')}
+                        </Button>
+                        <h1 className="flex items-center gap-2.5 text-lg font-semibold">
+                            <Settings
+                                aria-hidden="true"
+                                className="size-5 text-muted-foreground"
+                            />
+                            {t('settings_dialog.title')}
+                        </h1>
                     </div>
-                    <div
-                        ref={contentRef}
-                        tabIndex={-1}
-                        className={
-                            isNarrow && !mobileContentOpen
-                                ? 'hidden'
-                                : 'flex min-h-0 min-w-0 flex-1 flex-col gap-3'
-                        }
+                    <div className="relative">
+                        <Search
+                            aria-hidden="true"
+                            className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+                        />
+                        <Input
+                            ref={searchInputRef}
+                            value={searchQuery}
+                            onChange={(event) =>
+                                setSearchQuery(event.target.value)
+                            }
+                            onKeyDown={(event) => {
+                                if (
+                                    event.key === 'Enter' &&
+                                    matchedFieldResults.length > 0
+                                ) {
+                                    event.preventDefault();
+                                    openFieldResult(
+                                        matchedFieldResults[0].section,
+                                        matchedFieldResults[0].field,
+                                    );
+                                }
+                            }}
+                            aria-label={t('settings_dialog.search_sections')}
+                            aria-describedby="settings-search-keyboard-hint"
+                            aria-keyshortcuts={IS_MAC ? 'Meta+,' : 'Control+,'}
+                            placeholder={t(
+                                'settings_dialog.search_placeholder',
+                            )}
+                            autoComplete="off"
+                            className="pr-16 pl-9"
+                        />
+                        <kbd
+                            aria-hidden="true"
+                            className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 rounded-sm border bg-muted px-1.5 py-0.5 font-sans text-[11px] text-muted-foreground"
+                        >
+                            {IS_MAC ? '⌘,' : 'Ctrl+,'}
+                        </kbd>
+                        <p
+                            id="settings-search-keyboard-hint"
+                            className="sr-only"
+                        >
+                            {t('settings_dialog.search_keyboard_hint')}
+                        </p>
+                    </div>
+                    <TabsList
+                        aria-label={t('settings_dialog.settings_sections')}
+                        className="min-h-0 w-full flex-1 flex-col items-stretch justify-start gap-4 overflow-y-auto bg-transparent p-0 md:w-full"
                     >
-                        {isNarrow && (
-                            <Button
-                                type="button"
-                                variant="ghost"
-                                className="w-fit md:hidden"
-                                onClick={() => setMobileContentOpen(false)}
+                        {GROUPS.map((group) => {
+                            const sections = filteredSections.filter(
+                                (section) => section.group === group.key,
+                            );
+
+                            if (sections.length === 0) {
+                                return null;
+                            }
+
+                            return (
+                                <div
+                                    key={group.key}
+                                    className="flex w-full flex-col gap-0.5"
+                                >
+                                    {group.label !== null && (
+                                        <h2 className="px-3 pb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                                            {t(group.label)}
+                                        </h2>
+                                    )}
+                                    {sections.map((section) => (
+                                        <TabsTrigger
+                                            key={section.key}
+                                            value={section.key}
+                                            onClick={() => {
+                                                if (isNarrow) {
+                                                    setMobileContentOpen(true);
+                                                }
+                                            }}
+                                            className="relative h-9 w-full flex-none justify-start gap-3 rounded-sm px-3 text-sm font-normal text-foreground/80 before:absolute before:inset-y-1.5 before:left-0 before:w-[3px] before:rounded-full before:bg-primary before:opacity-0 hover:bg-accent/60 data-[state=active]:bg-primary/10 data-[state=active]:font-medium data-[state=active]:text-foreground data-[state=active]:shadow-none data-[state=active]:before:opacity-100 dark:text-foreground/75 dark:data-[state=active]:border-transparent dark:data-[state=active]:bg-primary/15 dark:data-[state=active]:text-foreground [&_svg:not([class*='size-'])]:size-[18px]"
+                                        >
+                                            <section.icon aria-hidden="true" />
+                                            {t(section.label)}
+                                        </TabsTrigger>
+                                    ))}
+                                </div>
+                            );
+                        })}
+                        {filteredSections.length === 0 && (
+                            <p className="px-3 py-3 text-sm text-muted-foreground">
+                                {t('settings_dialog.no_search_results')}
+                            </p>
+                        )}
+                    </TabsList>
+                    {matchedFieldResults.length > 0 && (
+                        <section
+                            aria-labelledby="settings-field-results-title"
+                            aria-live="polite"
+                        >
+                            <h2
+                                id="settings-field-results-title"
+                                className="mb-1 px-3 text-xs font-medium text-muted-foreground"
                             >
-                                <ArrowLeft aria-hidden="true" />
-                                {t('settings_dialog.back_to_sections')}
-                            </Button>
-                        )}
-                        {!(tab === 'connect' && connectSubpage) && (
-                            <h3 className="text-base font-semibold">
-                                {active && t(active.title)}
-                            </h3>
-                        )}
-                        <div className="min-h-0 flex-1 overflow-y-auto px-1 pb-1">
-                            <TabsContent value="character">
-                                <CharacterTab
+                                {t('settings_dialog.search_field_results')}
+                            </h2>
+                            <ul className="flex max-h-40 flex-col gap-1 overflow-y-auto">
+                                {matchedFieldResults.map(
+                                    ({ section, field }) => (
+                                        <li key={field.targetId}>
+                                            <Button
+                                                type="button"
+                                                variant="ghost"
+                                                className="h-auto w-full justify-start px-3 py-2 text-left whitespace-normal"
+                                                onClick={() =>
+                                                    openFieldResult(
+                                                        section,
+                                                        field,
+                                                    )
+                                                }
+                                            >
+                                                <span className="min-w-0 flex-1">
+                                                    <span className="block truncate">
+                                                        {t(field.label)}
+                                                    </span>
+                                                    <span className="block truncate text-xs text-muted-foreground">
+                                                        {t(section.label)}
+                                                    </span>
+                                                </span>
+                                            </Button>
+                                        </li>
+                                    ),
+                                )}
+                            </ul>
+                        </section>
+                    )}
+                </aside>
+                <div
+                    ref={contentRef}
+                    tabIndex={-1}
+                    className={
+                        isNarrow && !mobileContentOpen
+                            ? 'hidden'
+                            : 'flex min-h-0 min-w-0 flex-1 flex-col outline-none'
+                    }
+                >
+                    <div className="min-h-0 flex-1 overflow-y-auto">
+                        <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-6 md:px-8">
+                            {isNarrow && (
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    className="w-fit md:hidden"
+                                    onClick={() => setMobileContentOpen(false)}
+                                >
+                                    <ArrowLeft aria-hidden="true" />
+                                    {t('settings_dialog.back_to_sections')}
+                                </Button>
+                            )}
+                            {showsHeader && active !== undefined && (
+                                <header>
+                                    <h2 className="text-3xl font-semibold tracking-tight">
+                                        {t(active.label)}
+                                    </h2>
+                                    <p className="mt-1.5 text-base text-muted-foreground">
+                                        {t(active.description)}
+                                    </p>
+                                </header>
+                            )}
+                            <TabsContent value="chat">
+                                <div className="flex flex-col gap-4">
+                                    <GeneralTab
+                                        settings={draft}
+                                        onChange={setDraft}
+                                    />
+                                    <CharacterTab
+                                        settings={draft}
+                                        loaded={loaded}
+                                        onChange={setDraft}
+                                    />
+                                    <ModelPricingSection
+                                        settings={draft}
+                                        onChange={setDraft}
+                                    />
+                                </div>
+                            </TabsContent>
+                            <TabsContent value="appearance">
+                                <AppearanceTab
                                     settings={draft}
-                                    loaded={loaded}
                                     onChange={setDraft}
                                 />
                             </TabsContent>
-                            <TabsContent value="advanced">
-                                <AdvancedTab
+                            <TabsContent value="files">
+                                <StorageSection
                                     settings={draft}
                                     onChange={setDraft}
                                 />
+                            </TabsContent>
+                            <TabsContent value="terminal">
+                                <TerminalTab
+                                    settings={draft}
+                                    onChange={setDraft}
+                                />
+                            </TabsContent>
+                            <TabsContent value="version_control">
+                                <VersionControlTab
+                                    settings={draft}
+                                    onChange={setDraft}
+                                />
+                            </TabsContent>
+                            <TabsContent value="extensions">
+                                <ExtensionsTab />
+                            </TabsContent>
+                            <TabsContent value="accounts">
+                                <ConnectTab onSubpage={setConnectSubpage} />
                             </TabsContent>
                             <TabsContent value="skill">
                                 <SkillTab />
@@ -670,62 +929,64 @@ export function SettingsPage({
                             <TabsContent value="mcp">
                                 <McpTab />
                             </TabsContent>
-                            <TabsContent value="extensions">
-                                <ExtensionsTab />
-                            </TabsContent>
                             <TabsContent value="rules">
                                 <RulesTab />
                             </TabsContent>
                             <TabsContent value="hook">
                                 <HookTab />
                             </TabsContent>
-                            <TabsContent value="connect">
-                                <ConnectTab onSubpage={setConnectSubpage} />
-                            </TabsContent>
                         </div>
-                        {error !== null && (
-                            <p
-                                role="alert"
-                                className="text-sm text-destructive"
-                            >
-                                {error}
-                            </p>
-                        )}
-                        {(tab === 'character' || tab === 'advanced') && (
-                            <div className="flex flex-col-reverse gap-2 border-t pt-3 sm:flex-row sm:justify-end">
-                                <Button
-                                    type="button"
-                                    variant="ghost"
-                                    disabled={busy}
-                                    onClick={() => {
-                                        closeSettings();
-                                        onOpenOnboarding();
-                                    }}
-                                >
-                                    {t('settings_dialog.open_onboarding')}
-                                </Button>
-                                <Button
-                                    type="button"
-                                    variant="ghost"
-                                    disabled={busy}
-                                    onClick={closeSettings}
-                                >
-                                    {t('common.cancel')}
-                                </Button>
-                                <Button
-                                    type="button"
-                                    disabled={busy}
-                                    onClick={() => void save()}
-                                >
-                                    {busy
-                                        ? t('settings_dialog.saving')
-                                        : t('common.save')}
-                                </Button>
-                            </div>
-                        )}
                     </div>
-                </Tabs>
-            </div>
+                    {(error !== null || showsFooter) && (
+                        <footer className="shrink-0 border-t bg-background/95 px-4 py-3 md:px-8">
+                            <div className="mx-auto flex w-full max-w-6xl flex-col gap-2">
+                                {error !== null && (
+                                    <p
+                                        role="alert"
+                                        className="text-sm text-destructive"
+                                    >
+                                        {error}
+                                    </p>
+                                )}
+                                {showsFooter && (
+                                    <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                                        <Button
+                                            type="button"
+                                            variant="ghost"
+                                            disabled={busy}
+                                            onClick={() => {
+                                                closeSettings();
+                                                onOpenOnboarding();
+                                            }}
+                                        >
+                                            {t(
+                                                'settings_dialog.open_onboarding',
+                                            )}
+                                        </Button>
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            disabled={busy}
+                                            onClick={closeSettings}
+                                        >
+                                            {t('common.cancel')}
+                                        </Button>
+                                        <Button
+                                            type="button"
+                                            disabled={busy}
+                                            onClick={() => void save()}
+                                        >
+                                            {busy
+                                                ? t('settings_dialog.saving')
+                                                : t('common.save')}
+                                        </Button>
+                                    </div>
+                                )}
+                            </div>
+                        </footer>
+                    )}
+                </div>
+            </Tabs>
         </section>
     );
 }

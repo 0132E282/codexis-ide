@@ -283,3 +283,88 @@ fn splits_tokens_into_the_last_twenty_four_hours() {
     assert_eq!(usage.hourly_tokens[20], 200);
     assert_eq!(usage.hourly_tokens.iter().sum::<i64>(), 300);
 }
+
+/// Regression: the statistics only looked back 7 days, so turns recorded two weeks earlier showed as zero everywhere.
+#[test]
+fn history_keeps_turns_older_than_a_week() {
+    let store = store();
+    let now = 1_796_127_815;
+    let two_weeks_ago = now - 14 * DAY_SECONDS;
+
+    record(&store, "claude", 0, 400, 800, None, None, two_weeks_ago).unwrap();
+
+    let week = store.cli_stats("claude", 0, now).unwrap();
+    assert_eq!(week.tokens_7d, 0);
+
+    let history = store.history(0).unwrap();
+    assert_eq!(
+        history,
+        vec![DailyUsage {
+            day: two_weeks_ago / DAY_SECONDS,
+            cli: "claude".into(),
+            model: None,
+            turns: 1,
+            input_tokens: 100,
+            output_tokens: 200,
+        }]
+    );
+}
+
+#[test]
+fn history_groups_by_local_day_cli_and_model_over_every_account() {
+    let store = store();
+    // * 2026-01-01 23:30 UTC: still Jan 1 in UTC, already Jan 2 at UTC+7.
+    let late_evening = 20_454 * DAY_SECONDS + 23 * HOUR_SECONDS + 30 * 60;
+
+    record(
+        &store,
+        "claude",
+        0,
+        40,
+        40,
+        Some("opus"),
+        None,
+        late_evening,
+    )
+    .unwrap();
+    record(
+        &store,
+        "claude",
+        2,
+        40,
+        40,
+        Some("opus"),
+        None,
+        late_evening,
+    )
+    .unwrap();
+    record(&store, "claude", 0, 40, 0, None, None, late_evening).unwrap();
+    record(
+        &store,
+        "codex",
+        0,
+        0,
+        400,
+        Some("gpt-5"),
+        None,
+        late_evening,
+    )
+    .unwrap();
+
+    let utc = store.history(0).unwrap();
+    assert!(utc.iter().all(|row| row.day == 20_454));
+
+    let vietnam = store.history(7 * 60).unwrap();
+    let opus = vietnam
+        .iter()
+        .find(|row| row.model.as_deref() == Some("opus"))
+        .unwrap();
+
+    assert!(vietnam.iter().all(|row| row.day == 20_455));
+    assert_eq!(vietnam.len(), 3);
+    assert_eq!(
+        (opus.turns, opus.input_tokens, opus.output_tokens),
+        (2, 20, 20)
+    );
+    assert_eq!(store.history(15 * 60), Err(INVALID));
+}

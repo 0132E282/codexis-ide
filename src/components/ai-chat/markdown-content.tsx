@@ -357,7 +357,7 @@ export const MarkdownContent = memo(function MarkdownContent({
     );
 
     return (
-        <div className="[&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
+        <div className="pm-markdown [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
             <ReactMarkdown
                 remarkPlugins={[remarkGfm]}
                 rehypePlugins={html ? HTML_PLUGINS : NO_PLUGINS}

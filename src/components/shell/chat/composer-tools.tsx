@@ -1,5 +1,4 @@
-import { Plus, WandSparkles } from 'lucide-react';
-import { NOT_AVAILABLE } from '@/components/shell/chat/inert-button';
+import { Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
     DropdownMenu,
@@ -9,7 +8,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { t } from '@/lib/i18n';
 
-/** The buttons at the left of the message box: add files, optimise. A narrow box folds them into one "+" menu. */
+/** File attachment controls at the left of the message box. A narrow box folds them into one "+" menu. */
 export function ComposerTools({
     busy,
     onAddFiles,
@@ -50,25 +49,8 @@ export function ComposerTools({
                         <Plus aria-hidden="true" />
                         {t('composer_tools.add_file')}
                     </DropdownMenuItem>
-                    <DropdownMenuItem disabled>
-                        <WandSparkles aria-hidden="true" />
-                        {t('composer_tools.optimize')}
-                    </DropdownMenuItem>
                 </DropdownMenuContent>
             </DropdownMenu>
-            <span className="hidden items-center gap-1 @xl:flex">
-                <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    disabled
-                    title={t(NOT_AVAILABLE)}
-                    className="gap-1.5 text-muted-foreground"
-                >
-                    <WandSparkles aria-hidden="true" />
-                    {t('composer_tools.optimize')}
-                </Button>
-            </span>
         </>
     );
 }

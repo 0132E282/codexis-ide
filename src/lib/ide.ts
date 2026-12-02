@@ -99,14 +99,20 @@ export type GitBranchesInfo = {
 export type GitBranchCompare = { ahead: number; behind: number };
 /** A sub-agent the AI started in the current turn. */
 export type Subagent = { id: string; label: string; done: boolean };
-/** One chat of the grid: a conversation and the project folder (`workspace`) it belongs to. */
+/** The cells one chat covers on the split screen, a grid of six columns by two rows (halves, thirds and quarters all fall on it). */
+export type GridTile = {
+    column: number;
+    row: number;
+    columnSpan: number;
+    rowSpan: number;
+};
+/** One chat of the split screen: a conversation, the project folder (`workspace`) it belongs to and its tile. */
 export type GridMember = {
-    /** The group (grid) the chat is in; a group holds at most four chats. */
-    group: number;
     workspace: string;
     conversation: number;
-    /** Title of the conversation, for the sidebar. */
+    /** Title of the conversation, for the pane header. */
     title: string;
+    tile: GridTile;
 };
 /** One saved chat turn. */
 export type ChatTurnRecord = {
@@ -440,11 +446,11 @@ export const ide = {
     chatNew: (workspace: string) => invoke<number>('chat_new', { workspace }),
     chatDelete: (conversation: number, root?: string) =>
         invoke<void>('chat_delete', { conversation, root }),
-    /** Chats picked for the chat grids, across projects, by group and in grid order (a grid shows from two chats on). */
+    /** The chats of the split screen with their tiles, across projects, in reading order (it shows from two chats on). */
     chatGridGet: () => invoke<GridMember[]>('chat_grid_get'),
-    /** Saves the chat grids: each group has at most four chats, each with its project folder; an empty list clears them. */
+    /** Saves the split screen: at most four chats, each with its project folder, whose tiles cover the screen; an empty list clears it. */
     chatGridSave: (
-        picks: { group: number; root: string; conversation: number }[],
+        picks: { root: string; conversation: number; tile: GridTile }[],
     ) => invoke<void>('chat_grid_save', { picks }),
     chatSaveTurn: (
         workspace: string,

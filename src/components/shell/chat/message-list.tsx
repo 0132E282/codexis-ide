@@ -55,7 +55,7 @@ export const MessageList = forwardRef<
             className="min-h-0 flex-initial overflow-x-hidden overflow-y-auto overscroll-contain p-4"
         >
             {/* * One centred column, as wide as the message box: a wide panel keeps lines readable instead of pushing the two sides apart. */}
-            <div className="mx-auto w-full max-w-6xl min-w-0 space-y-6">
+            <div className="mx-auto w-full max-w-3xl min-w-0 space-y-6">
                 {turns.length === 0 && (
                     <div className="flex flex-col items-center gap-3 pt-[20vh] text-center">
                         <img src={logo} alt="" className="size-12" />

@@ -37,6 +37,8 @@ export type { Attachment };
 export const Composer = memo(function Composer({
     project,
     onClearProject,
+    topControls,
+    focusRequest,
     value,
     onChange,
     onSubmit,
@@ -60,6 +62,10 @@ export const Composer = memo(function Composer({
     /** Name of the project the conversation is attached to (null: none). */
     project: string | null;
     onClearProject: () => void;
+    /** Existing project and execution controls shown above the message surface. */
+    topControls?: ReactNode;
+    /** Bumped when the welcome action focuses the composer. */
+    focusRequest?: number;
     value: string;
     onChange: (value: string) => void;
     onSubmit: () => void;
@@ -197,13 +203,26 @@ export const Composer = memo(function Composer({
         setActiveSuggestion(0);
     };
     const input = useRef<HTMLTextAreaElement>(null);
+    const previousFocusRequest = useRef(focusRequest ?? 0);
+
+    useEffect(() => {
+        const request = focusRequest ?? 0;
+
+        if (request !== previousFocusRequest.current) {
+            previousFocusRequest.current = request;
+            input.current?.focus();
+        }
+    }, [focusRequest]);
 
     return (
         <form
             onSubmit={submit}
             data-testid="chat-composer"
-            className="relative mx-auto w-[min(100%-2rem,72rem)] pb-4"
+            className="relative mx-auto w-[calc(100%_-_2rem)] max-w-3xl pb-4"
         >
+            {topControls !== undefined && topControls !== null && (
+                <div className="mb-2 min-w-0">{topControls}</div>
+            )}
             {voiceReply && (listening || reading.active || dictationFailed) ? (
                 <VoicePopup
                     label={
@@ -255,7 +274,7 @@ export const Composer = memo(function Composer({
             )}
             <div
                 data-testid="chat-composer-surface"
-                className="relative @container cursor-text rounded-xl bg-card p-3 transition-shadow focus-within:ring-2 focus-within:ring-primary/15"
+                className="relative @container cursor-text rounded-2xl border border-border/70 bg-card/80 p-3 shadow-sm transition-shadow focus-within:ring-2 focus-within:ring-primary/15 sm:p-4"
                 onMouseDown={(event) => {
                     // * A click on the empty parts of the box (not a button or the text itself) lands in the message field.
                     if (

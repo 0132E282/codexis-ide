@@ -1,6 +1,6 @@
 import {
-    Columns2,
     ExternalLink,
+    LayoutPanelLeft,
     Maximize2,
     PanelBottom,
     PanelLeft,
@@ -46,6 +46,9 @@ const MOVES: {
     },
 ];
 
+// * One row of placement cells: equal-width columns for however many cells are visible (a cell hidden with `max-sm:hidden` takes no column), inset like the label above.
+const SEGMENTED_ROW = 'grid auto-cols-fr grid-flow-col gap-1.5 px-2 pb-2';
+
 function PlacementItem({
     active,
     icon: Icon,
@@ -66,13 +69,21 @@ function PlacementItem({
             role="menuitemradio"
             title={label}
             onSelect={onSelect}
+            // * A segmented cell: hover and focus keep the neutral accent, the chosen cell takes the primary color so the two never look alike.
             className={cn(
-                'justify-center',
-                active && 'bg-accent text-accent-foreground',
+                'group border-border h-8 justify-center rounded-md border py-0',
+                active && 'border-primary/60 bg-primary/10 focus:bg-primary/15',
                 className,
             )}
         >
-            <Icon aria-hidden="true" />
+            <Icon
+                aria-hidden="true"
+                className={
+                    active
+                        ? 'text-primary'
+                        : 'text-muted-foreground group-focus:text-accent-foreground'
+                }
+            />
         </DropdownMenuItem>
     );
 }
@@ -137,6 +148,7 @@ export function PanelMenu({
             </DropdownMenuTrigger>
             <DropdownMenuContent
                 align="end"
+                className="min-w-52"
                 onPointerEnter={hoverOpen}
                 onPointerLeave={hoverClose}
             >
@@ -144,7 +156,7 @@ export function PanelMenu({
                     <DropdownMenuLabel className="text-muted-foreground text-xs">
                         {t('panel_menu.move')}
                     </DropdownMenuLabel>
-                    <div className="flex gap-1 px-1 pb-1">
+                    <div className={SEGMENTED_ROW}>
                         {MOVES.filter(
                             ({ placement: target }) =>
                                 edges === undefined || edges.includes(target),
@@ -155,11 +167,11 @@ export function PanelMenu({
                                 icon={icon}
                                 label={t(labelKey)}
                                 // * A narrow window has no room beside the editor: left and right are hidden.
-                                className={cn(
-                                    'flex-1',
-                                    (target === 'left' || target === 'right') &&
-                                        'max-sm:hidden',
-                                )}
+                                className={
+                                    target === 'left' || target === 'right'
+                                        ? 'max-sm:hidden'
+                                        : undefined
+                                }
                                 onSelect={() => onPlacementChange(target)}
                             />
                         ))}
@@ -168,7 +180,6 @@ export function PanelMenu({
                                 active={floating}
                                 icon={PictureInPicture2}
                                 label={t('panel_menu.float')}
-                                className="flex-1"
                                 onSelect={() =>
                                     onPlacementChange(
                                         floating ? dockedPlacement : 'float',
@@ -182,12 +193,11 @@ export function PanelMenu({
                     <DropdownMenuLabel className="text-muted-foreground text-xs">
                         {t('panel_menu.fill_and_arrange')}
                     </DropdownMenuLabel>
-                    <div className="flex gap-1 px-1 pb-1">
+                    <div className={SEGMENTED_ROW}>
                         <PlacementItem
                             active={filled}
                             icon={Maximize2}
                             label={t('panel_menu.fill')}
-                            className="flex-1"
                             onSelect={() =>
                                 onPlacementChange(
                                     filled ? dockedPlacement : 'fill',
@@ -196,9 +206,8 @@ export function PanelMenu({
                         />
                         <PlacementItem
                             active={!filled && !floating}
-                            icon={Columns2}
+                            icon={LayoutPanelLeft}
                             label={t('panel_menu.arrange')}
-                            className="flex-1"
                             onSelect={() => onPlacementChange(dockedPlacement)}
                         />
                     </div>

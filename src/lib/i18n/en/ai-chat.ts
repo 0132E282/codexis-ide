@@ -2,6 +2,10 @@
 export const aiChatEnglish: Record<string, string> = {
     'activity_terminal.add_terminal': 'Add terminal',
     'activity_terminal.close_terminal': 'Close terminal',
+    'activity_terminal.close_terminal_confirm_title': 'Close terminal?',
+    'activity_terminal.close_terminal_confirm_description':
+        'Closing {title} stops the terminal session running in it. This cannot be undone.',
+    'activity_terminal.close_terminal_confirm_action': 'Close terminal',
     'activity_terminal.close_title': 'Close {title}',
     'activity_terminal.close_panel_confirm_title': 'Close terminal panel?',
     'activity_terminal.close_panel_confirm_description':

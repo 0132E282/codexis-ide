@@ -21,6 +21,7 @@ import type {
 import { waitForSession } from '@/components/shell/chat/session-wait';
 import { useStableCallback } from '@/components/shell/chat/use-stable-callback';
 import { errorText, ide, onAgentEvent, onRemoteSend } from '@/lib/ide';
+import { noteAgentFileEdit } from '@/lib/workbench-tabs';
 import { ideAuth } from '@/lib/ide-auth';
 import { ideProfiles } from '@/lib/ide-profiles';
 import { ideUsage } from '@/lib/ide-usage';
@@ -34,14 +35,14 @@ type Waiting = {
     conversation: number | null;
 };
 
-// * Only sizes and the error text go to the statistics; the model is not known to the chat.
-const recordUsage = (turn: Turn): Promise<boolean> =>
+// * Only sizes, the model the turn was sent with (null: the CLI's own default) and the error text go to the statistics.
+const recordUsage = (turn: Turn, model: string | null): Promise<boolean> =>
     ideUsage
         .record({
             cli: turn.cli,
             promptCharacters: turn.prompt.length,
             answerCharacters: turn.answer.length,
-            model: null,
+            model,
             error: turn.error,
         })
         .catch(() => false);
@@ -164,6 +165,8 @@ export function useAgentTurns({
     const chains = useRef(new Map<string, AgentCli[]>());
     // * The accounts of the same AI already tried for that message, by turn id.
     const accountChains = useRef(new Map<string, number[]>());
+    // * The model each running turn was sent with, by turn id, for the statistics.
+    const turnModels = useRef(new Map<string, string | null>());
     // * Sub-agents of the running turns that are not done yet: only while there are some does a message sent meanwhile start its own turn.
     const working = useRef(new Set<string>());
     // * Messages sent while a turn runs without sub-agents: they wait and go as one message when the chat is free or a sub-agent starts. Each keeps the AI chosen when it was typed and the conversation it belongs to; the ref is read at once, the state is what the box shows.
@@ -291,6 +294,14 @@ export function useAgentTurns({
 
                     if (call !== null) {
                         update(runId, (turn) => withToolCall(turn, call));
+
+                        // * A file edit (it carries the new text): the titlebar strip shows the file as it changes.
+                        if (
+                            call.after !== undefined &&
+                            workspace.current !== null
+                        ) {
+                            noteAgentFileEdit(workspace.current, call.input);
+                        }
                     }
 
                     break;
@@ -448,9 +459,13 @@ export function useAgentTurns({
                             .catch(() => undefined);
                     }
 
+                    const model = turnModels.current.get(runId) ?? null;
+
+                    turnModels.current.delete(runId);
+
                     if (finished !== undefined) {
                         persist(finished, bound);
-                        void recordUsage(finished).then((limited) => {
+                        void recordUsage(finished, model).then((limited) => {
                             if (!limited) {
                                 flushQueue.current?.();
                             }
@@ -531,6 +546,9 @@ export function useAgentTurns({
         void sessionKnown
             .then(() => {
                 const session = sessions.current[target] ?? null;
+                const model = models[target] || null;
+
+                turnModels.current.set(id, model);
 
                 return ide.agentSend(
                     id,
@@ -568,7 +586,8 @@ export function useAgentTurns({
                     current.map((item) => (item.id === id ? failed : item)),
                 );
                 persist(failed);
-                recordUsage(failed);
+                recordUsage(failed, turnModels.current.get(id) ?? null);
+                turnModels.current.delete(id);
             });
     };
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { DiffEditor } from '@monaco-editor/react';
 import {
     READ_ONLY_OPTIONS,
@@ -6,6 +6,10 @@ import {
     monacoTheme,
 } from '@/components/ai-chat/monaco-setup';
 import { t } from '@/lib/i18n';
+import {
+    editorMonacoOptions,
+    useEditorTypography,
+} from '@/lib/editor-typography';
 
 /** * Read-only side-by-side diff (red = removed, green = added) of a file and the AI's proposed version. */
 export default function MonacoDiff({
@@ -27,6 +31,23 @@ export default function MonacoDiff({
         | null
     >(null);
     const follow = useRef(typingLine);
+    const typography = useEditorTypography();
+    // * A new options object makes the editor apply them again: only when the typography changes.
+    const options = useMemo(
+        () => ({
+            ...READ_ONLY_OPTIONS,
+            ...editorMonacoOptions(typography),
+            renderSideBySide: false,
+            // * Removed lines are drawn inside the one editor (not in a separate box), so selecting text shows the highlight on them too.
+            experimental: { useTrueInlineView: true },
+            // * The whole file, changed lines highlighted in place (not just the hunks).
+            hideUnchangedRegions: { enabled: false },
+            enableSplitViewResizing: false,
+            renderOverviewRuler: false,
+            originalEditable: false,
+        }),
+        [typography],
+    );
 
     follow.current = typingLine;
 
@@ -75,17 +96,7 @@ export default function MonacoDiff({
                     {t('common.loading')}
                 </p>
             }
-            options={{
-                ...READ_ONLY_OPTIONS,
-                renderSideBySide: false,
-                // * Removed lines are drawn inside the one editor (not in a separate box), so selecting text shows the highlight on them too.
-                experimental: { useTrueInlineView: true },
-                // * The whole file, changed lines highlighted in place (not just the hunks).
-                hideUnchangedRegions: { enabled: false },
-                enableSplitViewResizing: false,
-                renderOverviewRuler: false,
-                originalEditable: false,
-            }}
+            options={options}
         />
     );
 }

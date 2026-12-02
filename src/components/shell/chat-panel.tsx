@@ -1,6 +1,8 @@
 import { ProjectRootContext } from '@/contexts/project-root-context';
+import { ChangesViewerContext } from '@/contexts/changes-viewer-context';
 import {
     useCallback,
+    useContext,
     useEffect,
     useId,
     useMemo,
@@ -9,6 +11,15 @@ import {
 } from 'react';
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import {
+    Files,
+    FolderOpen,
+    ListChecks,
+    Search,
+    Sparkles,
+    Terminal,
+} from 'lucide-react';
+import logo from '@/assets/logo.png';
 import { ChoiceCard } from '@/components/ai-chat/choice-card';
 import { ResizeHandle } from '@/components/ai-chat/resize-handle';
 import { ProjectRow } from '@/components/shell/chat/project-row';
@@ -25,10 +36,7 @@ import {
     OPEN_USAGE_EVENT,
     type BuiltinCommand,
 } from '@/components/shell/chat/builtin-commands';
-import {
-    ContextPanel,
-    type ContextUsage,
-} from '@/components/shell/context-panel';
+import type { ContextUsage } from '@/components/shell/context-panel';
 import { Composer } from '@/components/shell/composer';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -42,6 +50,26 @@ import { t } from '@/lib/i18n';
 
 // * The chat can be dragged this wide at most, so the file beside it keeps the larger share.
 const CHAT_MAX_WIDTH = 560;
+const IS_MAC =
+    typeof navigator !== 'undefined' &&
+    /Mac|iPhone|iPad/.test(navigator.userAgent);
+const SHORTCUT_MODIFIER = IS_MAC ? '⌘' : 'Ctrl';
+const SHORTCUT_SHIFT = IS_MAC ? '⇧' : 'Shift';
+const SHORTCUT_ARIA_MODIFIER = IS_MAC ? 'Meta' : 'Control';
+const SHORTCUT_HINT_CLASS =
+    'inline-flex h-5 min-w-5 items-center justify-center rounded border border-border/70 bg-muted/40 px-1 font-mono text-[10px] leading-none text-muted-foreground';
+
+function ShortcutKeys({ keys }: { keys: string[] }) {
+    return (
+        <span aria-hidden="true" className="ml-auto inline-flex shrink-0 gap-1">
+            {keys.map((key) => (
+                <kbd key={key} className={SHORTCUT_HINT_CLASS}>
+                    {key}
+                </kbd>
+            ))}
+        </span>
+    );
+}
 
 /** Settings shared by the chats of the grid: set once in the row under the grid, they replace the ones each chat keeps for itself. */
 export type SharedChatOptions = {
@@ -67,6 +95,8 @@ export function ChatPanel({
     onChanged,
     onSubagents,
     onContext,
+    onOpenTerminal,
+    onOpenChanges,
     onRunningPrompts,
     collapsed,
     popup,
@@ -140,8 +170,15 @@ export function ChatPanel({
     sharedOptions?: SharedChatOptions;
     /** Reports the selected AI and model to the enclosing workspace. */
     onSelectionChange?: (selection: AgentSelection) => void;
+    /** Opens the workspace terminal from the welcome shortcuts. */
+    onOpenTerminal?: () => void;
+    /** Opens the file viewer's Changes view when the host provides it. */
+    onOpenChanges?: () => void;
 }) {
     const [text, setText] = useState('');
+    const [focusRequest, setFocusRequest] = useState(0);
+    const changesViewer = useContext(ChangesViewerContext);
+    const openChanges = onOpenChanges ?? changesViewer?.open;
     const [cli, setCli] = useState<AgentCli>('claude');
     const [ownWorktree, setWorktree] = useState(false);
     const defaultCli = useRef<AgentCli>('claude');
@@ -496,6 +533,36 @@ export function ChatPanel({
         viewSubagent === null &&
         waitingPrompts.length === 0;
 
+    useEffect(() => {
+        if (!acceptsRemote || !isNewEmptyChat) {
+            return;
+        }
+
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (!(event.metaKey || event.ctrlKey) || event.altKey) {
+                return;
+            }
+
+            const key = event.key.toLowerCase();
+            const hasOnlyPrimaryModifier = !event.shiftKey;
+
+            if (key === 't' && hasOnlyPrimaryModifier && onOpenTerminal) {
+                event.preventDefault();
+                onOpenTerminal();
+            } else if (key === 'j' && event.shiftKey) {
+                event.preventDefault();
+                setFocusRequest((request) => request + 1);
+            } else if (key === 'g' && event.shiftKey && openChanges) {
+                event.preventDefault();
+                openChanges();
+            }
+        };
+
+        window.addEventListener('keydown', onKeyDown);
+
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [acceptsRemote, isNewEmptyChat, onOpenTerminal, openChanges]);
+
     // * The choices the last, finished turn waits for an answer to: a popup above the message box (closed by the card itself), not part of the thread.
     const lastTurn = turns[turns.length - 1];
     const pendingChoices = useMemo(
@@ -528,14 +595,62 @@ export function ChatPanel({
         [projects, root],
     );
     const starterPrompts = [
-        t('chat_panel.starter_set_up', { project: projectName }),
-        t('chat_panel.starter_next_steps', { project: projectName }),
-        t('chat_panel.starter_instructions'),
+        {
+            text: t('chat_panel.starter_set_up', { project: projectName }),
+            icon: FolderOpen,
+        },
+        {
+            text: t('chat_panel.starter_next_steps', { project: projectName }),
+            icon: ListChecks,
+        },
+        {
+            text: t('chat_panel.starter_instructions'),
+            icon: Sparkles,
+        },
     ];
+    const composerControls = useMemo(
+        () =>
+            sharedOptions === undefined ? (
+                <ProjectRow
+                    busy={busy}
+                    projectName={projectName}
+                    otherProjects={otherProjects}
+                    extraRoots={extraRoots}
+                    onExtraRootsChange={setExtraRoots}
+                    cli={cli}
+                    mode={mode}
+                    onModeChange={(next) =>
+                        setModes((current) => ({ ...current, [cli]: next }))
+                    }
+                    agentTeam={agentTeam}
+                    onAgentTeamChange={setAgentTeam}
+                    worktree={worktree}
+                    onWorktreeChange={(enabled) => {
+                        userSelectedWorktree.current = true;
+                        setWorktree(enabled);
+                    }}
+                />
+            ) : null,
+        [
+            agentTeam,
+            busy,
+            cli,
+            extraRoots,
+            mode,
+            otherProjects,
+            projectName,
+            setExtraRoots,
+            setModes,
+            sharedOptions,
+            worktree,
+        ],
+    );
     const composer = (
         <Composer
             project={null}
             onClearProject={clearNoProject}
+            topControls={composerControls}
+            focusRequest={focusRequest}
             value={text}
             onChange={setText}
             onSubmit={send}
@@ -577,36 +692,12 @@ export function ChatPanel({
             {headerStart !== undefined && headerStart !== null && (
                 <span className="ml-2 flex items-center">{headerStart}</span>
             )}
-            {/* * The project and the settings sit in the header, not under the message box; in the chat grid one bar above all chats stands in for it. */}
-            <div className="min-w-0 flex-1 overflow-hidden">
-                {sharedOptions === undefined && (
-                    <ProjectRow
-                        busy={busy}
-                        projectName={projectName}
-                        otherProjects={otherProjects}
-                        extraRoots={extraRoots}
-                        onExtraRootsChange={setExtraRoots}
-                        compact
-                        cli={cli}
-                        mode={mode}
-                        onModeChange={(next) =>
-                            setModes((current) => ({
-                                ...current,
-                                [cli]: next,
-                            }))
-                        }
-                        agentTeam={agentTeam}
-                        onAgentTeamChange={setAgentTeam}
-                        worktree={worktree}
-                        onWorktreeChange={(enabled) => {
-                            userSelectedWorktree.current = true;
-                            setWorktree(enabled);
-                        }}
-                    />
+            <span
+                className={cn(
+                    'flex shrink-0 items-center gap-0.5',
+                    headerPortalTarget && 'min-w-0 flex-1 justify-end',
                 )}
-            </div>
-            <span className="flex shrink-0 items-center gap-0.5">
-                <ContextPanel usage={context} onClick={onOpenRail} />
+            >
                 {headerActions}
             </span>
         </header>
@@ -645,26 +736,124 @@ export function ChatPanel({
             <div className="flex min-h-0 flex-1 flex-col bg-background">
                 <ProjectRootContext.Provider value={root}>
                     {isNewEmptyChat ? (
-                        <div className="flex min-h-0 flex-1 flex-col justify-center gap-3 px-3 py-4 sm:px-5">
-                            <div className="mx-auto w-full max-w-6xl">
-                                {composer}
-                            </div>
-                            <div
-                                data-testid="chat-empty-starters"
-                                className="mx-auto grid w-full max-w-6xl grid-cols-1 gap-1.5 px-2 sm:grid-cols-3"
-                            >
-                                {starterPrompts.map((prompt) => (
-                                    <Button
-                                        key={prompt}
-                                        type="button"
-                                        variant="ghost"
-                                        size="sm"
-                                        onClick={() => setText(prompt)}
-                                        className="h-auto min-h-8 justify-start whitespace-normal text-left text-xs text-muted-foreground"
+                        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 py-6 sm:px-5">
+                            <div className="mx-auto my-auto flex w-full max-w-3xl flex-col items-center justify-center gap-6">
+                                <div className="flex w-full min-w-0 flex-col items-center gap-4">
+                                    <img
+                                        src={logo}
+                                        alt=""
+                                        className="size-12"
+                                    />
+                                    <nav
+                                        aria-label={t(
+                                            'chat_panel.quick_actions',
+                                        )}
+                                        className="w-full max-w-md"
                                     >
-                                        {prompt}
-                                    </Button>
-                                ))}
+                                        <ul className="space-y-1">
+                                            {onOpenTerminal && (
+                                                <li>
+                                                    <Button
+                                                        type="button"
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        aria-keyshortcuts={`${SHORTCUT_ARIA_MODIFIER}+T`}
+                                                        onClick={onOpenTerminal}
+                                                        className="h-9 w-full justify-start gap-3 px-3 text-muted-foreground"
+                                                    >
+                                                        <Terminal
+                                                            aria-hidden="true"
+                                                            className="size-4"
+                                                        />
+                                                        <span className="min-w-0 flex-1 truncate text-left">
+                                                            {t(
+                                                                'workspace_pane.mobile_terminal',
+                                                            )}
+                                                        </span>
+                                                        <ShortcutKeys
+                                                            keys={[
+                                                                SHORTCUT_MODIFIER,
+                                                                'T',
+                                                            ]}
+                                                        />
+                                                    </Button>
+                                                </li>
+                                            )}
+                                            {openChanges && (
+                                                <li>
+                                                    <Button
+                                                        type="button"
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        aria-keyshortcuts={`${SHORTCUT_ARIA_MODIFIER}+Shift+G`}
+                                                        onClick={openChanges}
+                                                        className="h-9 w-full justify-start gap-3 px-3 text-muted-foreground"
+                                                    >
+                                                        <Files
+                                                            aria-hidden="true"
+                                                            className="size-4"
+                                                        />
+                                                        <span className="min-w-0 flex-1 truncate text-left">
+                                                            {t(
+                                                                'workspace_pane.mobile_changes',
+                                                            )}
+                                                        </span>
+                                                        <ShortcutKeys
+                                                            keys={[
+                                                                SHORTCUT_MODIFIER,
+                                                                SHORTCUT_SHIFT,
+                                                                'G',
+                                                            ]}
+                                                        />
+                                                    </Button>
+                                                </li>
+                                            )}
+                                            <li>
+                                                <div className="flex h-9 items-center gap-3 rounded-sm px-3 text-sm text-muted-foreground">
+                                                    <Search
+                                                        aria-hidden="true"
+                                                        className="size-4"
+                                                    />
+                                                    <span className="min-w-0 flex-1 truncate">
+                                                        {t(
+                                                            'quick_open.find_file',
+                                                        )}
+                                                    </span>
+                                                    <ShortcutKeys
+                                                        keys={[
+                                                            SHORTCUT_MODIFIER,
+                                                            'P',
+                                                        ]}
+                                                    />
+                                                </div>
+                                            </li>
+                                        </ul>
+                                    </nav>
+                                </div>
+                                {composer}
+                                <div
+                                    data-testid="chat-empty-starters"
+                                    className="flex w-full flex-col gap-1.5 px-2"
+                                >
+                                    {starterPrompts.map(
+                                        ({ text, icon: Icon }) => (
+                                            <Button
+                                                key={text}
+                                                type="button"
+                                                variant="ghost"
+                                                size="sm"
+                                                onClick={() => setText(text)}
+                                                className="min-h-9 w-full justify-start gap-2 whitespace-normal text-left text-xs text-muted-foreground"
+                                            >
+                                                <Icon
+                                                    aria-hidden="true"
+                                                    className="size-4 shrink-0"
+                                                />
+                                                <span>{text}</span>
+                                            </Button>
+                                        ),
+                                    )}
+                                </div>
                             </div>
                         </div>
                     ) : (
@@ -685,7 +874,7 @@ export function ChatPanel({
                 </ProjectRootContext.Provider>
             </div>
             {!isNewEmptyChat && (
-                <footer className="shrink-0 border-t border-sidebar-border bg-sidebar/35 pt-3">
+                <footer className="shrink-0 bg-background pt-3">
                     {composer}
                 </footer>
             )}

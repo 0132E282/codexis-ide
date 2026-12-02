@@ -9,7 +9,6 @@ import {
 import { useFullscreen } from '@/hooks/use-fullscreen';
 import { ide } from '@/lib/ide';
 import { t } from '@/lib/i18n';
-import { OPEN_PROJECT_WINDOW_EVENT } from '@/lib/project-window';
 import { cn } from '@/lib/utils';
 import {
     Check,
@@ -31,21 +30,14 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Field } from '@/components/form';
 import { Input } from '@/components/ui/input';
-import { PanelMenu } from '@/components/shell/panel-menu';
 import { LoadingRows } from '@/components/ai-chat/loading-rows';
 import type { FileActions } from '@/components/ai-chat/file-context-menu';
-import type {
-    PanelPlacement,
-    usePanelPlacement,
-} from '@/hooks/use-panel-placement';
+import type { usePanelPlacement } from '@/hooks/use-panel-placement';
 import type { useResizableWidth } from '@/hooks/use-resizable-width';
 import type { AiChatProposal } from '@/types';
-import { TREE_MAX_WIDTH } from '@/components/code-viewer/constants';
 import { TreeItems } from '@/components/code-viewer/components/tree-items';
 import type { TreeNode } from '@/components/code-viewer/types/tree';
 
-// * Top and bottom are not offered: the tree stays beside the editor.
-const TREE_EDGES = ['left', 'right'] as const;
 // * macOS (wry) gives the position of a file dragged in from outside in points, the other systems in physical pixels.
 const DRAG_POSITION_IN_POINTS = navigator.userAgent.includes('Mac');
 
@@ -84,11 +76,11 @@ export function TreePanel({
     closed,
     onClosedChange,
     createRequest,
-    toolbarStart,
+    toolbarInfo,
 }: {
     /** The host holds the closed state and draws the button that opens the tree again (the chat grid puts it in its header): closed, the tree draws nothing. */
-    /** Drawn first in the toolbar of a tree on the left (the folded sidebar's toggle, which brings its own room for the window buttons). */
-    toolbarStart?: ReactNode;
+    /** Drawn after the tree's tools in its toolbar (the project's branch and folder); it gives way first when the toolbar is narrow. */
+    toolbarInfo?: ReactNode;
     /** The account menu button, drawn right of the filter; none, no button. */
     closed?: boolean;
     onClosedChange?: (closed: boolean) => void;
@@ -132,12 +124,9 @@ export function TreePanel({
     actions: FileActions;
 }) {
     const filterInput = useRef<HTMLInputElement>(null);
-    const widthBeforeMaximize = useRef<number | null>(null);
     const [ownClosed, setOwnClosed] = useState(false);
     const isClosed = closed ?? ownClosed;
     const setIsClosed = onClosedChange ?? setOwnClosed;
-    const isMaximized =
-        treeWidth.width >= treeWidth.handleProps['aria-valuemax'];
     // * Closing keeps the full column mounted while it slides out (no wait with reduced motion).
     const [previousClosed, setPreviousClosed] = useState(isClosed);
     const [isLeaving, setIsLeaving] = useState(false);
@@ -159,18 +148,6 @@ export function TreePanel({
 
         return () => window.clearTimeout(timer);
     }, [isLeaving]);
-
-    const toggleMaximize = () => {
-        if (isMaximized) {
-            treeWidth.setTo(widthBeforeMaximize.current ?? 256);
-            widthBeforeMaximize.current = null;
-
-            return;
-        }
-
-        widthBeforeMaximize.current = treeWidth.width;
-        treeWidth.setTo(TREE_MAX_WIDTH);
-    };
 
     const onLeft = placement.placement === 'left';
     const isFloating = placement.placement === 'float';
@@ -500,17 +477,6 @@ export function TreePanel({
         canPaste: copiedPath !== null,
     };
 
-    // * The shared menu: Fill is the existing maximize; Move and Arrange pick the side of the editor.
-    const changePlacement = (next: PanelPlacement) => {
-        if ((next === 'fill') !== isMaximized) {
-            toggleMaximize();
-        }
-
-        if (next !== 'fill') {
-            placement.setPlacement(next);
-        }
-    };
-
     if (isClosed && !isLeaving && closed !== undefined) {
         return null;
     }
@@ -575,13 +541,9 @@ export function TreePanel({
                 className={cn(
                     'flex h-12 shrink-0 items-center gap-0.5 border-b bg-sidebar/50 px-2',
                     // * On the left the tree is the leftmost column (the sidebar floats over it), so the window buttons sit over its toolbar: start after them.
-                    onLeft &&
-                        !isFullscreen &&
-                        toolbarStart === undefined &&
-                        'pl-20',
+                    onLeft && !isFullscreen && 'pl-20',
                 )}
             >
-                {onLeft && toolbarStart}
                 <Button
                     type="button"
                     variant="ghost"
@@ -620,22 +582,11 @@ export function TreePanel({
                         )}
                     </Button>
                 )}
-                <span className="ml-auto flex items-center gap-0.5">
-                    <PanelMenu
-                        placement={isMaximized ? 'fill' : placement.placement}
-                        dockedPlacement={placement.dockedPlacement}
-                        edges={TREE_EDGES}
-                        onPlacementChange={changePlacement}
-                        openWindowLabelKey="tree_panel.open_window"
-                        onOpenWindow={() =>
-                            window.dispatchEvent(
-                                new CustomEvent(OPEN_PROJECT_WINDOW_EVENT, {
-                                    detail: 'code',
-                                }),
-                            )
-                        }
-                    />
-                </span>
+                {toolbarInfo !== undefined && (
+                    <span className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden pl-1">
+                        {toolbarInfo}
+                    </span>
+                )}
             </div>
             {(repos.length > 1 || headerActions) && (
                 <header className="flex h-12 items-center gap-2 border-b bg-sidebar/30 px-3">

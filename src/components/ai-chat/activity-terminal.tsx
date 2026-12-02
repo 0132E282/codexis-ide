@@ -57,7 +57,7 @@ function readAdoptedShellIds(): string[] {
 }
 
 /** One real shell in the project folder, drawn by xterm.js; everything typed goes straight to it. */
-function ShellTerminal({
+export function ShellTerminal({
     terminalId,
     adoptedId,
     root,

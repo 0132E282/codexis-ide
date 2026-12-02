@@ -12,11 +12,15 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { AccountMenu } from '@/components/shell/sidebar-footer';
+import { LimitRingButton } from '@/components/shell/limit-ring-button';
+import { useActiveLimits } from '@/hooks/use-active-limits';
+import { useShowQuotaRings } from '@/hooks/use-show-quota-rings';
 import { useRunningRoots } from '@/components/shell/chat/use-chat-session';
 import type { SettingsTab } from '@/components/shell/settings-dialog';
 import type { ChatConversation, Project } from '@/lib/ide';
 import type { AuthStatus } from '@/lib/ide-auth';
 import { t } from '@/lib/i18n';
+import { beginSplitDrag } from '@/lib/split-drag';
 import { cn } from '@/lib/utils';
 
 export function AppRail({
@@ -42,6 +46,9 @@ export function AppRail({
     onOpenSettings: (tab: SettingsTab) => void;
     onOpenUsage: () => void;
 }) {
+    const showQuotaRings = useShowQuotaRings();
+    const limits = useActiveLimits(showQuotaRings);
+
     return (
         <nav
             aria-label={t('app.navigation')}
@@ -102,7 +109,23 @@ export function AppRail({
                     <ChartColumn aria-hidden="true" />
                 </Button>
             </div>
-            <div className="mt-auto flex w-full justify-center border-t border-sidebar-border pt-2">
+            <div className="mt-auto flex flex-col items-center gap-1 pb-2">
+                {showQuotaRings && (
+                    <>
+                        <LimitRingButton
+                            cli="claude"
+                            limits={limits.claude}
+                            onClick={onOpenUsage}
+                        />
+                        <LimitRingButton
+                            cli="codex"
+                            limits={limits.codex}
+                            onClick={onOpenUsage}
+                        />
+                    </>
+                )}
+            </div>
+            <div className="flex w-full justify-center border-t border-sidebar-border pt-2">
                 <AccountMenu
                     github={github}
                     onOpenSettings={onOpenSettings}
@@ -354,6 +377,34 @@ export function HomeScreen({
                                                 <li key={conversation.id}>
                                                     <button
                                                         type="button"
+                                                        data-testid="home-recent-session"
+                                                        // * A recent session dragged onto the main area opens or splits like a sidebar chat; a click still opens it.
+                                                        onPointerDown={(
+                                                            event,
+                                                        ) => {
+                                                            const root =
+                                                                activeProject
+                                                                    .folders[0];
+
+                                                            if (
+                                                                root !==
+                                                                undefined
+                                                            ) {
+                                                                beginSplitDrag(
+                                                                    event,
+                                                                    {
+                                                                        kind: 'chat',
+                                                                        chat: {
+                                                                            workspace:
+                                                                                root,
+                                                                            conversation:
+                                                                                conversation.id,
+                                                                            title: conversation.title,
+                                                                        },
+                                                                    },
+                                                                );
+                                                            }
+                                                        }}
                                                         onClick={() =>
                                                             onOpenConversation(
                                                                 conversation.id,

@@ -69,6 +69,25 @@ pub struct CliUsage {
     pub limit_at: Option<i64>,
 }
 
+/// Estimated tokens of one CLI and model on one day, over every account.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DailyUsage {
+    /// Days since 1970-01-01 in the person's time zone.
+    pub day: i64,
+    pub cli: String,
+    /// Model the turns were sent with; `None` = the CLI's own default.
+    pub model: Option<String>,
+    pub turns: i64,
+    /// Estimated tokens of the prompts.
+    pub input_tokens: i64,
+    /// Estimated tokens of the answers.
+    pub output_tokens: i64,
+}
+
+/// Largest time zone offset accepted, in minutes (UTC+14).
+pub const MAX_UTC_OFFSET_MINUTES: i64 = 14 * 60;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct UsageStats {
     pub clis: Vec<CliUsage>,
@@ -195,6 +214,45 @@ impl UsageStore {
             })
             .collect::<Result<Vec<_>, _>>()
             .map(|clis| UsageStats { clis })
+    }
+
+    /// Every recorded turn grouped by day (shifted by `utc_offset_minutes` east of UTC), CLI and model, oldest day first.
+    ///
+    /// The table keeps at most `MAX_EVENTS` turns, so the whole history is small enough to send at once.
+    ///
+    /// # Errors
+    /// Fails on an offset beyond ±14 hours or when the database cannot be read.
+    pub fn history(&self, utc_offset_minutes: i64) -> Result<Vec<DailyUsage>, &'static str> {
+        if utc_offset_minutes.abs() > MAX_UTC_OFFSET_MINUTES {
+            return Err(INVALID);
+        }
+
+        let mut statement = self
+            .connection
+            .prepare(
+                "SELECT (at + ?1) / ?2 AS day, cli, model, COUNT(*),
+                        SUM(prompt_characters), SUM(answer_characters)
+                 FROM usage_events
+                 WHERE at + ?1 >= 0
+                 GROUP BY day, cli, model
+                 ORDER BY day, cli, model",
+            )
+            .map_err(|_| UNAVAILABLE)?;
+        let rows = statement
+            .query_map(params![utc_offset_minutes * 60, DAY_SECONDS], |row| {
+                Ok(DailyUsage {
+                    day: row.get(0)?,
+                    cli: row.get(1)?,
+                    model: row.get(2)?,
+                    turns: row.get(3)?,
+                    input_tokens: row.get::<_, i64>(4)? / CHARACTERS_PER_TOKEN,
+                    output_tokens: row.get::<_, i64>(5)? / CHARACTERS_PER_TOKEN,
+                })
+            })
+            .map_err(|_| UNAVAILABLE)?;
+
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(|_| UNAVAILABLE)
     }
 
     /// Estimated tokens in `count` consecutive periods of `period_seconds`, oldest first: the last one ends at `now`.
@@ -356,6 +414,17 @@ pub fn usage_stats(
     store
         .stats(now_seconds(), |cli| profiles.active_id(cli))
         .map_err(str::to_string)
+}
+
+/// The whole recorded history by day, CLI and model, for the Usage page's ranges (7 days to all time).
+#[tauri::command]
+pub fn usage_history(
+    state: State<'_, Mutex<UsageStore>>,
+    utc_offset_minutes: i64,
+) -> Result<Vec<DailyUsage>, String> {
+    let store = state.lock().map_err(|_| UNAVAILABLE.to_string())?;
+
+    store.history(utc_offset_minutes).map_err(str::to_string)
 }
 
 /// Statistics of one account `profile` of `cli`, whether or not it is the active one.
