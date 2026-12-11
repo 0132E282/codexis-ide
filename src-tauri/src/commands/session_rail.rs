@@ -629,6 +629,10 @@ pub async fn session_rail_github_pull_request_comment(
 
 /// Posts a review comment on a changed pull request line.
 #[tauri::command]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Tauri command parameters are part of the frontend command contract"
+)]
 pub async fn session_rail_github_pull_request_inline_comment(
     state: State<'_, AppState>,
     profiles: State<'_, ProfileStore>,
