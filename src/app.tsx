@@ -31,7 +31,6 @@ import { OPEN_USAGE_EVENT } from '@/components/shell/chat/builtin-commands';
 import { DialogsHost } from '@/components/shell/dialogs-host';
 import type { SettingsTab } from '@/components/shell/settings-dialog';
 import { Sidebar } from '@/components/shell/sidebar';
-import { SidebarToggle } from '@/components/shell/sidebar-toggle';
 import { UpdateBanner } from '@/components/shell/update-banner';
 import { WorkspacePane } from '@/components/shell/workspace-pane';
 import { useConfirm } from '@/hooks/use-confirm';
@@ -40,6 +39,7 @@ import { useActivityEvents } from '@/hooks/use-activity-events';
 import { useFileDropGuard } from '@/hooks/use-file-drop-guard';
 import { FRESH, usePaneState } from '@/hooks/use-pane-state';
 import { canChat, useAuthStatus } from '@/hooks/use-auth-status';
+import { ResizeHandle } from '@/components/ai-chat/resize-handle';
 import { useResizableWidth } from '@/hooks/use-resizable-width';
 import { useBackgroundTasks } from '@/components/shell/chat/use-background-tasks';
 import { useWorkspace } from '@/hooks/use-workspace';
@@ -355,22 +355,19 @@ export default function App() {
         return () => window.removeEventListener('resize', updateWindowSize);
     }, []);
 
-    // * Open (320) or folded (1) state of the sidebar, kept between visits; the hook only stores it.
+    const sidebarColumnRef = useRef<HTMLDivElement>(null);
     const sidebarWidth = useResizableWidth(
         'ide.width.sidebar',
         SIDEBAR_OPEN_WIDTH,
         0,
-        360,
+        isCompactWindow ? Math.max(180, Math.round(windowWidth * 0.28)) : 360,
         'x',
         'trailing',
+        sidebarColumnRef,
+        SIDEBAR_MIN_WIDTH,
     );
     const setSidebarWidth = sidebarWidth.setTo;
-    const sidebarColumnWidth = isCompactWindow
-        ? Math.min(
-              sidebarWidth.width,
-              Math.max(180, Math.round(windowWidth * 0.28)),
-          )
-        : sidebarWidth.width;
+    const isResizingSidebar = sidebarWidth.handleProps['data-dragging'];
 
     useEffect(() => {
         if (initialOnboardingOpen) {
@@ -1337,6 +1334,11 @@ export default function App() {
     const sidebarOverlay = isNarrowWindow;
     const sidebarOverlayOpen =
         sidebarOverlay && !sidebarCollapsed && !usageOpen;
+    const isProjectsViewActive =
+        settingsTab === null &&
+        !usageOpen &&
+        !gitWorkspaceOpen &&
+        (homeVisible || (!selected && !showGrid));
 
     // * Escape folds the floating sidebar.
     useEffect(() => {
@@ -1365,9 +1367,6 @@ export default function App() {
         );
     }
 
-    const sidebarToggle = (
-        <SidebarToggle collapsed={sidebarCollapsed} onToggle={toggleSidebar} />
-    );
     const appTitlebar = (
         <header
             data-testid="app-titlebar"
@@ -1397,7 +1396,6 @@ export default function App() {
                     aria-hidden="true"
                     className="mx-1 h-5 w-px shrink-0 bg-sidebar-border"
                 />
-                {sidebarToggle}
             </div>
             {/* * The tabs of the open project fill the titlebar: chats, terminals and files, then "+". */}
             <div
@@ -1483,16 +1481,11 @@ export default function App() {
             <div className="flex min-h-0 flex-1 overflow-clip">
                 <AppRail
                     isCompactWindow
-                    isProjectsActive={
-                        settingsTab === null &&
-                        !usageOpen &&
-                        !gitWorkspaceOpen &&
-                        (homeVisible || (!selected && !showGrid))
-                    }
+                    isProjectsActive={isProjectsViewActive}
                     isProjectsOpen={
                         isNarrowWindow
                             ? mobileProjectsVisible
-                            : sidebarOverlayOpen
+                            : !sidebarCollapsed && !usageOpen
                     }
                     isGitOpen={
                         settingsTab === null &&
@@ -1506,6 +1499,20 @@ export default function App() {
                         (status) => status.provider === 'github',
                     )}
                     onOpenProjects={() => {
+                        if (isProjectsViewActive) {
+                            if (isNarrowWindow) {
+                                setMobileProjectsVisible(
+                                    (isVisible) => !isVisible,
+                                );
+                            } else {
+                                sidebarWidth.setTo(
+                                    sidebarCollapsed ? SIDEBAR_OPEN_WIDTH : 1,
+                                );
+                            }
+
+                            return;
+                        }
+
                         setSettingsTab(null);
                         setUsageOpen(false);
                         setGitWorkspaceOpen(false);
@@ -1538,15 +1545,17 @@ export default function App() {
                 >
                     {/* * The sidebar stays mounted at the width the user dragged it to; `inert` keeps the folded one out of focus. */}
                     <div
+                        ref={sidebarColumnRef}
                         style={{
                             width:
                                 usageOpen || sidebarCollapsed || sidebarOverlay
                                     ? 0
-                                    : sidebarColumnWidth,
+                                    : sidebarWidth.width,
                         }}
                         className={cn(
                             // * Folding or unfolding slides the sidebar: the room it takes grows or shrinks, and the sidebar itself stays at its full width, so its content is revealed and not squeezed. Floating over the editor, it slides in from the edge instead.
                             'group relative flex shrink-0 transition-[width] duration-200 ease-out motion-reduce:transition-none',
+                            isResizingSidebar && 'transition-none',
                             !sidebarOverlay && 'overflow-hidden',
                         )}
                     >
@@ -1567,7 +1576,9 @@ export default function App() {
                         <div
                             inert={usageOpen || sidebarCollapsed}
                             style={{
-                                width: sidebarColumnWidth,
+                                width: isResizingSidebar
+                                    ? '100%'
+                                    : sidebarWidth.width,
                                 visibility: usageOpen ? 'hidden' : undefined,
                                 translate:
                                     sidebarCollapsed && isNarrowWindow
@@ -1615,6 +1626,7 @@ export default function App() {
                                 }
                                 conversations={workspace.conversations}
                                 currentConversation={activeState.conversation}
+                                showConversations={!gitWorkspaceOpen}
                                 onOpenConversation={(id) => {
                                     setSettingsTab(null);
                                     setUsageOpen(false);
@@ -1660,6 +1672,13 @@ export default function App() {
                                 hasWindowButtons={false}
                             />
                         </div>
+                        {!usageOpen && !sidebarCollapsed && (
+                            <ResizeHandle
+                                label={t('sidebar.resize_projects')}
+                                className="right-0 left-auto w-1.5 translate-x-0"
+                                {...sidebarWidth.handleProps}
+                            />
+                        )}
                     </div>
                     <main className="flex min-w-0 flex-1 flex-col overflow-clip">
                         {settingsTab !== null ? (

@@ -157,6 +157,27 @@ App tự cập nhật đọc `https://github.com/0132E282/codexis-ide/releases/l
 
 [`build.yml`](.github/workflows/build.yml) chỉ kiểm tra build và upload artifact `.app`, không tạo release. Chi tiết và giới hạn: [`docs/system/app-update.md`](docs/system/app-update.md).
 
+### Build gói updater trên máy Mac
+
+Để tạo gói cập nhật đã ký mà chưa phát hành lên GitHub, chạy:
+
+```sh
+pnpm run build:update
+```
+
+Lệnh đọc phiên bản của app tại `/Applications/Codexis IDE.app` và so sánh với
+`tauri.conf.json`, rồi tự tăng patch từ phiên bản cao hơn (ví dụ app cài là
+`0.1.13` thì build `0.1.14`). Nếu chưa cài app, lệnh dùng phiên bản trong
+config. Có thể truyền phiên bản khác làm đối số; phiên bản đó phải cao hơn cả
+hai baseline. Lệnh đọc khóa riêng từ
+`~/.tauri/codexis-ide-updater.key`, không ghi khóa vào repo và không sửa version
+trong cấu hình. Gói `.app.tar.gz` và chữ ký `.sig` được tạo trong
+`src-tauri/target/release/bundle/macos/`.
+
+Lệnh này chỉ tạo artifact cục bộ; nó không cài vào app đang chạy, không tải lên
+GitHub và không tạo `latest.json`. App đã cài chỉ tự tìm thấy bản mới khi các
+artifact được đưa vào một GitHub Release có `latest.json` hợp lệ.
+
 ## Dữ liệu được lưu ở đâu
 
 Trên macOS:

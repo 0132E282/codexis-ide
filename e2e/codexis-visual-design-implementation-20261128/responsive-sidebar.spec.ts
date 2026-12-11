@@ -604,3 +604,42 @@ test('compact window keeps the focused chat and responsive workspace tabs', asyn
     await workspaceTabs.getByRole('button', { name: 'Chat' }).click();
     await expect(page.getByTestId('chat-empty-starters')).toBeVisible();
 });
+
+test('dragging the project sidebar edge resizes and persists its width', async ({
+    page,
+}) => {
+    await page.setViewportSize({ width: 1200, height: 800 });
+    await page.goto('/');
+    const sidebar = page.getByRole('complementary', {
+        name: 'Thanh bên',
+        exact: true,
+    });
+    const handle = page.getByRole('separator', {
+        name: 'Đổi độ rộng thanh dự án',
+    });
+    await expect(handle).toBeVisible();
+
+    const dragEdge = async (distance: number) => {
+        const bounds = await handle.boundingBox();
+        if (!bounds) throw new Error('Sidebar resize handle is not visible');
+        const x = bounds.x + bounds.width / 2;
+        const y = bounds.y + bounds.height / 2;
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x + distance, y, { steps: 6 });
+        await page.mouse.up();
+    };
+
+    const width = () =>
+        sidebar.evaluate((element) => element.getBoundingClientRect().width);
+    const initialWidth = await width();
+    await dragEdge(64);
+    await expect.poll(width).toBe(initialWidth + 64);
+    await dragEdge(-32);
+    await expect.poll(width).toBe(initialWidth + 32);
+    await page.reload();
+    await expect.poll(width).toBe(initialWidth + 32);
+    await handle.focus();
+    await page.keyboard.press('ArrowLeft');
+    await expect.poll(width).toBe(initialWidth + 16);
+});

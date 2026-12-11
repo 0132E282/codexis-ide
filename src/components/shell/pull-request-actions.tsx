@@ -100,6 +100,7 @@ export function PullRequestActions({
     showReviewDecisionButtons,
     patch,
     canRunAiReview,
+    compact = false,
     onReviewSubmitted,
     onMerged,
     onReverted,
@@ -111,6 +112,7 @@ export function PullRequestActions({
     showReviewDecisionButtons: boolean;
     patch: string;
     canRunAiReview: boolean;
+    compact?: boolean;
     onReviewSubmitted: () => void;
     onMerged: () => void;
     onReverted: () => void;
@@ -270,7 +272,13 @@ export function PullRequestActions({
 
     if (isMerged) {
         return (
-            <div className="flex w-full min-w-0 flex-col items-start gap-2">
+            <div
+                className={
+                    compact
+                        ? 'flex min-w-0 flex-wrap items-center gap-2'
+                        : 'flex w-full min-w-0 flex-col items-start gap-2'
+                }
+            >
                 <Button
                     type="button"
                     variant="outline"

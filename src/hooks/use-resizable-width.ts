@@ -56,6 +56,7 @@ export function useResizableWidth(
     axis: 'x' | 'y' = 'x',
     edge: 'leading' | 'trailing' = 'leading',
     liveElement?: RefObject<HTMLElement | null>,
+    resizeMinimum = min,
 ) {
     const direction = edge === 'leading' ? 1 : -1;
     const readMax = typeof max === 'function' ? max : () => max;
@@ -154,7 +155,7 @@ export function useResizableWidth(
                 (current.start -
                     (axis === 'x' ? event.clientX : event.clientY));
 
-        const next = clamp(wanted);
+        const next = clamp(Math.max(resizeMinimum, wanted));
 
         const element = liveElement?.current;
 
@@ -223,7 +224,7 @@ export function useResizableWidth(
         }
 
         event.preventDefault();
-        const next = clamp(latest.current + delta);
+        const next = clamp(Math.max(resizeMinimum, latest.current + delta));
 
         latest.current = next;
         setWidth(next);
@@ -262,7 +263,7 @@ export function useResizableWidth(
             'aria-orientation': (axis === 'x' ? 'vertical' : 'horizontal') as
                 'vertical' | 'horizontal',
             'aria-valuenow': Math.round(shownWidth),
-            'aria-valuemin': min,
+            'aria-valuemin': resizeMinimum,
             'aria-valuemax': limit,
             'data-dragging': dragging,
             tabIndex: 0,

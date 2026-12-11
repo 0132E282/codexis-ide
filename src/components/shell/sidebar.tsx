@@ -4,6 +4,7 @@ import {
     lazy,
     Suspense,
     useEffect,
+    useRef,
     useState,
     type ReactNode,
 } from 'react';
@@ -21,6 +22,7 @@ const loadNewProjectDialog = () =>
         default: module.NewProjectDialog,
     }));
 const NewProjectDialog = lazy(loadNewProjectDialog);
+const SIDEBAR_CONVERSATION_PAGE_SIZE = 20;
 
 const plain = (text: string) =>
     text
@@ -28,6 +30,113 @@ const plain = (text: string) =>
         .replace(/[\u0300-\u036f]/g, '')
         .replace(/đ/g, 'd')
         .toLowerCase();
+
+function SidebarConversationList({
+    conversations,
+    currentConversation,
+    activeRoot,
+    onOpenConversation,
+    onDeleteConversation,
+    onOpenInSplit,
+    onNewChat,
+    rootRef,
+}: {
+    conversations: ChatConversation[];
+    currentConversation: number | null;
+    activeRoot: string | null;
+    onOpenConversation: (id: number) => void;
+    onDeleteConversation: (id: number) => void;
+    onOpenInSplit: (root: string, conversation: number, title: string) => void;
+    onNewChat: () => void;
+    rootRef: { current: HTMLElement | null };
+}) {
+    const [visibleCount, setVisibleCount] = useState(
+        SIDEBAR_CONVERSATION_PAGE_SIZE,
+    );
+    const sentinelRef = useRef<HTMLLIElement | null>(null);
+    const visibleConversations = conversations.slice(
+        0,
+        Math.min(visibleCount, conversations.length),
+    );
+    const currentIndex = conversations.findIndex(
+        (conversation) => conversation.id === currentConversation,
+    );
+    const currentOutsideWindow =
+        currentIndex >= visibleConversations.length && currentIndex !== -1
+            ? conversations[currentIndex]
+            : null;
+
+    useEffect(() => {
+        const root = rootRef.current;
+        const sentinel = sentinelRef.current;
+
+        if (
+            root === null ||
+            sentinel === null ||
+            visibleCount >= conversations.length
+        ) {
+            return;
+        }
+
+        const observer = new IntersectionObserver(
+            (entries) => {
+                if (entries.some((entry) => entry.isIntersecting)) {
+                    setVisibleCount((count) =>
+                        Math.min(
+                            count + SIDEBAR_CONVERSATION_PAGE_SIZE,
+                            conversations.length,
+                        ),
+                    );
+                }
+            },
+            { root, rootMargin: '160px' },
+        );
+
+        observer.observe(sentinel);
+
+        return () => observer.disconnect();
+    }, [conversations.length, rootRef, visibleCount]);
+
+    return (
+        <>
+            <button
+                type="button"
+                onClick={onNewChat}
+                className="flex min-h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-muted-foreground transition-colors duration-150 hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none"
+            >
+                <Plus aria-hidden="true" className="size-3.5 text-primary" />
+                {t('sidebar.new_conversation')}
+            </button>
+            <ul className="mt-0.5 flex flex-col gap-0.5">
+                {visibleConversations.map((conversation) => (
+                    <SidebarConversationItem
+                        key={conversation.id}
+                        conversation={conversation}
+                        isCurrent={conversation.id === currentConversation}
+                        activeRoot={activeRoot}
+                        onOpenConversation={onOpenConversation}
+                        onDeleteConversation={onDeleteConversation}
+                        onOpenInSplit={onOpenInSplit}
+                    />
+                ))}
+                {currentOutsideWindow !== null && (
+                    <SidebarConversationItem
+                        key={currentOutsideWindow.id}
+                        conversation={currentOutsideWindow}
+                        isCurrent
+                        activeRoot={activeRoot}
+                        onOpenConversation={onOpenConversation}
+                        onDeleteConversation={onDeleteConversation}
+                        onOpenInSplit={onOpenInSplit}
+                    />
+                )}
+                {visibleCount < conversations.length && (
+                    <li ref={sentinelRef} aria-hidden="true" className="h-px" />
+                )}
+            </ul>
+        </>
+    );
+}
 
 export function Sidebar({
     projects,
@@ -41,6 +150,7 @@ export function Sidebar({
     onRemove,
     conversations,
     currentConversation,
+    showConversations = true,
     onOpenConversation,
     onDeleteConversation,
     activeRoot,
@@ -61,6 +171,7 @@ export function Sidebar({
     onRemove: (id: string | null) => void;
     conversations: ChatConversation[];
     currentConversation: number | null;
+    showConversations?: boolean;
     onOpenConversation: (id: number) => void;
     onDeleteConversation: (id: number) => void;
     activeRoot: string | null;
@@ -74,6 +185,7 @@ export function Sidebar({
     const [foldedId, setFoldedId] = useState<string | null | undefined>(
         undefined,
     );
+    const navRef = useRef<HTMLElement | null>(null);
 
     useEffect(() => {
         const timer = window.setTimeout(
@@ -142,6 +254,7 @@ export function Sidebar({
                 />
             </div>
             <nav
+                ref={navRef}
                 aria-label={t('common.projects')}
                 className="min-h-0 flex-1 overflow-y-auto px-2 pb-2"
             >
@@ -174,7 +287,11 @@ export function Sidebar({
                                 <button
                                     type="button"
                                     aria-current={active ? 'true' : undefined}
-                                    aria-expanded={active ? !folded : undefined}
+                                    aria-expanded={
+                                        active
+                                            ? showConversations && !folded
+                                            : undefined
+                                    }
                                     onPointerDown={(event) => {
                                         if (projectRoot !== undefined) {
                                             beginSplitDrag(event, {
@@ -186,6 +303,10 @@ export function Sidebar({
                                     }}
                                     onClick={() => {
                                         if (active) {
+                                            if (!showConversations) {
+                                                return;
+                                            }
+
                                             setFoldedId(
                                                 folded ? undefined : row.id,
                                             );
@@ -265,46 +386,26 @@ export function Sidebar({
                                     </Button>
                                 )}
                             </div>
-                            {active && !folded && (
+                            {active && !folded && showConversations && (
                                 <div className="min-w-0 animate-in duration-150 ease-out fade-in slide-in-from-top-1 motion-reduce:animate-none">
                                     <div className="ml-4 border-l border-sidebar-border py-0.5 pl-2">
-                                        <button
-                                            type="button"
-                                            onClick={onNewChat}
-                                            className="flex min-h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-muted-foreground transition-colors duration-150 hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none"
-                                        >
-                                            <Plus
-                                                aria-hidden="true"
-                                                className="size-3.5 text-primary"
-                                            />
-                                            {t('sidebar.new_conversation')}
-                                        </button>
-                                        <ul className="mt-0.5 flex flex-col gap-0.5">
-                                            {conversations.map(
-                                                (conversation) => (
-                                                    <SidebarConversationItem
-                                                        key={conversation.id}
-                                                        conversation={
-                                                            conversation
-                                                        }
-                                                        isCurrent={
-                                                            conversation.id ===
-                                                            currentConversation
-                                                        }
-                                                        activeRoot={activeRoot}
-                                                        onOpenConversation={
-                                                            onOpenConversation
-                                                        }
-                                                        onDeleteConversation={
-                                                            onDeleteConversation
-                                                        }
-                                                        onOpenInSplit={
-                                                            onOpenInSplit
-                                                        }
-                                                    />
-                                                ),
-                                            )}
-                                        </ul>
+                                        <SidebarConversationList
+                                            key={row.id ?? 'startup'}
+                                            conversations={conversations}
+                                            currentConversation={
+                                                currentConversation
+                                            }
+                                            activeRoot={activeRoot}
+                                            onOpenConversation={
+                                                onOpenConversation
+                                            }
+                                            onDeleteConversation={
+                                                onDeleteConversation
+                                            }
+                                            onOpenInSplit={onOpenInSplit}
+                                            onNewChat={onNewChat}
+                                            rootRef={navRef}
+                                        />
                                     </div>
                                 </div>
                             )}

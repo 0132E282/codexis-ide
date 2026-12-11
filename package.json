@@ -8,6 +8,7 @@
     "start:watch": "tauri dev --additional-watch-folders ../prompts",
     "dev": "vite",
     "build": "vite build",
+    "build:update": "node scripts/build-updater.mjs",
     "typecheck": "tsc --noEmit",
     "tauri": "tauri",
     "lint": "eslint .",

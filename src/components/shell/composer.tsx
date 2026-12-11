@@ -197,7 +197,7 @@ export const Composer = memo(function Composer({
         <form
             onSubmit={submit}
             data-testid="chat-composer"
-            className="relative mx-auto w-[calc(100%_-_2rem)] max-w-3xl pb-4"
+            className="relative mx-auto w-[calc(100%_-_2rem)] max-w-2xl pb-4"
         >
             {topControls !== undefined && topControls !== null && (
                 <div className="mb-2 min-w-0">{topControls}</div>
