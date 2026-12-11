@@ -3,3 +3,10 @@ inherit = "core"
 
 [shell_environment_policy.set]
 CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS = "1"
+
+[mcp_servers.playwright]
+command = "sh"
+args = [
+    "-c",
+    'exec npx @playwright/mcp@latest --output-dir "$HOME/Library/Application Support/ai.geteasy.rynox-ide/playwright-mcp/$(basename "$PWD")" --viewport-size 1440x900 --caps devtools',
+]
