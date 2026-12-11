@@ -1,0 +1,69 @@
+{
+  "name": "codexis-chat-view",
+  "displayName": "Codexis Chat View",
+  "description": "Adds Codexis sessions and chat views to VS Code.",
+  "version": "0.1.0",
+  "publisher": "codexis",
+  "type": "module",
+  "engines": {
+    "vscode": "^1.106.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onView:codexis-chat",
+    "onView:codexis-sessions"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "codexis-sessions-container",
+          "title": "Codexis",
+          "icon": "./media/codexis-activity.svg"
+        }
+      ],
+      "secondarySidebar": [
+        {
+          "id": "codexis",
+          "title": "Codexis",
+          "icon": "./media/codexis.svg"
+        }
+      ]
+    },
+    "views": {
+      "codexis-sessions-container": [
+        {
+          "id": "codexis-sessions",
+          "name": "Sessions",
+          "type": "webview"
+        }
+      ],
+      "codexis": [
+        {
+          "id": "codexis-chat",
+          "name": "Codexis Chat",
+          "type": "webview"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "codexis.newSession",
+        "title": "New session",
+        "icon": "$(add)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "codexis.newSession",
+          "when": "view == codexis-sessions",
+          "group": "navigation"
+        }
+      ]
+    }
+  }
+}

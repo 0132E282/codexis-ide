@@ -32,6 +32,7 @@ import { useChatSession } from '@/components/shell/chat/use-chat-session';
 import { useStableCallback } from '@/components/shell/chat/use-stable-callback';
 import { useFreshAnswer } from '@/components/shell/chat/use-fresh-answer';
 import { useTooNarrow } from '@/components/shell/chat/use-too-narrow';
+import { ChatStartUsage } from '@/components/shell/chat/chat-start-usage';
 import {
     OPEN_USAGE_EVENT,
     type BuiltinCommand,
@@ -484,7 +485,7 @@ export function ChatPanel({
         turns.length === 0 &&
         viewSubagent === null &&
         waitingPrompts.length === 0;
-
+    const isPlanCli = cli === 'claude' || cli === 'codex';
     useEffect(() => {
         if (!acceptsRemote || !isNewEmptyChat) {
             return;
@@ -784,6 +785,7 @@ export function ChatPanel({
                                         </ul>
                                     </nav>
                                 </div>
+                                {isPlanCli && <ChatStartUsage cli={cli} />}
                                 {composer}
                                 <div
                                     data-testid="chat-empty-starters"

@@ -79,6 +79,55 @@ cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
+## Khung chat Codexis trong VS Code
+
+Extension thêm icon **Codexis** vào Activity Bar bên trái để mở danh sách phiên;
+khung **Codexis Chat** vẫn nằm trong Secondary Side Bar bên phải, cạnh các tab
+chat khác của VS Code. Nút **New session** tạo phiên mới cho project/provider
+đang chọn. Các phiên đã bắt đầu hiện trong danh sách và có thể mở lại khi
+workspace tương ứng đang mở. Mở Extension Development Host bằng lệnh từ thư mục
+dự án:
+
+```sh
+"/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code" \
+  --extensionDevelopmentPath="$PWD/vscode-extension" "$PWD"
+```
+
+Trong cửa sổ mới, mở **Sessions** ở Activity Bar trái và **Codexis Chat** ở
+thanh bên phải. Chọn Codex hoặc Claude, workspace/project, model, permission mode rồi gửi tin. `Default` dùng
+model mặc định của CLI; danh sách model đọc từ cache của Codex hoặc lệnh model
+của Claude, với danh sách dự phòng nếu CLI không cung cấp được. Enter gửi tin,
+Shift+Enter xuống dòng. Nút `+` chọn tối đa 20 tệp trong workspace làm ngữ
+cảnh; tệp được truyền cho CLI theo cú pháp `@đường-dẫn`.
+
+Mặc định là `Auto`: Codex dùng `--approve-for-me`, Claude dùng permission mode
+`auto`. CLI quyết định các thao tác có cần phê duyệt theo cấu hình riêng của
+nó. View này không hiển thị hộp thoại phê duyệt của CLI; nếu CLI gửi sự kiện
+yêu cầu phê duyệt, lượt chat dừng và báo lỗi. Chọn `Read-only` để dùng Codex
+sandbox `read-only` hoặc Claude `plan`; đây là chế độ phù hợp khi chỉ cần hỏi,
+đọc và lập kế hoạch. Không có chế độ bỏ qua quyền.
+
+`Worktree` tạo một Git worktree mới từ HEAD và chạy CLI ở đó; nó cần workspace
+nằm trong Git. Thay đổi chưa commit trong workspace gốc không được chép sang
+worktree. Worktree được lưu trong vùng dữ liệu extension, không tự xóa khi bắt
+đầu phiên mới; nút **Mở worktree** mở thư mục đó trong cửa sổ VS Code mới.
+Không thể đổi worktree giữa một phiên đã bắt đầu.
+
+`Agent team` chỉ bật biến thử nghiệm của Claude Code; Codex không có điều khiển
+này. Extension không quản lý thành viên hoặc trạng thái của team. Nút đọc câu
+trả lời dùng Speech Synthesis của webview; nhấp chuột phải để đọc câu trả lời
+gần nhất. Nút micro dùng Web Speech Recognition nếu bản VS Code/Webview hiện
+tại hỗ trợ; nếu không, nút bị vô hiệu hóa và có lý do trong tooltip.
+
+Extension cần CLI `codex` hoặc `claude` đã cài và đăng nhập, đồng thời VS Code
+phải tìm thấy CLI qua `PATH` (có dò thêm `/opt/homebrew/bin`, `/usr/local/bin`
+và `~/.local/bin`). Workspace phải được tin cậy. Mỗi provider và workspace có
+phiên riêng; mã phiên được lưu trong state của VS Code. Hủy dừng tiến trình
+CLI. Khi view tải lại, CLI vẫn tiếp tục được ngữ cảnh nhưng các tin nhắn cũ
+không được khôi phục trong UI. Các tính năng chat chạy trực tiếp bằng CLI, nên
+không dùng chung lịch sử, quản lý quyền, hoặc giao diện duyệt thay đổi của app
+Tauri.
+
 ## Cấu hình bằng biến môi trường
 
 | Biến              | Tác dụng                                        | Mặc định                                              |
