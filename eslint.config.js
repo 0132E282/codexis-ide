@@ -26,10 +26,22 @@ export default tseslint.config(
         files: ['**/*.{ts,tsx}'],
         rules: {
             '@typescript-eslint/no-explicit-any': 'warn',
-            '@typescript-eslint/no-unused-vars': 'warn',
+            '@typescript-eslint/no-unused-vars': [
+                'warn',
+                { argsIgnorePattern: '^_' },
+            ],
             'react-hooks/immutability': 'warn',
             'react-hooks/refs': 'warn',
             'react-hooks/set-state-in-effect': 'warn',
+        },
+    },
+    {
+        files: ['vscode-extension/media/**/*.js'],
+        languageOptions: {
+            globals: {
+                ...globals.browser,
+                acquireVsCodeApi: 'readonly',
+            },
         },
     },
     {
