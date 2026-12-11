@@ -1,5 +1,15 @@
 /** English texts of the group `shell-chat`: key → English. */
 export const shellChatEnglish: Record<string, string> = {
+    'turn_activity.stop': 'Stop',
+    'turn_activity.command': 'Running a command',
+    'turn_activity.read': 'Reading a file',
+    'turn_activity.edit': 'Editing a file',
+    'turn_activity.search': 'Searching',
+    'turn_activity.starting': 'Waiting for the first CLI activity',
+    'turn_activity.waiting': 'Waiting for the next CLI activity',
+    'turn_activity.tool': 'Running {name}',
+    'turn_activity.permission': 'Waiting for your permission',
+    'turn_activity.quiet': 'No new activity for {seconds} seconds',
     'builtin_commands.clear': 'Start a new chat without the old history',
     'builtin_commands.compact':
         'Summarise the conversation to free context (Claude)',

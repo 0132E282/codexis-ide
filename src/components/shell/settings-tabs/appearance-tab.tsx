@@ -1,18 +1,4 @@
 import {
-    Download,
-    FileText,
-    Languages,
-    Monitor,
-    Moon,
-    Palette,
-    Sun,
-    Trash2,
-    Type,
-    Upload,
-} from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import {
     IconSelect,
     NumberStepper,
     SettingsCard,
@@ -23,14 +9,14 @@ import { TypographyPreview } from '@/components/shell/settings-tabs/typography-p
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
-import {
-    EDITOR_FONT_LABELS,
-    pickEditorTypography,
-} from '@/lib/editor-typography';
-import { LANGUAGES, setLanguage, t, useLanguage } from '@/lib/i18n';
-import { errorText } from '@/lib/ide';
-import { ideCustomThemes } from '@/lib/ide-custom-themes';
-import type { CustomTheme } from '@/lib/ide-custom-themes';
+import { EDITOR_FONT_LABELS } from '@/lib/editor-typography';
+import { LANGUAGES, setLanguage, t } from '@/lib/i18n';
+import type {
+    ChatSettings,
+    EditorFontFamily,
+    EditorFontWeight,
+    MarkdownStyle,
+} from '@/lib/ide-settings';
 import {
     EDITOR_FONT_FAMILIES,
     EDITOR_FONT_WEIGHTS,
@@ -43,30 +29,38 @@ import {
     MIN_EDITOR_FONT_SIZE,
     MIN_EDITOR_LETTER_SPACING,
     MIN_EDITOR_LINE_HEIGHT,
-    ideSettings,
-} from '@/lib/ide-settings';
-import type {
-    ChatSettings,
-    EditorFontFamily,
-    EditorFontWeight,
-    MarkdownStyle,
 } from '@/lib/ide-settings';
 import {
-    setAppearance,
     setCodeColors,
-    setCustomTheme,
-    useThemeState,
     type Appearance,
     type CodeColors,
 } from '@/lib/system-theme';
+import type { LucideIcon } from 'lucide-react';
+import {
+    Download,
+    FileText,
+    Languages,
+    Monitor,
+    Moon,
+    Palette,
+    Sun,
+    Trash2,
+    Type,
+    Upload,
+} from 'lucide-react';
+import { useAppearanceModel } from './use-appearance-model';
 
-const APPEARANCES: { value: Appearance; label: string; icon: LucideIcon }[] = [
+export const APPEARANCES: {
+    value: Appearance;
+    label: string;
+    icon: LucideIcon;
+}[] = [
     { value: 'system', label: 'advanced_tab.appearance_system', icon: Monitor },
     { value: 'light', label: 'advanced_tab.appearance_light', icon: Sun },
     { value: 'dark', label: 'advanced_tab.appearance_dark', icon: Moon },
 ];
 
-const CODE_COLORS: { value: CodeColors; label: string }[] = [
+export const CODE_COLORS: { value: CodeColors; label: string }[] = [
     { value: 'auto', label: 'advanced_tab.code_colors_auto' },
     { value: 'light', label: 'advanced_tab.appearance_light' },
     { value: 'dark', label: 'advanced_tab.appearance_dark' },
@@ -74,9 +68,9 @@ const CODE_COLORS: { value: CodeColors; label: string }[] = [
     { value: 'dark-colorblind', label: 'advanced_tab.code_colors_dark_cb' },
 ];
 
-const CUSTOM_PREFIX = 'custom:';
+export const CUSTOM_PREFIX = 'custom:';
 
-const FONT_WEIGHT_LABELS: Record<EditorFontWeight, string> = {
+export const FONT_WEIGHT_LABELS: Record<EditorFontWeight, string> = {
     300: 'editor_typography.weight_light',
     400: 'editor_typography.weight_regular',
     500: 'editor_typography.weight_medium',
@@ -84,13 +78,13 @@ const FONT_WEIGHT_LABELS: Record<EditorFontWeight, string> = {
     700: 'editor_typography.weight_bold',
 };
 
-const MARKDOWN_STYLE_LABELS: Record<MarkdownStyle, string> = {
+export const MARKDOWN_STYLE_LABELS: Record<MarkdownStyle, string> = {
     github: 'appearance_tab.markdown_github',
     compact: 'appearance_tab.markdown_compact',
     document: 'appearance_tab.markdown_document',
 };
 
-function GridField({
+export function GridField({
     label,
     htmlFor,
     children,
@@ -116,130 +110,23 @@ export function AppearanceTab({
     settings: ChatSettings;
     onChange: (settings: ChatSettings) => void;
 }) {
-    const language = useLanguage();
-    const { appearance, codeColors, customTheme } = useThemeState();
-    const [themes, setThemes] = useState<CustomTheme[]>([]);
-    const [themeError, setThemeError] = useState<string | null>(null);
-    const [themeStatus, setThemeStatus] = useState<string | null>(null);
-    const [themeBusy, setThemeBusy] = useState(false);
-    const [keepError, setKeepError] = useState<string | null>(null);
-
-    useEffect(() => {
-        let cancelled = false;
-
-        ideCustomThemes
-            .list()
-            .then((list) => {
-                if (!cancelled) {
-                    setThemes(list);
-                }
-            })
-            .catch((caught: unknown) => {
-                if (!cancelled) {
-                    setThemeError(errorText(caught));
-                }
-            });
-
-        return () => {
-            cancelled = true;
-        };
-    }, []);
-
-    const keepTheme = (changes: Partial<ChatSettings>) => {
-        onChange({ ...settings, ...changes });
-        setKeepError(null);
-        void ideSettings
-            .update(changes)
-            .catch((caught: unknown) => setKeepError(errorText(caught)));
-    };
-
-    const chooseTheme = (value: string) => {
-        setThemeError(null);
-        setThemeStatus(null);
-
-        if (value.startsWith(CUSTOM_PREFIX)) {
-            const theme = themes.find(
-                (item) => item.id === value.slice(CUSTOM_PREFIX.length),
-            );
-
-            if (theme === undefined) {
-                return;
-            }
-
-            setAppearance(theme.appearance);
-            setCustomTheme(theme);
-            keepTheme({ appearance: theme.appearance, customTheme: theme.id });
-
-            return;
-        }
-
-        const next = APPEARANCES.find((option) => option.value === value);
-
-        if (next === undefined) {
-            return;
-        }
-
-        setCustomTheme(null);
-        setAppearance(next.value);
-        keepTheme({ appearance: next.value, customTheme: '' });
-    };
-
-    const runThemeAction = async (action: () => Promise<void>) => {
-        setThemeBusy(true);
-        setThemeError(null);
-        setThemeStatus(null);
-
-        try {
-            await action();
-        } catch (caught) {
-            setThemeError(errorText(caught));
-        } finally {
-            setThemeBusy(false);
-        }
-    };
-
-    const downloadStarter = () =>
-        runThemeAction(async () => {
-            if (await ideCustomThemes.downloadStarter()) {
-                setThemeStatus(t('appearance_tab.starter_saved'));
-            }
-        });
-
-    const importTheme = () =>
-        runThemeAction(async () => {
-            const imported = await ideCustomThemes.import();
-
-            if (imported === null) {
-                return;
-            }
-
-            setThemes(await ideCustomThemes.list());
-            setThemeStatus(
-                t('appearance_tab.theme_imported', { name: imported.name }),
-            );
-        });
-
-    const removeTheme = (theme: CustomTheme) =>
-        runThemeAction(async () => {
-            await ideCustomThemes.remove(theme.id);
-            setThemes((current) =>
-                current.filter((item) => item.id !== theme.id),
-            );
-
-            if (customTheme?.id === theme.id) {
-                setCustomTheme(null);
-                keepTheme({ customTheme: '' });
-            }
-        });
-
-    const themeValue =
-        customTheme === null ? appearance : `${CUSTOM_PREFIX}${customTheme.id}`;
-    const ThemeIcon =
-        customTheme === null
-            ? (APPEARANCES.find((option) => option.value === appearance)
-                  ?.icon ?? Monitor)
-            : Palette;
-    const typography = pickEditorTypography(settings);
+    const {
+        language,
+        codeColors,
+        themes,
+        themeError,
+        themeStatus,
+        themeBusy,
+        keepError,
+        keepTheme,
+        chooseTheme,
+        downloadStarter,
+        importTheme,
+        removeTheme,
+        themeValue,
+        ThemeIcon,
+        typography,
+    } = useAppearanceModel({ settings, onChange });
 
     return (
         <div className="flex flex-col gap-4">

@@ -1,5 +1,15 @@
 /** Vietnamese texts of the group `shell-chat`: key → Vietnamese. */
 export const shellChatVietnamese: Record<string, string> = {
+    'turn_activity.stop': 'Dừng',
+    'turn_activity.command': 'Đang chạy lệnh',
+    'turn_activity.read': 'Đang đọc tệp',
+    'turn_activity.edit': 'Đang sửa tệp',
+    'turn_activity.search': 'Đang tìm kiếm',
+    'turn_activity.starting': 'Đang chờ hoạt động đầu tiên từ CLI',
+    'turn_activity.waiting': 'Đang chờ hoạt động tiếp theo từ CLI',
+    'turn_activity.tool': 'Đang chạy {name}',
+    'turn_activity.permission': 'Đang chờ bạn cấp quyền',
+    'turn_activity.quiet': 'Chưa có cập nhật mới trong {seconds} giây',
     'builtin_commands.clear': 'Mở chat mới, không mang lịch sử cũ',
     'builtin_commands.compact':
         'Tóm tắt hội thoại để giải phóng ngữ cảnh (Claude)',

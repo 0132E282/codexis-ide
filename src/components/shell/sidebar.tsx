@@ -4,6 +4,7 @@ import {
     lazy,
     Suspense,
     useEffect,
+    useMemo,
     useRef,
     useState,
     type ReactNode,
@@ -40,6 +41,8 @@ function SidebarConversationList({
     onOpenInSplit,
     onNewChat,
     rootRef,
+    pinnedConversationIds,
+    onTogglePinConversation,
 }: {
     conversations: ChatConversation[];
     currentConversation: number | null;
@@ -49,21 +52,42 @@ function SidebarConversationList({
     onOpenInSplit: (root: string, conversation: number, title: string) => void;
     onNewChat: () => void;
     rootRef: { current: HTMLElement | null };
+    pinnedConversationIds: number[];
+    onTogglePinConversation: (id: number) => void;
 }) {
     const [visibleCount, setVisibleCount] = useState(
         SIDEBAR_CONVERSATION_PAGE_SIZE,
     );
     const sentinelRef = useRef<HTMLLIElement | null>(null);
-    const visibleConversations = conversations.slice(
-        0,
-        Math.min(visibleCount, conversations.length),
+    const pinOrder = useMemo(
+        () => new Map(pinnedConversationIds.map((id, index) => [id, index])),
+        [pinnedConversationIds],
     );
-    const currentIndex = conversations.findIndex(
+    const orderedConversations = useMemo(
+        () =>
+            [...conversations].sort((left, right) => {
+                const leftOrder = pinOrder.get(left.id);
+                const rightOrder = pinOrder.get(right.id);
+
+                if (leftOrder === undefined) {
+                    return rightOrder === undefined ? 0 : 1;
+                }
+
+                return rightOrder === undefined ? -1 : leftOrder - rightOrder;
+            }),
+        [conversations, pinOrder],
+    );
+    const visibleConversations = orderedConversations.slice(
+        0,
+        Math.min(visibleCount, orderedConversations.length),
+    );
+    const orderedCurrentIndex = orderedConversations.findIndex(
         (conversation) => conversation.id === currentConversation,
     );
-    const currentOutsideWindow =
-        currentIndex >= visibleConversations.length && currentIndex !== -1
-            ? conversations[currentIndex]
+    const orderedCurrentOutsideWindow =
+        orderedCurrentIndex >= visibleConversations.length &&
+        orderedCurrentIndex !== -1
+            ? orderedConversations[orderedCurrentIndex]
             : null;
 
     useEffect(() => {
@@ -73,7 +97,7 @@ function SidebarConversationList({
         if (
             root === null ||
             sentinel === null ||
-            visibleCount >= conversations.length
+            visibleCount >= orderedConversations.length
         ) {
             return;
         }
@@ -84,7 +108,7 @@ function SidebarConversationList({
                     setVisibleCount((count) =>
                         Math.min(
                             count + SIDEBAR_CONVERSATION_PAGE_SIZE,
-                            conversations.length,
+                            orderedConversations.length,
                         ),
                     );
                 }
@@ -95,7 +119,7 @@ function SidebarConversationList({
         observer.observe(sentinel);
 
         return () => observer.disconnect();
-    }, [conversations.length, rootRef, visibleCount]);
+    }, [orderedConversations.length, rootRef, visibleCount]);
 
     return (
         <>
@@ -113,24 +137,28 @@ function SidebarConversationList({
                         key={conversation.id}
                         conversation={conversation}
                         isCurrent={conversation.id === currentConversation}
+                        isPinned={pinOrder.has(conversation.id)}
                         activeRoot={activeRoot}
                         onOpenConversation={onOpenConversation}
                         onDeleteConversation={onDeleteConversation}
+                        onTogglePinConversation={onTogglePinConversation}
                         onOpenInSplit={onOpenInSplit}
                     />
                 ))}
-                {currentOutsideWindow !== null && (
+                {orderedCurrentOutsideWindow !== null && (
                     <SidebarConversationItem
-                        key={currentOutsideWindow.id}
-                        conversation={currentOutsideWindow}
+                        key={orderedCurrentOutsideWindow.id}
+                        conversation={orderedCurrentOutsideWindow}
                         isCurrent
+                        isPinned={pinOrder.has(orderedCurrentOutsideWindow.id)}
                         activeRoot={activeRoot}
                         onOpenConversation={onOpenConversation}
                         onDeleteConversation={onDeleteConversation}
+                        onTogglePinConversation={onTogglePinConversation}
                         onOpenInSplit={onOpenInSplit}
                     />
                 )}
-                {visibleCount < conversations.length && (
+                {visibleCount < orderedConversations.length && (
                     <li ref={sentinelRef} aria-hidden="true" className="h-px" />
                 )}
             </ul>
@@ -149,6 +177,8 @@ export function Sidebar({
     onCreated,
     onRemove,
     conversations,
+    pinnedConversationIds,
+    onTogglePinConversation,
     currentConversation,
     showConversations = true,
     onOpenConversation,
@@ -170,6 +200,8 @@ export function Sidebar({
     onCreated: (project: Project) => void;
     onRemove: (id: string | null) => void;
     conversations: ChatConversation[];
+    pinnedConversationIds: number[];
+    onTogglePinConversation: (id: number) => void;
     currentConversation: number | null;
     showConversations?: boolean;
     onOpenConversation: (id: number) => void;
@@ -392,6 +424,12 @@ export function Sidebar({
                                         <SidebarConversationList
                                             key={row.id ?? 'startup'}
                                             conversations={conversations}
+                                            pinnedConversationIds={
+                                                pinnedConversationIds
+                                            }
+                                            onTogglePinConversation={
+                                                onTogglePinConversation
+                                            }
                                             currentConversation={
                                                 currentConversation
                                             }

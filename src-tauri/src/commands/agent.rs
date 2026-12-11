@@ -1,28 +1,34 @@
-use super::background::{BackgroundStore, ProjectTasks};
+#[path = "agent/relay.rs"]
+mod relay_runner;
+#[cfg(test)]
+use relay_runner::mode_for_hop;
+use relay_runner::HopObserver;
+use relay_runner::TauriHopRunner;
+
+mod observer;
+use observer::ObservedProject;
+use observer::TauriTurnObserver;
+
+use super::background::BackgroundStore;
 use super::plan::project_data_dir;
 use super::state::AppState;
-use crate::activity;
 use crate::agent::{
     self, AgentCli, Decision, EnvGuard, Responder, TurnObserver, TurnOptions, TurnRequest,
 };
-use crate::background::{BackgroundChange, TaskKind};
 use crate::cli::CliKind;
 use crate::credentials::CredentialStore;
 use crate::git;
 use crate::plans::store::PlanStore;
-use crate::plans::types::Plan;
 use crate::profiles::ProfileStore;
-use crate::relay::{self, HopRunner, RelayStop};
+use crate::relay;
 use crate::run_log::{LogEntry, RunLog};
 use crate::settings::SettingsStore;
 use crate::validation;
-use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-use tauri::{AppHandle, Emitter, Manager, State};
+use std::sync::Mutex;
+use tauri::{AppHandle, Manager, State};
 
 /// What the app keeps of a running turn.
 struct RunHandle {
@@ -165,246 +171,6 @@ pub(super) fn kill(pid: u32) -> Result<(), String> {
     }
 }
 
-/// Tells the chat about a turn as `agent-event` events and keeps the turn's process id in the registry; also keeps the plan the AI writes and a log of the turn in the project's folder in the app's data (a failure there never breaks the turn).
-struct TauriTurnObserver {
-    app: AppHandle,
-    run_id: String,
-    plans: Option<PlanStore>,
-    log: Option<RunLog>,
-    /// The CLI session the turn runs in: the one it continues, replaced by the one the CLI reports.
-    session: Mutex<Option<String>>,
-    /// The project's background tasks, saved whenever they change.
-    background: Arc<ProjectTasks>,
-    /// The project and where the CLI works (a worktree copy of it, maybe): to turn the path of an edit into a path of the project, and to keep the plan in the project when the person allows it.
-    project: ObservedProject,
-    /// Edit tool calls waiting for their result: tool id and the path they change. The event is stored only when the call succeeded.
-    pending_edits: Mutex<HashMap<String, String>>,
-    /// Hides what a tool read from a `.env*` file, before the event is stored or sent to the chat.
-    env_guard: EnvGuard,
-}
-
-struct ObservedProject {
-    root: PathBuf,
-    work_root: PathBuf,
-    name: String,
-    id: String,
-}
-
-/// Most edit calls waiting for a result at once; more are not tracked.
-const MAX_PENDING_EDITS: usize = 256;
-
-impl TauriTurnObserver {
-    fn log(&self, entry: &LogEntry<'_>) {
-        if let Some(log) = &self.log {
-            log.record(entry);
-        }
-    }
-
-    fn keep_plan(&self, json: &str) {
-        let (Some(plans), Ok(session)) = (&self.plans, self.session.lock()) else {
-            return;
-        };
-        let (Some(session), Ok(plan)) = (session.as_deref(), serde_json::from_str::<Plan>(json))
-        else {
-            return;
-        };
-
-        let is_text = matches!(plan, Plan::Text { .. });
-        let session = session.to_string();
-
-        if plans.record(&session, plan).is_ok() && is_text {
-            super::activity::auto_save_plan(
-                &self.app,
-                &self.project.root,
-                &self.project.name,
-                &self.project.id,
-                &session,
-            );
-        }
-    }
-
-    /// Remembers an edit tool call (path only, never what it writes) until its result says it worked.
-    fn track_edit(&self, value: &serde_json::Value) {
-        let (Some(name), Some(id)) = (value["name"].as_str(), value["id"].as_str()) else {
-            return;
-        };
-        let roots = [
-            self.project.work_root.as_path(),
-            self.project.root.as_path(),
-        ];
-        let Some(path) = activity::ai_edit_path(name, &value["input"], &roots) else {
-            return;
-        };
-
-        if let Ok(mut pending) = self.pending_edits.lock() {
-            if pending.len() < MAX_PENDING_EDITS {
-                pending.insert(id.to_string(), path);
-            }
-        }
-    }
-
-    fn has_pending_edits(&self) -> bool {
-        self.pending_edits
-            .lock()
-            .is_ok_and(|pending| !pending.is_empty())
-    }
-
-    /// Stores the `ai_edit` event of a tracked edit whose result was not an error.
-    fn finish_edit(&self, value: &serde_json::Value) {
-        let Some(id) = value["id"].as_str() else {
-            return;
-        };
-        let path = self
-            .pending_edits
-            .lock()
-            .ok()
-            .and_then(|mut pending| pending.remove(id));
-
-        if let (Some(path), false) = (path, value["error"] == true) {
-            super::activity::log_file_event(
-                &self.app,
-                &activity::NewFileEvent::ai_edit(&self.project.root.display().to_string(), &path),
-            );
-        }
-    }
-
-    /// Keeps the pictures a tool returned (screenshots the AI took, for one) with the project's documents. A failure is reported as the `chat-image-store-failed` event and never breaks the turn.
-    fn keep_images(&self, value: &serde_json::Value) {
-        let Some(store) = self.app.try_state::<activity::ActivityStore>() else {
-            return;
-        };
-        let root = self.project.root.display().to_string();
-
-        for url in value["images"].as_array().into_iter().flatten() {
-            let Some(bytes) = url.as_str().and_then(activity::base64_data_url_bytes) else {
-                continue;
-            };
-
-            if let Err(error) = store.save_image(&root, None, "ai-image", &bytes) {
-                let _ = self.app.emit(
-                    super::activity::CHAT_IMAGE_STORE_FAILED,
-                    serde_json::json!({ "error": error.to_string() }),
-                );
-            }
-        }
-    }
-
-    /// Keeps what the persisted data needs from `event`: the session id, plans and log lines.
-    fn persist(&self, event: &agent::Event) {
-        match event {
-            agent::Event::Session(id) => {
-                if let Ok(mut session) = self.session.lock() {
-                    *session = Some(id.clone());
-                }
-            }
-            agent::Event::Plan(json) => self.keep_plan(json),
-            agent::Event::Tool(json) => {
-                let value = serde_json::from_str::<serde_json::Value>(json).unwrap_or_default();
-
-                if let Some(name) = value["name"].as_str() {
-                    self.log(&LogEntry::Tool(name));
-                }
-
-                self.track_edit(&value);
-            }
-            // * Parsed only while an edit call waits for its result or when it carries pictures: most results are neither, and their output can be 2000 characters.
-            agent::Event::ToolResult(json) => {
-                let has_images = json.contains("\"images\":[");
-
-                if has_images || self.has_pending_edits() {
-                    let value = serde_json::from_str(json).unwrap_or_default();
-
-                    self.finish_edit(&value);
-
-                    if has_images {
-                        self.keep_images(&value);
-                    }
-                }
-            }
-            agent::Event::Error(message) => self.log(&LogEntry::Error(message)),
-            agent::Event::Done(_) => self.log(&LogEntry::End),
-            _ => {}
-        }
-    }
-}
-
-impl TauriTurnObserver {
-    /// Saves the background tasks and tells the chat the table changed.
-    fn announce_background(&self) {
-        if let Err(message) = self.background.save() {
-            eprintln!("background tasks not saved: {message}");
-        }
-
-        self.event(agent::Event::Background(
-            self.background.table.snapshot_json(),
-        ));
-    }
-}
-
-impl TurnObserver for TauriTurnObserver {
-    fn spawned(&self, pid: u32) {
-        // * A stop that came before the process existed ends it now.
-        if self.app.state::<TurnRegistry>().set_pid(&self.run_id, pid) {
-            let _ = kill(pid);
-        }
-    }
-
-    fn background(&self, change: &BackgroundChange) {
-        if self.background.table.apply(change) {
-            // * A task that ended is dropped at once: nothing finished is kept in the table.
-            self.background.table.clear_finished();
-            self.announce_background();
-        }
-    }
-
-    fn event(&self, event: agent::Event) {
-        // * First, so neither the stored chat nor the emitted event ever holds the content of an env file.
-        let event = self.env_guard.filter(event);
-
-        self.persist(&event);
-
-        // * A sub-agent is a background task too: its start adds a row and its result closes it.
-        let changed = match &event {
-            agent::Event::Subagent(started) => {
-                let value: serde_json::Value = serde_json::from_str(started).unwrap_or_default();
-
-                value["id"].as_str().is_some_and(|id| {
-                    self.background.table.start(
-                        id,
-                        TaskKind::Subagent,
-                        value["label"].as_str().unwrap_or_default(),
-                    )
-                })
-            }
-            // * A finished sub-agent leaves the table: only its final result stays, in the chat.
-            agent::Event::SubagentDone(id) => self.background.table.remove(id),
-            _ => false,
-        };
-
-        if changed {
-            self.announce_background();
-        }
-
-        // * Borrowed, so the hot path allocates no copy of the run id per event.
-        let _ = self.app.emit(
-            "agent-event",
-            AgentPayload {
-                run_id: &self.run_id,
-                event: &event,
-            },
-        );
-    }
-}
-
-/// One event of a chat turn, tagged with the turn it belongs to.
-#[derive(Serialize, Clone, Copy)]
-#[serde(rename_all = "camelCase")]
-struct AgentPayload<'a> {
-    run_id: &'a str,
-    #[serde(flatten)]
-    event: &'a agent::Event,
-}
-
 /// The folder a turn works in for `project`: the project itself, or in worktree mode its own branch and copy kept in the app's data folder, so the project stays untouched.
 fn working_folder(
     app: &AppHandle,
@@ -457,179 +223,21 @@ fn turn_environment(
     app: &AppHandle,
     cli: &dyn AgentCli,
     agent_team: bool,
-) -> Vec<(&'static str, String)> {
+    profile: Option<i64>,
+) -> Result<Vec<(&'static str, String)>, String> {
     let mut environment =
         cli.turn_environment(app.state::<CredentialStore>().environment(), agent_team);
+    let profiles = app.state::<ProfileStore>();
+    let cli_name = cli.kind().name();
+    let account_environment = match profile {
+        Some(id) => profiles
+            .environment(cli_name, id)
+            .map_err(|error| error.to_string())?,
+        None => profiles.active_environment(cli_name),
+    };
+    environment.extend(account_environment);
 
-    environment.extend(
-        app.state::<ProfileStore>()
-            .active_environment(cli.kind().name()),
-    );
-
-    environment
-}
-
-/// Passes a turn's events to the chat while a relay follows it: keeps the answer and the session the relay needs, holds back `Done` (the relay sends one when it ends) and, for an AI the chat is not talking to, also the session, context and plan (they belong to the chat's own AI).
-struct HopObserver<'a> {
-    chat: &'a TauriTurnObserver,
-    /// The AI of the chat itself speaks.
-    own: bool,
-    answer: Mutex<String>,
-    session: Mutex<Option<String>>,
-    failed: AtomicBool,
-}
-
-impl<'a> HopObserver<'a> {
-    fn new(chat: &'a TauriTurnObserver, own: bool) -> Self {
-        Self {
-            chat,
-            own,
-            answer: Mutex::new(String::new()),
-            session: Mutex::new(None),
-            failed: AtomicBool::new(false),
-        }
-    }
-
-    fn keep_answer(&self, text: &str, separate: bool) {
-        if let Ok(mut answer) = self.answer.lock() {
-            if separate && !answer.is_empty() {
-                answer.push_str("\n\n");
-            }
-
-            answer.push_str(text);
-        }
-    }
-
-    fn answer(&self) -> String {
-        self.answer
-            .lock()
-            .map(|answer| answer.clone())
-            .unwrap_or_default()
-    }
-
-    fn session(&self) -> Option<String> {
-        self.session.lock().ok().and_then(|session| session.clone())
-    }
-
-    fn failed(&self) -> bool {
-        self.failed.load(Ordering::Relaxed)
-    }
-}
-
-impl TurnObserver for HopObserver<'_> {
-    fn spawned(&self, pid: u32) {
-        self.chat.spawned(pid);
-    }
-
-    fn background(&self, change: &BackgroundChange) {
-        self.chat.background(change);
-    }
-
-    fn event(&self, event: agent::Event) {
-        match &event {
-            agent::Event::Text(text) => self.keep_answer(text, true),
-            agent::Event::Delta(text) => self.keep_answer(text, false),
-            agent::Event::Session(id) => {
-                if let Ok(mut session) = self.session.lock() {
-                    *session = Some(id.clone());
-                }
-            }
-            agent::Event::Error(_) => self.failed.store(true, Ordering::Relaxed),
-            // * The relay ends the turn itself (its own `Done`), not at the result of one hop.
-            agent::Event::Done(_) | agent::Event::Result(_) | agent::Event::Idle(_) => return,
-            _ => {}
-        }
-
-        let foreign = matches!(
-            event,
-            agent::Event::Session(_) | agent::Event::Context(_) | agent::Event::Plan(_)
-        );
-
-        if self.own || !foreign {
-            self.chat.event(event);
-        }
-    }
-}
-
-/// A relayed hop only uses its own CLI's mode; Claude questions cannot be answered in a hop.
-pub(crate) fn mode_for_hop(chat_cli: CliKind, target: CliKind, mode: Option<&str>) -> Option<&str> {
-    if chat_cli != target {
-        return None;
-    }
-
-    if chat_cli == CliKind::Claude {
-        match mode {
-            Some(agent::PLAN_MODE) => Some(agent::READ_ONLY_PLAN_MODE),
-            Some(agent::ASK_MODE) => None,
-            other => other,
-        }
-    } else {
-        mode
-    }
-}
-
-/// Runs the hops of a relayed turn as real CLI turns of the same chat run.
-struct TauriHopRunner<'a> {
-    app: &'a AppHandle,
-    chat: &'a TauriTurnObserver,
-    run_id: &'a str,
-    root: &'a Path,
-    add_dirs: &'a [String],
-    blocked_dirs: &'a [String],
-    language: &'a str,
-    agent_team: bool,
-    /// The AI the chat talks to: it keeps its model and its chat session events.
-    chat_cli: CliKind,
-    model: Option<&'a str>,
-    mode: Option<&'a str>,
-    /// The session each AI has in this relay, so it remembers what it said in an earlier hop.
-    sessions: HashMap<CliKind, String>,
-}
-
-impl HopRunner for TauriHopRunner<'_> {
-    fn stopped(&self) -> bool {
-        self.app.state::<TurnRegistry>().is_stopped(self.run_id)
-    }
-
-    fn run_hop(&mut self, target: CliKind, prompt: &str) -> Option<String> {
-        let cli = target.agent()?;
-        let own = target == self.chat_cli;
-        let environment = turn_environment(self.app, cli, self.agent_team);
-        let observer = HopObserver::new(self.chat, own);
-
-        self.chat
-            .event(agent::Event::Speaker(target.name().to_string()));
-
-        TurnRequest {
-            cli,
-            root: self.root,
-            prompt,
-            options: TurnOptions {
-                session: self.sessions.get(&target).map(String::as_str),
-                model: if own { self.model } else { None },
-                mode: mode_for_hop(self.chat_cli, target, self.mode),
-                add_dirs: self.add_dirs,
-                blocked_dirs: self.blocked_dirs,
-                fork: false,
-            },
-            language: self.language,
-            environment: &environment,
-            responder: None,
-        }
-        .run(&observer);
-
-        self.app.state::<TurnRegistry>().clear_pid(self.run_id);
-
-        if let Some(session) = observer.session() {
-            self.sessions.insert(target, session);
-        }
-
-        (!observer.failed() && !self.stopped()).then(|| observer.answer())
-    }
-
-    fn notice(&mut self, stop: RelayStop) {
-        self.chat.event(agent::Event::Error(stop.key().to_string()));
-    }
+    Ok(environment)
 }
 
 /// Starts one chat turn with `cli` in the open workspace and returns at once; the answer arrives as `agent-event` events tagged with `run_id`.
@@ -649,6 +257,7 @@ pub async fn agent_send(
     extra_roots: Option<Vec<String>>,
     worktree: Option<String>,
     fork: bool,
+    profile: Option<i64>,
 ) -> Result<(), String> {
     let cli = CliKind::parse_agent(&cli)
         .and_then(CliKind::agent)
@@ -722,7 +331,7 @@ pub async fn agent_send(
         }
     })
     .await?;
-    let environment = turn_environment(&app, cli, agent_team);
+    let environment = turn_environment(&app, cli, agent_team, profile)?;
 
     // * Only "Hỏi từng việc" and plan mode of the Claude CLI ask the person: its input stays open for the answers. The side chat has nobody to answer, so its plan mode stays read-only and never asks.
     let mode = if cli.kind() == CliKind::Claude {
@@ -810,6 +419,7 @@ pub async fn agent_send(
                         language: &language,
                         agent_team,
                         chat_cli: cli.kind(),
+                        profile,
                         model: model.as_deref(),
                         mode: mode.as_deref(),
                         sessions,

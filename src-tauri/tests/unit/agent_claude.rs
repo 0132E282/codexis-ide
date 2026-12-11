@@ -104,7 +104,7 @@ fn rejected_rate_limit_becomes_a_limit_error() {
 
     assert!(matches!(
         events.as_slice(),
-        [Event::Error(message)] if crate::usage::is_limit_error(message)
+        [Event::Quota(message)] if crate::usage::is_limit_error(message)
     ));
     assert!(ClaudeAgent.parse_line(allowed).is_empty());
 }

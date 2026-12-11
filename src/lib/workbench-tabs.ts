@@ -1,104 +1,22 @@
-import { useSyncExternalStore } from 'react';
 import type { AgentCli } from '@/lib/ide';
+import { useSyncExternalStore } from 'react';
+import {
+    MAX_AUTO_FILE_TABS,
+    NEW_CHAT_KEY,
+    STORAGE_KEY,
+    chatTabKey,
+    emptyProject,
+    fileTabKey,
+    terminalTabKey,
+    type FileTab,
+    type GitMark,
+    type ProjectTabs,
+    type SavedProject,
+    type TerminalTab,
+    type WorkbenchTab,
+} from './workbench-tab-types';
 
-/**
- * The tabs of the titlebar strip, one registry per project folder.
- * - Chat and terminal tabs are kept here (and saved, so they come back after a restart).
- * - Manual file tabs are the code viewer's own open files, reported by the viewer: this registry never keeps a second list of them, only their order in the strip and the paths to reopen after a restart.
- * - Auto file tabs are files the agent is changing now; they are never saved.
- */
-export type ChatTab = {
-    kind: 'chat';
-    key: string;
-    root: string;
-    /** Null for a new chat that has no saved conversation yet. */
-    conversation: number | null;
-    title: string;
-    /** The AI and model the chat's composer has picked; null until the chat was on screen once. */
-    cli: AgentCli | null;
-    model: string | null;
-};
-export type TerminalTab = {
-    kind: 'terminal';
-    key: string;
-    root: string;
-    /** "Terminal 1", "Terminal 2", … per project. */
-    number: number;
-};
-export type FileTab = {
-    kind: 'file';
-    key: string;
-    root: string;
-    path: string;
-    /** Added because the agent changed the file; closed or replaced without asking. */
-    isAuto: boolean;
-    /** Italic: the next preview takes its place (the viewer's preview tab, or an auto tab). */
-    isPreview: boolean;
-    /** The agent changed it in the current session and it was not looked at since. */
-    isAgentModified: boolean;
-};
-export type WorkbenchTab = ChatTab | TerminalTab | FileTab;
-
-/** Git status letter of a changed file. */
-export type GitMark = 'M' | 'D' | 'A' | 'U';
-
-type ViewerFiles = {
-    tabs: string[];
-    preview: string | null;
-};
-
-type ProjectTabs = {
-    order: string[];
-    chats: ChatTab[];
-    terminals: TerminalTab[];
-    nextTerminal: number;
-    viewer: ViewerFiles;
-    /** Saved paths of manual file tabs, reopened in the viewer once after a restart. */
-    restoreFiles: string[];
-    autoFiles: { path: string; touchedAt: number }[];
-    agentModified: string[];
-    active: string | null;
-    gitMarks: Record<string, GitMark>;
-    addedLines: number;
-};
-
-/** Most auto file tabs kept per project: a newer one replaces the oldest. */
-export const MAX_AUTO_FILE_TABS = 8;
-const STORAGE_KEY = 'codexis.workbench-tabs';
-const NEW_CHAT_KEY = 'chat:new';
-
-export const chatTabKey = (conversation: number | null) =>
-    conversation === null ? NEW_CHAT_KEY : `chat:${conversation}`;
-export const terminalTabKey = (number: number) => `terminal:${number}`;
-export const fileTabKey = (path: string) => `file:${path}`;
-
-const emptyProject = (): ProjectTabs => ({
-    order: [],
-    chats: [],
-    terminals: [],
-    nextTerminal: 1,
-    viewer: { tabs: [], preview: null },
-    restoreFiles: [],
-    autoFiles: [],
-    agentModified: [],
-    active: null,
-    gitMarks: {},
-    addedLines: 0,
-});
-
-type SavedProject = {
-    order: string[];
-    chats: {
-        conversation: number;
-        title: string;
-        cli: AgentCli | null;
-        model: string | null;
-    }[];
-    terminals: number[];
-    files: string[];
-};
-
-function readSaved(): Record<string, ProjectTabs> {
+export function readSaved(): Record<string, ProjectTabs> {
     try {
         const parsed: unknown = JSON.parse(
             localStorage.getItem(STORAGE_KEY) ?? '{}',
@@ -155,14 +73,14 @@ function readSaved(): Record<string, ProjectTabs> {
     }
 }
 
-let projects: Record<string, ProjectTabs> = readSaved();
-const listeners = new Set<() => void>();
-const allTerminalsOf = () =>
+export let projects: Record<string, ProjectTabs> = readSaved();
+export const listeners = new Set<() => void>();
+export const allTerminalsOf = () =>
     Object.values(projects).flatMap((project) => project.terminals);
 // * Kept as one array between changes, so the terminal host only draws again when a terminal comes or goes.
-let allTerminals: TerminalTab[] = allTerminalsOf();
+export let allTerminals: TerminalTab[] = allTerminalsOf();
 
-function save() {
+export function save() {
     const saved: Record<string, SavedProject> = {};
 
     for (const [root, project] of Object.entries(projects)) {
@@ -205,7 +123,10 @@ function save() {
     }
 }
 
-function update(root: string, change: (project: ProjectTabs) => ProjectTabs) {
+export function update(
+    root: string,
+    change: (project: ProjectTabs) => ProjectTabs,
+) {
     const before = projects[root] ?? emptyProject();
     const after = change(before);
 
@@ -223,7 +144,7 @@ function update(root: string, change: (project: ProjectTabs) => ProjectTabs) {
     listeners.forEach((listener) => listener());
 }
 
-const subscribe = (listener: () => void) => {
+export const subscribe = (listener: () => void) => {
     listeners.add(listener);
 
     return () => {
@@ -231,7 +152,7 @@ const subscribe = (listener: () => void) => {
     };
 };
 
-const EMPTY = emptyProject();
+export const EMPTY = emptyProject();
 
 /** The registry of one project (an empty one for no project). */
 export function useProjectTabs(root: string | null): ProjectTabs {
@@ -287,7 +208,7 @@ export function listTabs(project: ProjectTabs, root: string): WorkbenchTab[] {
     ];
 }
 
-const withOrderOf = (project: ProjectTabs, root: string) =>
+export const withOrderOf = (project: ProjectTabs, root: string) =>
     listTabs(project, root).map((tab) => tab.key);
 
 /** A chat on screen gets its tab (a new chat's tab takes its conversation once it is saved). */
@@ -392,7 +313,7 @@ export function ensureChatTab(
 }
 
 // * The AI and model each chat's composer reported, kept for a tab made after the report.
-const lastSelections = new Map<
+export const lastSelections = new Map<
     string,
     { cli: AgentCli; model: string | null }
 >();
@@ -583,9 +504,9 @@ export function noteAgentFileEdit(root: string, path: string) {
 /**
  * Split panes are keyed by a number: a chat's conversation id, or (for a terminal or file tab) a negative id given out here for the run.
  */
-const paneIds = new Map<string, number>();
-const paneTabs = new Map<number, { root: string; key: string }>();
-let nextPaneId = -2;
+export const paneIds = new Map<string, number>();
+export const paneTabs = new Map<number, { root: string; key: string }>();
+export let nextPaneId = -2;
 
 export function paneIdOfTab(root: string, key: string): number {
     const id = `${root}\n${key}`;
@@ -604,3 +525,17 @@ export function paneIdOfTab(root: string, key: string): number {
 export const tabOfPane = (pane: number) => paneTabs.get(pane) ?? null;
 
 export const isTabPane = (pane: number) => pane < -1;
+
+export {
+    MAX_AUTO_FILE_TABS,
+    chatTabKey,
+    fileTabKey,
+    terminalTabKey,
+} from './workbench-tab-types';
+export type {
+    ChatTab,
+    FileTab,
+    GitMark,
+    TerminalTab,
+    WorkbenchTab,
+} from './workbench-tab-types';

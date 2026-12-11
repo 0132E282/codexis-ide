@@ -1,9 +1,8 @@
-import { ArrowLeft, MoreHorizontal, Plus } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import InputField from '@/components/form/field/input-field';
+import { LoginCodeDialog } from '@/components/shell/login-code-dialog';
+import { RowActionsMenu } from '@/components/tables/row-actions-menu';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import InputField from '@/components/form/field/input-field';
-import { RowActionsMenu } from '@/components/tables/row-actions-menu';
 import {
     Dialog,
     DialogContent,
@@ -12,99 +11,19 @@ import {
     DialogTitle,
 } from '@/components/ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { errorText, type AgentCli } from '@/lib/ide';
-import { ideAuth, type AuthStatus, type LimitUsage } from '@/lib/ide-auth';
-import {
-    formatResetTitle,
-    formatReset,
-    limitColor,
-    limitLabel,
-} from '@/lib/limit-usage';
-import { ideUsage, type CliUsage } from '@/lib/ide-usage';
-import { ideProfiles, type Profile, type ProfileCli } from '@/lib/ide-profiles';
-import type { ReactNode } from 'react';
-import { LoginCodeDialog } from '@/components/shell/login-code-dialog';
 import { t } from '@/lib/i18n';
-
-const DEFAULT_PROFILE = 0;
-
-const PROVIDER: Record<ProfileCli, string> = {
-    claude: 'Anthropic',
-    codex: 'ChatGPT',
-    gemini: 'Google',
-    antigravity: 'Google',
-    github: 'GitHub',
-};
-
-const NO_USAGE: ProfileCli[] = ['github', 'gemini'];
-
-const hasUsage = (
-    cli: ProfileCli,
-): cli is Exclude<AgentCli, 'ollama' | 'openclaw'> => !NO_USAGE.includes(cli);
-
-const POLL_MILLISECONDS = 3000;
-
-const formatTokens = (value: number): string =>
-    new Intl.NumberFormat('vi', { notation: 'compact' }).format(value);
-
-const describeUsage = (usage: CliUsage): string[] =>
-    usage.turns7d === 0
-        ? [t('common.not_used')]
-        : [
-              t('manage_accounts_page.24h_turns_turns_tokens', {
-                  turns: usage.turns24h,
-                  tokens: formatTokens(usage.tokens24h),
-              }),
-              t('manage_accounts_page.7d_turns_turns_tokens', {
-                  turns: usage.turns7d,
-                  tokens: formatTokens(usage.tokens7d),
-              }),
-              ...(usage.limitReached
-                  ? [t('manage_accounts_page.limit_reached')]
-                  : []),
-          ];
-
-function ClaudeLimits({ limits }: { limits: LimitUsage[] | null }) {
-    if (limits === null) {
-        return t('manage_accounts_page.unreadable');
-    }
-
-    return limits.map((limit) => (
-        <div
-            key={limit.label}
-            className="flex items-center gap-2 py-0.5"
-            title={
-                limit.resets === null
-                    ? undefined
-                    : formatResetTitle(limit.resets)
-            }
-        >
-            <span className="w-20 shrink-0 truncate" title={limit.label}>
-                {limitLabel(limit.label)}
-            </span>
-            <span
-                role="progressbar"
-                aria-valuenow={limit.percent}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                className="relative h-1 w-16 shrink-0 rounded-full bg-muted"
-            >
-                <span
-                    className={`absolute inset-y-0 left-0 rounded-full transition-[width] duration-300 ease-out motion-reduce:transition-none ${limitColor(limit.percent)}`}
-                    style={{ width: `${limit.percent}%` }}
-                />
-            </span>
-            <span className="w-8 shrink-0 text-right">{limit.percent}%</span>
-            {limit.resets !== null && (
-                <span className="text-[11px] whitespace-nowrap opacity-70">
-                    {t('common.resets_time', {
-                        time: formatReset(limit.resets),
-                    })}
-                </span>
-            )}
-        </div>
-    ));
-}
+import { ideAuth } from '@/lib/ide-auth';
+import { ideProfiles, type ProfileCli } from '@/lib/ide-profiles';
+import { ArrowLeft, MoreHorizontal, Plus } from 'lucide-react';
+import type { ReactNode } from 'react';
+import {
+    ClaudeLimits,
+    DEFAULT_PROFILE,
+    PROVIDER,
+    describeUsage,
+    hasUsage,
+} from './account-usage';
+import { useManageAccounts } from './use-manage-accounts';
 
 export function ManageAccountsPage({
     cli,
@@ -119,159 +38,27 @@ export function ManageAccountsPage({
     onChanged: () => void;
     apiKey?: ReactNode;
 }) {
-    const [profiles, setProfiles] = useState<Profile[]>([]);
-    const [statuses, setStatuses] = useState<Record<number, AuthStatus>>({});
-    const [usages, setUsages] = useState<Record<number, CliUsage>>({});
-    const [limits, setLimits] = useState<Record<number, LimitUsage[] | null>>(
-        {},
-    );
-    const requested = useRef(new Set<number>());
-    const [detailId, setDetailId] = useState<number | null>(null);
-    const [addOpen, setAddOpen] = useState(false);
-    const [code, setCode] = useState<string | null>(null);
-    const [codeLogin, setCodeLogin] = useState<{
-        id: number;
-        url: string;
-    } | null>(null);
-    const [busy, setBusy] = useState(false);
-    const [error, setError] = useState<string | null>(null);
-
-    const load = useCallback(
-        () =>
-            ideProfiles
-                .list()
-                .then(async (all) => {
-                    const mine = all.filter((profile) => profile.cli === cli);
-                    const read = await Promise.all(
-                        mine.map((profile) =>
-                            ideAuth.statusProfile(cli, profile.id),
-                        ),
-                    );
-                    const used = !hasUsage(cli)
-                        ? []
-                        : await Promise.all(
-                              mine.map((profile) =>
-                                  ideUsage.statsProfile(cli, profile.id),
-                              ),
-                          );
-
-                    setProfiles(mine);
-                    setUsages(
-                        Object.fromEntries(
-                            used.map((usage, index) => [mine[index].id, usage]),
-                        ),
-                    );
-                    setStatuses(
-                        Object.fromEntries(
-                            mine.map((profile, index) => [
-                                profile.id,
-                                read[index],
-                            ]),
-                        ),
-                    );
-                })
-                .catch((caught) => setError(errorText(caught))),
-        [cli],
-    );
-
-    useEffect(() => {
-        void load();
-
-        let reading = false;
-        const timer = window.setInterval(() => {
-            if (reading) {
-                return;
-            }
-
-            reading = true;
-            void load().finally(() => {
-                reading = false;
-            });
-        }, POLL_MILLISECONDS);
-
-        return () => window.clearInterval(timer);
-    }, [load]);
-
-    const signedIn = profiles
-        .filter((profile) => statuses[profile.id]?.loggedIn)
-        .map((profile) => profile.id)
-        .join(',');
-
-    useEffect(() => {
-        if (cli !== 'claude') {
-            return;
-        }
-
-        for (const id of signedIn.split(',').filter(Boolean).map(Number)) {
-            if (requested.current.has(id)) {
-                continue;
-            }
-
-            requested.current.add(id);
-            ideAuth
-                .claudeUsage(id)
-                .then((read) => setLimits((all) => ({ ...all, [id]: read })))
-                .catch(() => setLimits((all) => ({ ...all, [id]: null })));
-        }
-    }, [cli, signedIn]);
-
-    const detail = detailId === null ? undefined : statuses[detailId];
-
-    const rename = (profile: Profile, name: string) => {
-        const next = name.trim();
-
-        if (next !== '' && next !== profile.name) {
-            run(ideProfiles.rename(cli, profile.id, next));
-        }
-    };
-
-    const run = (action: Promise<unknown>) => {
-        setBusy(true);
-        setError(null);
-        action
-            .then(() => load())
-            .then(onChanged)
-            .catch((caught) => setError(errorText(caught)))
-            .finally(() => setBusy(false));
-    };
-
-    const login = (id: number) =>
-        ideAuth.login(cli, id).then((shown) => {
-            if (cli === 'antigravity' && shown !== null) {
-                setCodeLogin({ id, url: shown });
-            } else {
-                setCode(shown);
-            }
-        });
-
-    const submitCode = (code: string) =>
-        ideAuth.submitCode(cli, codeLogin?.id, code).then(() => {
-            setCodeLogin(null);
-
-            return load().then(onChanged);
-        });
-
-    const cancelCode = () => {
-        void ideAuth.cancelLogin(cli, codeLogin?.id).catch(() => undefined);
-        setCodeLogin(null);
-    };
-
-    const add = () =>
-        run(
-            ideProfiles
-                .add(cli, `Tài khoản ${profiles.length + 1}`)
-                .then(async (all) => {
-                    const created = all
-                        .filter((profile) => profile.cli === cli)
-                        .at(-1);
-
-                    setAddOpen(false);
-
-                    if (created !== undefined) {
-                        await login(created.id);
-                    }
-                }),
-        );
+    const {
+        profiles,
+        statuses,
+        usages,
+        limits,
+        detailId,
+        setDetailId,
+        addOpen,
+        setAddOpen,
+        code,
+        codeLogin,
+        busy,
+        error,
+        detail,
+        rename,
+        run,
+        login,
+        submitCode,
+        cancelCode,
+        add,
+    } = useManageAccounts({ cli, title, onBack, onChanged, apiKey });
 
     return (
         <div className="flex flex-col gap-4">

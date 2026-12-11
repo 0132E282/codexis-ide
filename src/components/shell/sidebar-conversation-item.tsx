@@ -1,4 +1,4 @@
-import { Columns2, MoreHorizontal, Trash2 } from 'lucide-react';
+import { Columns2, MoreHorizontal, Pin, PinOff, Trash2 } from 'lucide-react';
 import { memo } from 'react';
 import { Button } from '@/components/ui/button';
 import {
@@ -21,16 +21,20 @@ import { t } from '@/lib/i18n';
 export const SidebarConversationItem = memo(function SidebarConversationItem({
     conversation,
     isCurrent,
+    isPinned,
     activeRoot,
     onOpenConversation,
     onDeleteConversation,
+    onTogglePinConversation,
     onOpenInSplit,
 }: {
     conversation: ChatConversation;
     isCurrent: boolean;
+    isPinned: boolean;
     activeRoot: string | null;
     onOpenConversation: (id: number) => void;
     onDeleteConversation: (id: number) => void;
+    onTogglePinConversation: (id: number) => void;
     onOpenInSplit: (root: string, conversation: number, title: string) => void;
 }) {
     const canSplit = activeRoot !== null;
@@ -39,6 +43,11 @@ export const SidebarConversationItem = memo(function SidebarConversationItem({
             onOpenInSplit(activeRoot, conversation.id, conversation.title);
         }
     };
+    const togglePin = () => onTogglePinConversation(conversation.id);
+    const PinActionIcon = isPinned ? PinOff : Pin;
+    const pinActionLabel = t(
+        isPinned ? 'sidebar.unpin_conversation' : 'sidebar.pin_conversation',
+    );
 
     return (
         <li>
@@ -63,14 +72,22 @@ export const SidebarConversationItem = memo(function SidebarConversationItem({
                             }}
                             onClick={() => onOpenConversation(conversation.id)}
                             className={cn(
-                                'flex w-full items-center rounded-sm py-1.5 pr-14 pl-2.5 text-left text-sm text-muted-foreground transition-colors duration-150 hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none',
+                                'flex w-full items-center gap-1.5 rounded-sm py-1.5 pr-14 pl-2.5 text-left text-sm text-muted-foreground transition-colors duration-150 hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none',
                                 isCurrent && 'bg-accent/60 text-foreground',
                             )}
                         >
-                            <span className="truncate">
+                            <span className="min-w-0 flex-1 truncate">
                                 {conversation.title ||
                                     t('sidebar.conversation')}
                             </span>
+                            {isPinned && (
+                                <Pin
+                                    aria-label={t(
+                                        'sidebar.conversation_pinned',
+                                    )}
+                                    className="size-3.5 shrink-0 text-primary"
+                                />
+                            )}
                         </button>
                         <DropdownMenu>
                             <DropdownMenuTrigger asChild>
@@ -87,6 +104,10 @@ export const SidebarConversationItem = memo(function SidebarConversationItem({
                                 </Button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end">
+                                <DropdownMenuItem onSelect={togglePin}>
+                                    <PinActionIcon aria-hidden="true" />
+                                    {pinActionLabel}
+                                </DropdownMenuItem>
                                 <DropdownMenuItem onSelect={openInSplit}>
                                     <Columns2 aria-hidden="true" />
                                     {t('chat_split.open_in_split')}
@@ -109,6 +130,10 @@ export const SidebarConversationItem = memo(function SidebarConversationItem({
                     </div>
                 </ContextMenuTrigger>
                 <ContextMenuContent>
+                    <ContextMenuItem onSelect={togglePin}>
+                        <PinActionIcon aria-hidden="true" />
+                        {pinActionLabel}
+                    </ContextMenuItem>
                     <ContextMenuItem onSelect={openInSplit}>
                         <Columns2 aria-hidden="true" />
                         {t('chat_split.open_in_split')}

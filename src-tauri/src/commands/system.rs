@@ -1,7 +1,7 @@
 //! Commands that read live machine resource information for the Usage page.
 
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, OnceLock};
 use sysinfo::{CpuRefreshKind, Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 
@@ -61,6 +61,7 @@ pub fn descendants(root: u32, parents: &[(u32, u32)], limit: usize) -> Vec<u32> 
     }
 
     let mut found = Vec::new();
+    let mut seen = HashSet::from([root]);
     let mut queue = std::collections::VecDeque::from([root]);
 
     while let Some(pid) = queue.pop_front() {
@@ -69,7 +70,7 @@ pub fn descendants(root: u32, parents: &[(u32, u32)], limit: usize) -> Vec<u32> 
                 return found;
             }
 
-            if child != root && !found.contains(&child) {
+            if seen.insert(child) {
                 found.push(child);
                 queue.push_back(child);
             }

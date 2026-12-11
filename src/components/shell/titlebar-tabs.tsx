@@ -1,27 +1,3 @@
-import {
-    ChevronDown,
-    Files,
-    GitCompareArrows,
-    History,
-    LayoutGrid,
-    ListChecks,
-    MessageSquare,
-    MessagesSquare,
-    Plus,
-    Database,
-    GitPullRequest,
-    Smartphone,
-    SquareTerminal,
-    X,
-    type LucideIcon,
-} from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type {
-    KeyboardEvent as ReactKeyboardEvent,
-    PointerEvent as ReactPointerEvent,
-} from 'react';
-import { FileIcon } from '@/components/ai-chat/file-icon';
-import { CLI_ICONS, MODELS } from '@/components/shell/chat/cli-options';
 import { Button } from '@/components/ui/button';
 import {
     DropdownMenu,
@@ -32,265 +8,31 @@ import {
     DropdownMenuShortcut,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import type { AgentCli, GridTile } from '@/lib/ide';
 import { t } from '@/lib/i18n';
-import {
-    beginSplitDrag,
-    getSplitDrag,
-    subscribeSplitDrag,
-} from '@/lib/split-drag';
 import type { SplitDragSource } from '@/lib/split-drag';
-import { tileLabelKey } from '@/lib/split-layout';
 import type { SplitChat } from '@/lib/split-layout';
+import { tileLabelKey } from '@/lib/split-layout';
 import { cn } from '@/lib/utils';
-import { paneIdOfTab } from '@/lib/workbench-tabs';
 import type { GitMark, WorkbenchTab } from '@/lib/workbench-tabs';
-
-const IS_MAC =
-    typeof navigator !== 'undefined' &&
-    /Mac|iPhone|iPad/.test(navigator.userAgent);
-const shortcut = (key: string, shift = false) =>
-    IS_MAC
-        ? `⌘${shift ? '⇧' : ''}${key}`
-        : `Ctrl+${shift ? 'Shift+' : ''}${key}`;
-
-export type PanelChoice =
-    | 'changes'
-    | 'files'
-    | 'plans'
-    | 'background'
-    | 'history'
-    | 'pull_requests'
-    | 'data'
-    | 'side_chat'
-    | 'mobile';
-
-const PANEL_CHOICES: {
-    id: PanelChoice;
-    icon: LucideIcon;
-    label: () => string;
-    shortcut?: string;
-}[] = [
-    {
-        id: 'changes',
-        icon: GitCompareArrows,
-        label: () => t('titlebar_tabs.changes'),
-    },
-    { id: 'files', icon: Files, label: () => t('common.files') },
-    { id: 'plans', icon: LayoutGrid, label: () => t('plans.title') },
-    {
-        id: 'background',
-        icon: ListChecks,
-        label: () => t('background_tasks.title'),
-    },
-    { id: 'history', icon: History, label: () => t('history.title') },
-    {
-        id: 'pull_requests',
-        icon: GitPullRequest,
-        label: () => t('github_pr.title'),
-    },
-    { id: 'data', icon: Database, label: () => t('data_pane.title') },
-    {
-        id: 'side_chat',
-        icon: MessagesSquare,
-        label: () => t('side_chat.title'),
-        shortcut: shortcut(';'),
-    },
-    {
-        id: 'mobile',
-        icon: Smartphone,
-        label: () => t('common.connect_phone'),
-    },
-];
-
-export const panelChoiceOf = (id: PanelChoice) =>
-    PANEL_CHOICES.find((choice) => choice.id === id) ?? PANEL_CHOICES[0];
-
-const CLI_NAMES: Record<AgentCli, string> = {
-    claude: 'Claude',
-    codex: 'Codex',
-    ollama: 'Ollama',
-    antigravity: 'Antigravity',
-    openclaw: 'OpenClaw',
-};
-
-export function shortProjectName(name: string) {
-    return name.length > 16 ? name.replace(/^[^-_\s]+[-_\s]/, '') : name;
-}
-
-const modelLabelOf = (cli: AgentCli, model: string | null) =>
-    model === null
-        ? CLI_NAMES[cli]
-        : (MODELS[cli].find((option) => option.value === model)?.label ??
-          model);
-
-const fileName = (path: string) => path.split('/').pop() ?? path;
-const parentFolder = (path: string) => path.split('/').slice(-2, -1)[0] ?? '';
-
-function labelTabs(
-    tabs: WorkbenchTab[],
-    projectNameOf: (root: string) => string,
-) {
-    const labels = new Map<
-        string,
-        { name: string; suffix: string; tooltip: string }
-    >();
-
-    for (const tab of tabs) {
-        if (tab.kind === 'chat') {
-            const projectName = projectNameOf(tab.root);
-            const project = shortProjectName(projectName);
-            const title = tab.title || t('titlebar_tabs.new_chat_title');
-            const model =
-                tab.cli === null ? title : modelLabelOf(tab.cli, tab.model);
-
-            labels.set(tab.key, {
-                name: `${project} – ${model}`,
-                suffix: '',
-                tooltip: t('titlebar_tabs.chat_tooltip', {
-                    project: projectName,
-                    title,
-                    model:
-                        tab.model ??
-                        (tab.cli === null
-                            ? t('titlebar_tabs.default_model')
-                            : `${CLI_NAMES[tab.cli]} (${t('titlebar_tabs.default_model')})`),
-                }),
-            });
-        } else if (tab.kind === 'terminal') {
-            labels.set(tab.key, {
-                name: t('titlebar_tabs.terminal_title', {
-                    number: tab.number,
-                }),
-                suffix: '',
-                tooltip: t('titlebar_tabs.terminal_tooltip', {
-                    number: tab.number,
-                    path: tab.root,
-                }),
-            });
-        } else {
-            labels.set(tab.key, {
-                name: fileName(tab.path),
-                suffix: '',
-                tooltip: tab.path,
-            });
-        }
-    }
-
-    const seen = new Map<string, WorkbenchTab[]>();
-
-    for (const tab of tabs) {
-        const name = labels.get(tab.key)?.name ?? '';
-
-        const same = seen.get(name);
-
-        if (same === undefined) {
-            seen.set(name, [tab]);
-        } else {
-            same.push(tab);
-        }
-    }
-
-    for (const same of seen.values()) {
-        if (same.length < 2) {
-            continue;
-        }
-
-        same.forEach((tab, index) => {
-            const label = labels.get(tab.key);
-
-            if (label === undefined) {
-                return;
-            }
-
-            if (tab.kind === 'file') {
-                label.suffix = parentFolder(tab.path);
-            } else if (tab.kind === 'chat' && index > 0) {
-                label.name = `${label.name} ${index + 1}`;
-            }
-        });
-    }
-
-    return labels;
-}
-
-const GIT_STYLES: Record<GitMark, { name: string; tooltip: string }> = {
-    M: {
-        name: 'text-amber-600 dark:text-amber-400',
-        tooltip: 'titlebar_tabs.git_modified',
-    },
-    D: {
-        name: 'text-red-600 line-through dark:text-red-400',
-        tooltip: 'titlebar_tabs.git_deleted',
-    },
-    A: {
-        name: 'text-green-600 dark:text-green-400',
-        tooltip: 'titlebar_tabs.git_added',
-    },
-    U: {
-        name: 'text-green-600 dark:text-green-400',
-        tooltip: 'titlebar_tabs.git_untracked',
-    },
-};
-
-export function splitChatOfTab(
-    tab: WorkbenchTab,
-    title: string,
-): SplitChat | null {
-    if (tab.kind === 'chat') {
-        return tab.conversation === null
-            ? null
-            : { workspace: tab.root, conversation: tab.conversation, title };
-    }
-
-    return {
-        workspace: tab.root,
-        conversation: paneIdOfTab(tab.root, tab.key),
-        title,
-    };
-}
-
-function TabIcon({ tab }: { tab: WorkbenchTab }) {
-    if (tab.kind === 'file') {
-        return <FileIcon name={fileName(tab.path)} className="size-4" />;
-    }
-
-    if (tab.kind === 'terminal') {
-        return (
-            <SquareTerminal
-                aria-hidden="true"
-                className="size-3.5 shrink-0 text-muted-foreground"
-            />
-        );
-    }
-
-    const Icon = tab.cli === null ? MessageSquare : CLI_ICONS[tab.cli];
-
-    return <Icon aria-hidden="true" className="size-3.5 shrink-0" />;
-}
-
-export type TabGroup = {
-    members: { tab: WorkbenchTab; tile: GridTile }[];
-    isShown: boolean;
-};
-
-const GROUP_KEY = 'group';
-const TAB_TRANSITION =
-    'transition-[color,background-color,box-shadow] duration-150 ease-out motion-reduce:transition-none';
-const TAB_ICON_BUTTON =
-    'flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-[color,background-color,opacity] duration-150 hover:bg-accent hover:text-foreground motion-reduce:transition-none';
-
-const isInside = (element: Element | null, x: number, y: number) => {
-    const box = element?.getBoundingClientRect();
-
-    return (
-        box !== undefined &&
-        x >= box.left &&
-        x <= box.right &&
-        y >= box.top &&
-        y <= box.bottom
-    );
-};
+import {
+    ChevronDown,
+    MessageSquare,
+    Plus,
+    SquareTerminal,
+    X,
+} from 'lucide-react';
+import {
+    GIT_STYLES,
+    GROUP_KEY,
+    PANEL_CHOICES,
+    shortcut,
+    TAB_ICON_BUTTON,
+    TAB_TRANSITION,
+    TabIcon,
+    type PanelChoice,
+    type TabGroup,
+} from './titlebar-tab-labels';
+import { useTitlebarTabsModel } from './use-titlebar-tabs-model';
 
 export function TitlebarTabs({
     root,
@@ -331,356 +73,49 @@ export function TitlebarTabs({
     onDropOnTab: (source: SplitDragSource, target: SplitChat) => void;
     onUngroup: (tab: WorkbenchTab) => void;
 }) {
-    const scroller = useRef<HTMLDivElement>(null);
-    const [pickedKeys, setSelection] = useState<Set<string>>(new Set());
-    const [focusKey, setFocusKey] = useState<string | null>(null);
-    const [edges, setEdges] = useState({ start: false, end: false });
-    const [hiddenKeys, setHiddenKeys] = useState<string[]>([]);
-    const [dropBefore, setDropBefore] = useState<{
-        key: string | null;
-    } | null>(null);
-    const [groupOntoKey, setGroupOntoKey] = useState<string | null>(null);
-    const memberTabs = group?.members.map((member) => member.tab) ?? [];
-    const allTabs = [...memberTabs, ...tabs];
-    const labels = labelTabs(allTabs, projectNameOf);
-    const hasProject = root !== null;
-    const allTabKeys = allTabs.map((tab) => tab.key);
-    const allTabKeySet = new Set(allTabKeys);
-    const tabKeys = allTabKeys.join('\n');
-    const selection = new Set(
-        [...pickedKeys].filter((key) => allTabKeySet.has(key)),
-    );
-    const groupRef = useRef<HTMLDivElement>(null);
-    const [isOverGroup, setIsOverGroup] = useState(false);
-    const latestDrop = useRef(onDropOnGroup);
-
-    useEffect(() => {
-        latestDrop.current = onDropOnGroup;
+    const {
+        scroller,
+        focusKey,
+        setFocusKey,
+        edges,
+        hiddenKeys,
+        dropBefore,
+        groupOntoKey,
+        memberTabs,
+        allTabs,
+        labels,
+        hasProject,
+        allTabKeySet,
+        selection,
+        groupRef,
+        isOverGroup,
+        onTabPointerDown,
+        onTabKeyDown,
+        groupNames,
+        groupLabel,
+        groupTooltip,
+        isMemberListOpen,
+        setMemberListOpen,
+    } = useTitlebarTabsModel({
+        root,
+        projectNameOf,
+        tabs,
+        group,
+        activeKey,
+        gitMarks,
+        onActivate,
+        onClose,
+        onPin,
+        onMove,
+        onNewTerminal,
+        onNewChat,
+        onOpenPanel,
+        onOpenGroup,
+        onCloseGroup,
+        onDropOnGroup,
+        onDropOnTab,
+        onUngroup,
     });
-
-    useEffect(
-        () =>
-            subscribeSplitDrag(() => {
-                const drag = getSplitDrag();
-                const over =
-                    drag !== null &&
-                    drag.source.kind !== 'project' &&
-                    isInside(groupRef.current, drag.x, drag.y);
-
-                setIsOverGroup(over && !drag.isDropped);
-
-                if (over && drag.isDropped) {
-                    latestDrop.current(drag.source);
-                }
-            }),
-        [],
-    );
-
-    useLayoutEffect(() => {
-        const element = scroller.current;
-
-        if (element === null) {
-            return;
-        }
-
-        const measure = () => {
-            const bounds = element.getBoundingClientRect();
-            const start = element.scrollLeft > 1;
-            const end =
-                element.scrollLeft + element.clientWidth <
-                element.scrollWidth - 1;
-
-            setEdges((current) =>
-                current.start === start && current.end === end
-                    ? current
-                    : { start, end },
-            );
-
-            const hidden = [
-                ...element.querySelectorAll<HTMLElement>('[data-tab-key]'),
-            ]
-                .filter((node) => {
-                    const box = node.getBoundingClientRect();
-
-                    return (
-                        box.left < bounds.left - 1 ||
-                        box.right > bounds.right + 1
-                    );
-                })
-                .map((node) => node.dataset.tabKey ?? '');
-
-            setHiddenKeys((current) =>
-                current.join('\n') === hidden.join('\n') ? current : hidden,
-            );
-        };
-
-        measure();
-        element.addEventListener('scroll', measure, { passive: true });
-
-        const observer = new ResizeObserver(measure);
-
-        observer.observe(element);
-
-        return () => {
-            element.removeEventListener('scroll', measure);
-            observer.disconnect();
-        };
-    }, [tabKeys]);
-
-    useEffect(() => {
-        if (activeKey === null) {
-            return;
-        }
-
-        scroller.current
-            ?.querySelector(`[data-tab-key="${CSS.escape(activeKey)}"]`)
-            ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    }, [activeKey, tabKeys]);
-
-    const dragSourceOf = (tab: WorkbenchTab) => {
-        const picked =
-            selection.has(tab.key) && selection.size > 1
-                ? allTabs.filter((item) => selection.has(item.key))
-                : [tab];
-        const chats = picked.flatMap((item) => {
-            const chat = splitChatOfTab(item, labels.get(item.key)?.name ?? '');
-
-            return chat === null ? [] : [chat];
-        });
-
-        if (chats.length === 0) {
-            return null;
-        }
-
-        return chats.length === 1
-            ? { kind: 'chat' as const, chat: chats[0] }
-            : {
-                  kind: 'tabs' as const,
-                  chats,
-                  label: t('titlebar_tabs.dragging_tabs', {
-                      count: chats.length,
-                  }),
-              };
-    };
-
-    const keyBefore = (x: number) => {
-        const nodes = [
-            ...(scroller.current?.querySelectorAll<HTMLElement>(
-                '[data-tab-key]',
-            ) ?? []),
-        ];
-        const next = nodes.find((node) => {
-            const box = node.getBoundingClientRect();
-
-            return x < box.left + box.width / 2;
-        });
-
-        return next?.dataset.tabKey ?? null;
-    };
-
-    const groupTargetAt = (x: number, dragged: WorkbenchTab) => {
-        const node = [
-            ...(scroller.current?.querySelectorAll<HTMLElement>(
-                '[data-tab-key]',
-            ) ?? []),
-        ].find((candidate) => {
-            const box = candidate.getBoundingClientRect();
-
-            return (
-                x >= box.left + box.width / 4 && x <= box.right - box.width / 4
-            );
-        });
-        const target = tabs.find((tab) => tab.key === node?.dataset.tabKey);
-        const isDragged =
-            target !== undefined &&
-            (target.key === dragged.key ||
-                (selection.has(dragged.key) && selection.has(target.key)));
-
-        if (target === undefined || isDragged) {
-            return null;
-        }
-
-        const chat = splitChatOfTab(target, labels.get(target.key)?.name ?? '');
-
-        return chat === null ? null : { key: target.key, chat };
-    };
-
-    const onTabPointerDown = (
-        event: ReactPointerEvent<HTMLDivElement>,
-        tab: WorkbenchTab,
-    ) => {
-        if (event.button !== 0) {
-            return;
-        }
-
-        if (event.metaKey || event.ctrlKey) {
-            event.preventDefault();
-            setSelection((current) => {
-                const next = new Set(current);
-
-                if (next.has(tab.key)) {
-                    next.delete(tab.key);
-                } else {
-                    next.add(tab.key);
-                }
-
-                return next;
-            });
-
-            return;
-        }
-
-        if (!selection.has(tab.key)) {
-            setSelection(new Set());
-        }
-
-        const source = dragSourceOf(tab);
-
-        if (source !== null) {
-            beginSplitDrag(event, source);
-        }
-
-        const strip = scroller.current;
-        const start = { x: event.clientX, y: event.clientY };
-        let isMoving = false;
-        const isOverStrip = (move: PointerEvent) => {
-            const box = strip?.getBoundingClientRect();
-
-            return (
-                box !== undefined &&
-                move.clientY >= box.top - 8 &&
-                move.clientY <= box.bottom + 8
-            );
-        };
-        const onPointerMove = (move: PointerEvent) => {
-            if (!isMoving && Math.abs(move.clientX - start.x) < 6) {
-                return;
-            }
-
-            isMoving = true;
-
-            const onto =
-                source !== null && isOverStrip(move)
-                    ? groupTargetAt(move.clientX, tab)
-                    : null;
-
-            setGroupOntoKey(onto?.key ?? null);
-            setDropBefore(
-                isOverStrip(move) && onto === null
-                    ? { key: keyBefore(move.clientX) }
-                    : null,
-            );
-        };
-        const stop = () => {
-            window.removeEventListener('pointermove', onPointerMove);
-            window.removeEventListener('pointerup', onUp);
-            window.removeEventListener('pointercancel', stop);
-            setDropBefore(null);
-            setGroupOntoKey(null);
-        };
-        const onUp = (up: PointerEvent) => {
-            stop();
-
-            if (isMoving) {
-                setSelection(new Set());
-            }
-
-            if (
-                !isMoving ||
-                !isOverStrip(up) ||
-                isInside(groupRef.current, up.clientX, up.clientY)
-            ) {
-                return;
-            }
-
-            const onto =
-                source === null ? null : groupTargetAt(up.clientX, tab);
-
-            if (source !== null && onto !== null) {
-                onDropOnTab(source, onto.chat);
-
-                return;
-            }
-
-            const before = keyBefore(up.clientX);
-
-            if (before !== tab.key) {
-                onMove(tab.key, before);
-            }
-        };
-
-        window.addEventListener('pointermove', onPointerMove);
-        window.addEventListener('pointerup', onUp);
-        window.addEventListener('pointercancel', stop);
-    };
-
-    const onTabKeyDown = (
-        event: ReactKeyboardEvent<HTMLDivElement>,
-        open: () => void,
-        close: () => void,
-    ) => {
-        const nodes = [
-            ...(scroller.current?.querySelectorAll<HTMLElement>(
-                '[role="tab"]',
-            ) ?? []),
-        ];
-        const index = nodes.indexOf(event.currentTarget);
-        const target =
-            event.key === 'ArrowRight'
-                ? nodes[(index + 1) % nodes.length]
-                : event.key === 'ArrowLeft'
-                  ? nodes[(index - 1 + nodes.length) % nodes.length]
-                  : event.key === 'Home'
-                    ? nodes[0]
-                    : event.key === 'End'
-                      ? nodes[nodes.length - 1]
-                      : undefined;
-
-        if (target !== undefined) {
-            event.preventDefault();
-            setFocusKey(target.dataset.tabKey ?? null);
-            target.focus();
-
-            return;
-        }
-
-        if (event.key === 'Enter' || event.key === ' ') {
-            event.preventDefault();
-            open();
-        } else if (event.key === 'Delete') {
-            event.preventDefault();
-            close();
-        }
-    };
-
-    const groupNames = memberTabs.map((tab) => labels.get(tab.key)?.name ?? '');
-    const memberClis = new Set(
-        memberTabs.map((tab) =>
-            tab.kind === 'chat' ? `${tab.cli}:${tab.model}` : tab.kind,
-        ),
-    );
-    const isOneAi =
-        memberClis.size === 1 && memberTabs.every((tab) => tab.kind === 'chat');
-    const shortNames = memberTabs.map((tab, index) =>
-        isOneAi ? shortProjectName(projectNameOf(tab.root)) : groupNames[index],
-    );
-    const nameCounts = new Map<string, number>();
-
-    shortNames.forEach((name) =>
-        nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1),
-    );
-
-    const groupLabel = [...nameCounts]
-        .map(([name, count]) => (count > 1 ? `${name} \u00d7${count}` : name))
-        .join(' \u00b7 ');
-    const groupTooltip = [
-        t('titlebar_tabs.group_title', { count: groupNames.length }),
-        ...(group?.members.map(
-            (member, index) =>
-                `${groupNames[index]} \u2014 ${t(tileLabelKey(member.tile))}`,
-        ) ?? []),
-    ].join('\n');
-    const [isMemberListOpen, setMemberListOpen] = useState(false);
 
     const renderTab = (tab: WorkbenchTab) => {
         const label = labels.get(tab.key);
@@ -1093,3 +528,10 @@ export function TitlebarTabs({
         </div>
     );
 }
+
+export {
+    panelChoiceOf,
+    shortProjectName,
+    splitChatOfTab,
+} from './titlebar-tab-labels';
+export type { PanelChoice, TabGroup } from './titlebar-tab-labels';

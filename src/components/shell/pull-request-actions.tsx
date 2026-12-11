@@ -1,17 +1,3 @@
-import { useState } from 'react';
-import {
-    Bot,
-    Check,
-    ChevronDown,
-    GitMerge,
-    LoaderCircle,
-    MessageSquarePlus,
-    MessageSquareText,
-    MoreHorizontal,
-    RotateCcw,
-    Sparkles,
-    TriangleAlert,
-} from 'lucide-react';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -24,14 +10,6 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import {
-    DropdownMenu,
-    DropdownMenuContent,
-    DropdownMenuItem,
-    DropdownMenuLabel,
-    DropdownMenuSeparator,
-    DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
-import {
     Dialog,
     DialogContent,
     DialogDescription,
@@ -39,58 +17,33 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuLabel,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Label } from '@/components/ui/label';
-import { ideSessionRail } from '@/lib/ide-session-rail';
-import type {
-    RailGithubMergeMethod,
-    RailGithubReviewMode,
-} from '@/lib/ide-session-rail';
-import { ideSettings } from '@/lib/ide-settings';
 import { t } from '@/lib/i18n';
-
-const REVIEW_MODES: { value: RailGithubReviewMode; label: string }[] = [
-    { value: 'comment', label: 'github_pr.review_mode_comment' },
-    { value: 'approve', label: 'github_pr.review_mode_approve' },
-    {
-        value: 'request_changes',
-        label: 'github_pr.review_mode_request_changes',
-    },
-];
-
-const MERGE_METHODS: { value: RailGithubMergeMethod; label: string }[] = [
-    { value: 'merge', label: 'github_pr.merge_method_merge' },
-    { value: 'squash', label: 'github_pr.merge_method_squash' },
-    { value: 'rebase', label: 'github_pr.merge_method_rebase' },
-];
-
-const MESSAGE_ENTER =
-    'animate-in duration-150 ease-out fade-in motion-reduce:animate-none';
-
-function Spinner({ className = 'size-4' }: { className?: string }) {
-    return (
-        <LoaderCircle
-            aria-hidden="true"
-            className={`${className} animate-spin motion-reduce:animate-none`}
-        />
-    );
-}
-
-async function getAiCli() {
-    const settings = await ideSettings.get();
-    const cliName = settings.defaultCli || 'claude';
-    const model =
-        cliName === 'codex' ? settings.codexModel : settings.claudeModel;
-
-    return { cliName, model: model || null };
-}
-
-function actionError(status: string): string {
-    if (status === 'no_cli') return t('github_pr.no_cli');
-    if (status === 'signed_out') return t('github_pr.signed_out');
-    if (status === 'no_remote') return t('github_pr.no_remote');
-    if (status === 'conflict') return t('github_pr.merge_conflict');
-    return t('github_pr.action_failed');
-}
+import {
+    Bot,
+    Check,
+    ChevronDown,
+    GitMerge,
+    MessageSquareText,
+    MoreHorizontal,
+    Sparkles,
+    TriangleAlert,
+} from 'lucide-react';
+import {
+    MERGE_METHODS,
+    MESSAGE_ENTER,
+    REVIEW_MODES,
+    Spinner,
+} from './pull-request-action-options';
+import { usePullRequestActions } from './use-pull-request-actions';
 
 export function PullRequestActions({
     root,
@@ -117,231 +70,52 @@ export function PullRequestActions({
     onMerged: () => void;
     onReverted: () => void;
 }) {
-    const [reviewOpen, setReviewOpen] = useState(false);
-    const [reviewMode, setReviewMode] =
-        useState<RailGithubReviewMode>('comment');
-    const [reviewBody, setReviewBody] = useState('');
-    const [reviewPending, setReviewPending] = useState(false);
-    const [aiPending, setAiPending] = useState(false);
-    const [mergeOpen, setMergeOpen] = useState(false);
-    const [mergeMethod, setMergeMethod] =
-        useState<RailGithubMergeMethod>('squash');
-    const [mergePending, setMergePending] = useState(false);
-    const [revertOpen, setRevertOpen] = useState(false);
-    const [revertPending, setRevertPending] = useState(false);
-    const [didMerge, setDidMerge] = useState(false);
-    const [mergeConflict, setMergeConflict] = useState(false);
-    const [conflictSuggestionOpen, setConflictSuggestionOpen] = useState(false);
-    const [conflictSuggestion, setConflictSuggestion] = useState('');
-    const [conflictSuggestionPending, setConflictSuggestionPending] =
-        useState(false);
-    const [errorMessage, setErrorMessage] = useState<string | null>(null);
-    const [successMessage, setSuccessMessage] = useState<string | null>(null);
+    const {
+        mergedActions,
+        reviewOpen,
+        setReviewOpen,
+        reviewMode,
+        setReviewMode,
+        reviewBody,
+        setReviewBody,
+        reviewPending,
+        aiPending,
+        mergeOpen,
+        setMergeOpen,
+        mergeMethod,
+        setMergeMethod,
+        mergePending,
+        didMerge,
+        mergeConflict,
+        setMergeConflict,
+        conflictSuggestionOpen,
+        setConflictSuggestionOpen,
+        conflictSuggestion,
+        conflictSuggestionPending,
+        errorMessage,
+        successMessage,
+        clearMessages,
+        openReview,
+        generateAiReview,
+        submitReview,
+        mergePullRequest,
+        suggestConflictResolution,
+        needsReviewBody,
+    } = usePullRequestActions({
+        root,
+        number,
+        isOpen,
+        isMerged,
+        showReviewDecisionButtons,
+        patch,
+        canRunAiReview,
+        compact,
+        onReviewSubmitted,
+        onMerged,
+        onReverted,
+    });
 
-    const clearMessages = () => {
-        setErrorMessage(null);
-        setSuccessMessage(null);
-    };
-
-    const openReview = (mode: RailGithubReviewMode) => {
-        clearMessages();
-        setReviewMode(mode);
-        setReviewBody('');
-        setReviewOpen(true);
-    };
-
-    const generateAiReview = async () => {
-        setAiPending(true);
-        clearMessages();
-        try {
-            const { cliName, model } = await getAiCli();
-            const draft = await ideSessionRail.githubPullRequestAiReview(
-                root,
-                number,
-                cliName,
-                model,
-                patch,
-            );
-            setReviewBody(draft);
-            setReviewMode('comment');
-            setReviewOpen(true);
-        } catch {
-            setErrorMessage(t('github_pr.ai_review_failed'));
-        } finally {
-            setAiPending(false);
-        }
-    };
-
-    const submitReview = async () => {
-        setReviewPending(true);
-        clearMessages();
-        try {
-            const response = await ideSessionRail.githubPullRequestReview(
-                root,
-                number,
-                reviewMode,
-                reviewBody,
-            );
-            if (response.status !== 'ok') {
-                setErrorMessage(actionError(response.status));
-                return;
-            }
-            setReviewOpen(false);
-            setReviewBody('');
-            setSuccessMessage(t('github_pr.review_success'));
-            onReviewSubmitted();
-        } catch {
-            setErrorMessage(t('github_pr.action_failed'));
-        } finally {
-            setReviewPending(false);
-        }
-    };
-
-    const mergePullRequest = async () => {
-        setMergePending(true);
-        clearMessages();
-        try {
-            const response = await ideSessionRail.githubPullRequestMerge(
-                root,
-                number,
-                mergeMethod,
-            );
-            if (response.status !== 'ok') {
-                setErrorMessage(actionError(response.status));
-                setMergeConflict(response.status === 'conflict');
-                setMergeOpen(false);
-                return;
-            }
-            setMergeOpen(false);
-            setDidMerge(true);
-            setSuccessMessage(t('github_pr.merge_success'));
-            onMerged();
-        } catch {
-            setErrorMessage(t('github_pr.action_failed'));
-            setMergeOpen(false);
-        } finally {
-            setMergePending(false);
-        }
-    };
-
-    const suggestConflictResolution = async () => {
-        setConflictSuggestionPending(true);
-        setErrorMessage(null);
-        try {
-            const { cliName, model } = await getAiCli();
-            const suggestion =
-                await ideSessionRail.githubPullRequestAiConflictSuggestion(
-                    root,
-                    number,
-                    cliName,
-                    model,
-                    patch,
-                );
-            setConflictSuggestion(suggestion);
-            setConflictSuggestionOpen(true);
-        } catch {
-            setErrorMessage(t('github_pr.conflict_suggestion_failed'));
-        } finally {
-            setConflictSuggestionPending(false);
-        }
-    };
-
-    const needsReviewBody = reviewMode !== 'approve';
-
-    const revertPullRequest = async () => {
-        setRevertPending(true);
-        clearMessages();
-        try {
-            const response = await ideSessionRail.githubPullRequestRevert(
-                root,
-                number,
-            );
-            if (response.status !== 'ok') {
-                setErrorMessage(actionError(response.status));
-                return;
-            }
-            setRevertOpen(false);
-            setSuccessMessage(t('github_pr.revert_success'));
-            onReverted();
-        } catch {
-            setErrorMessage(t('github_pr.action_failed'));
-        } finally {
-            setRevertPending(false);
-        }
-    };
-
-    if (isMerged) {
-        return (
-            <div
-                className={
-                    compact
-                        ? 'flex min-w-0 flex-wrap items-center gap-2'
-                        : 'flex w-full min-w-0 flex-col items-start gap-2'
-                }
-            >
-                <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={revertPending}
-                    onClick={() => {
-                        clearMessages();
-                        setRevertOpen(true);
-                    }}
-                >
-                    {revertPending ? (
-                        <Spinner />
-                    ) : (
-                        <RotateCcw aria-hidden="true" />
-                    )}
-                    {t('github_pr.revert_action')}
-                </Button>
-                {errorMessage && (
-                    <p
-                        role="alert"
-                        className={`text-xs text-destructive ${MESSAGE_ENTER}`}
-                    >
-                        {errorMessage}
-                    </p>
-                )}
-                {successMessage && (
-                    <p
-                        role="status"
-                        className={`text-xs text-emerald-500 ${MESSAGE_ENTER}`}
-                    >
-                        {successMessage}
-                    </p>
-                )}
-                <AlertDialog open={revertOpen} onOpenChange={setRevertOpen}>
-                    <AlertDialogContent>
-                        <AlertDialogHeader>
-                            <AlertDialogTitle>
-                                {t('github_pr.revert_confirm_title')} #{number}
-                            </AlertDialogTitle>
-                            <AlertDialogDescription>
-                                {t('github_pr.revert_confirm_description')}
-                            </AlertDialogDescription>
-                        </AlertDialogHeader>
-                        <AlertDialogFooter>
-                            <AlertDialogCancel disabled={revertPending}>
-                                {t('common.cancel')}
-                            </AlertDialogCancel>
-                            <AlertDialogAction
-                                disabled={revertPending}
-                                onClick={(event) => {
-                                    event.preventDefault();
-                                    void revertPullRequest();
-                                }}
-                            >
-                                {revertPending && <Spinner />}
-                                {t('github_pr.revert_confirm_action')}
-                            </AlertDialogAction>
-                        </AlertDialogFooter>
-                    </AlertDialogContent>
-                </AlertDialog>
-            </div>
-        );
-    }
+    if (isMerged) return mergedActions;
 
     return (
         <>
@@ -644,128 +418,13 @@ export function PullRequestActions({
     );
 }
 
-export function PullRequestConversationComment({
-    root,
-    number,
-    onSubmitted,
-}: {
-    root: string;
-    number: number;
-    onSubmitted: () => void;
-}) {
-    const [isOpen, setIsOpen] = useState(false);
-    const [body, setBody] = useState('');
-    const [isPending, setIsPending] = useState(false);
-    const [error, setError] = useState<string | null>(null);
-    const [isSubmitted, setIsSubmitted] = useState(false);
+export { PullRequestConversationComment } from './pull-request-conversation-comment';
 
-    const openComposer = () => {
-        setBody('');
-        setError(null);
-        setIsSubmitted(false);
-        setIsOpen(true);
-    };
-
-    const submitComment = async () => {
-        setIsPending(true);
-        setError(null);
-        try {
-            const response = await ideSessionRail.githubPullRequestComment(
-                root,
-                number,
-                body,
-            );
-            if (response.status !== 'ok') {
-                setError(actionError(response.status));
-                return;
-            }
-            setIsOpen(false);
-            setBody('');
-            setIsSubmitted(true);
-            onSubmitted();
-        } catch {
-            setError(t('github_pr.action_failed'));
-        } finally {
-            setIsPending(false);
-        }
-    };
-
-    return (
-        <div className="flex flex-wrap items-center justify-end gap-2">
-            {isSubmitted && (
-                <p
-                    role="status"
-                    className={`text-xs text-emerald-400 ${MESSAGE_ENTER}`}
-                >
-                    {t('github_pr.comment_success')}
-                </p>
-            )}
-            <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={openComposer}
-            >
-                <MessageSquarePlus aria-hidden="true" />
-                {t('github_pr.conversation_comment')}
-            </Button>
-            <Dialog
-                open={isOpen}
-                onOpenChange={(open) => {
-                    if (!isPending) setIsOpen(open);
-                }}
-            >
-                <DialogContent className="max-h-[85vh] max-w-2xl overflow-y-auto">
-                    <DialogHeader>
-                        <DialogTitle>
-                            {t('github_pr.conversation_comment_title')} #
-                            {number}
-                        </DialogTitle>
-                        <DialogDescription>
-                            {t('github_pr.conversation_comment_description')}
-                        </DialogDescription>
-                    </DialogHeader>
-                    <div className="space-y-2">
-                        <Label htmlFor="github-pr-conversation-comment">
-                            {t('github_pr.comment_body_label')}
-                        </Label>
-                        <textarea
-                            id="github-pr-conversation-comment"
-                            value={body}
-                            onChange={(event) => setBody(event.target.value)}
-                            maxLength={10_000}
-                            rows={8}
-                            placeholder={t(
-                                'github_pr.comment_body_placeholder',
-                            )}
-                            className="w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-sm leading-6 outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                        />
-                    </div>
-                    {error && (
-                        <p role="alert" className="text-sm text-destructive">
-                            {error}
-                        </p>
-                    )}
-                    <DialogFooter>
-                        <Button
-                            type="button"
-                            variant="ghost"
-                            onClick={() => setIsOpen(false)}
-                            disabled={isPending}
-                        >
-                            {t('common.cancel')}
-                        </Button>
-                        <Button
-                            type="button"
-                            onClick={() => void submitComment()}
-                            disabled={isPending || !body.trim()}
-                        >
-                            {isPending && <Spinner />}
-                            {t('github_pr.comment_submit')}
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
-        </div>
-    );
-}
+export {
+    actionError,
+    getAiCli,
+    MERGE_METHODS,
+    MESSAGE_ENTER,
+    REVIEW_MODES,
+    Spinner,
+} from './pull-request-action-options';

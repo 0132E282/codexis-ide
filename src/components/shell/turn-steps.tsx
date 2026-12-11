@@ -1,4 +1,4 @@
-import { Asterisk, ChevronRight } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { ChoiceHandlers } from '@/components/ai-chat/choice-card';
@@ -9,7 +9,6 @@ import { UnifiedDiff } from '@/components/ai-chat/unified-diff';
 import { CLI_ICONS, CLIS } from '@/components/shell/chat/cli-options';
 import type { AgentCli, ChangedFile, Step } from '@/lib/ide';
 import { cn } from '@/lib/utils';
-import { t } from '@/lib/i18n';
 
 type ToolStep = Extract<Step, { kind: 'tool' }>;
 
@@ -172,7 +171,6 @@ export const TurnSteps = memo(function TurnSteps({
     changed,
     choices,
     projectName = '',
-    waitingSubagentCount = 0,
 }: {
     steps: Step[];
     running: boolean;
@@ -183,8 +181,6 @@ export const TurnSteps = memo(function TurnSteps({
 }) {
     const last = steps[steps.length - 1];
     const result = !running && last?.kind === 'text' ? last.text : null;
-    const isWaitingForSubagents =
-        running && waitingSubagentCount > 0 && last?.kind === 'text';
     const edited = useMemo<ChangedFile[]>(
         () =>
             running
@@ -234,29 +230,6 @@ export const TurnSteps = memo(function TurnSteps({
                             </li>
                         );
                     })}
-                    {isWaitingForSubagents ? (
-                        <li
-                            role="status"
-                            className="flex items-center gap-2 text-muted-foreground"
-                        >
-                            {t('turn_steps.waiting_subagents', {
-                                count: waitingSubagentCount,
-                            })}
-                        </li>
-                    ) : (
-                        running && (
-                            <li
-                                role="status"
-                                className="flex items-center gap-2 text-[#d97757]"
-                            >
-                                <Asterisk
-                                    aria-hidden="true"
-                                    className="size-4 animate-spin motion-reduce:animate-none"
-                                />
-                                {t('turn_steps.working')}
-                            </li>
-                        )
-                    )}
                 </ol>
             )}
             {result !== null && (

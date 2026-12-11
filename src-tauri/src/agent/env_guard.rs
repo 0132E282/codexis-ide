@@ -23,6 +23,12 @@ pub fn is_env_path(path: &str) -> bool {
 
 /// Whether a tool call reads an env file: a path field of its input, or a token of its shell command, is an env path.
 pub fn tool_reads_env(_name: &str, input: &Value) -> bool {
+    if let Some(text) = input.as_str() {
+        if is_env_path(text) {
+            return true;
+        }
+        return tool_reads_env(_name, &serde_json::json!({"command": text}));
+    }
     let reads_path = PATH_FIELDS
         .iter()
         .any(|field| input[*field].as_str().is_some_and(is_env_path));

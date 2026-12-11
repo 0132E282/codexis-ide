@@ -1,27 +1,28 @@
+import { useRunningRoots } from '@/components/shell/chat/use-chat-session';
+import { LimitRingButton } from '@/components/shell/limit-ring-button';
+import type { SettingsTab } from '@/components/shell/settings-dialog';
+import { AccountMenu } from '@/components/shell/sidebar-footer';
+import { Button } from '@/components/ui/button';
+import { useActiveLimits } from '@/hooks/use-active-limits';
+import { useShowQuotaRings } from '@/hooks/use-show-quota-rings';
+import { t } from '@/lib/i18n';
+import type { ChatConversation, Project } from '@/lib/ide';
+import type { AuthStatus } from '@/lib/ide-auth';
+import { beginSplitDrag } from '@/lib/split-drag';
+import { cn } from '@/lib/utils';
 import {
     Activity,
+    Blocks,
     ChartColumn,
     Clock3,
-    FolderOpen,
     FolderKanban,
+    FolderOpen,
     GitBranch,
     House,
     MessageSquare,
     Plus,
     Sparkles,
 } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { AccountMenu } from '@/components/shell/sidebar-footer';
-import { LimitRingButton } from '@/components/shell/limit-ring-button';
-import { useActiveLimits } from '@/hooks/use-active-limits';
-import { useShowQuotaRings } from '@/hooks/use-show-quota-rings';
-import { useRunningRoots } from '@/components/shell/chat/use-chat-session';
-import type { SettingsTab } from '@/components/shell/settings-dialog';
-import type { ChatConversation, Project } from '@/lib/ide';
-import type { AuthStatus } from '@/lib/ide-auth';
-import { t } from '@/lib/i18n';
-import { beginSplitDrag } from '@/lib/split-drag';
-import { cn } from '@/lib/utils';
 
 const getRailButtonClass = (isActive: boolean) =>
     cn(
@@ -35,23 +36,27 @@ export function AppRail({
     isProjectsOpen,
     isGitOpen,
     isUsageOpen,
+    isExtensionsOpen,
     isCompactWindow,
     github,
     onOpenProjects,
     onOpenGit,
     onOpenSettings,
     onOpenUsage,
+    onOpenExtensions,
 }: {
     isProjectsActive: boolean;
     isProjectsOpen: boolean;
     isGitOpen: boolean;
     isUsageOpen: boolean;
+    isExtensionsOpen: boolean;
     isCompactWindow: boolean;
     github: AuthStatus | undefined;
     onOpenProjects: () => void;
     onOpenGit: () => void;
     onOpenSettings: (tab: SettingsTab) => void;
     onOpenUsage: () => void;
+    onOpenExtensions: () => void;
 }) {
     const showQuotaRings = useShowQuotaRings();
     const limits = useActiveLimits(showQuotaRings);
@@ -103,6 +108,18 @@ export function AppRail({
                 >
                     <ChartColumn aria-hidden="true" />
                 </Button>
+                <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label={t('extensions_tab.title')}
+                    aria-current={isExtensionsOpen ? 'page' : undefined}
+                    title={t('extensions_tab.title')}
+                    onClick={onOpenExtensions}
+                    className={getRailButtonClass(isExtensionsOpen)}
+                >
+                    <Blocks aria-hidden="true" />
+                </Button>
             </div>
             <div className="mt-auto flex flex-col items-center gap-1 pb-2">
                 {showQuotaRings && (
@@ -139,6 +156,7 @@ export function HomeScreen({
     onOpenProject,
     onOpenConversation,
     onOpenProjects,
+    onAddProject,
     onNewChat,
 }: {
     projects: Project[];
@@ -148,15 +166,21 @@ export function HomeScreen({
     onOpenProject: (id: string) => void;
     onOpenConversation: (id: number) => void;
     onOpenProjects: () => void;
+    onAddProject: () => void;
     onNewChat: () => void;
 }) {
     const runningRoots = useRunningRoots();
-    const runningProjects = projects.filter((project) =>
-        project.folders.some((folder) => runningRoots.has(folder)),
-    );
-    const runningProjectIds = new Set(
-        runningProjects.map((project) => project.id),
-    );
+    const runningProjects: Project[] = [];
+    const runningProjectIds = new Set<string>();
+
+    for (const project of projects) {
+        if (!project.folders.some((folder) => runningRoots.has(folder))) {
+            continue;
+        }
+
+        runningProjects.push(project);
+        runningProjectIds.add(project.id);
+    }
     const activeProject = projects.find(
         (project) => project.id === activeProjectId,
     );
@@ -261,7 +285,7 @@ export function HomeScreen({
                                 type="button"
                                 variant="outline"
                                 className="mt-4"
-                                onClick={onOpenProjects}
+                                onClick={onAddProject}
                             >
                                 {t('app.home_open_projects')}
                             </Button>
@@ -291,7 +315,14 @@ export function HomeScreen({
                             {t('app.home_description')}
                         </p>
                         <div className="mt-6 flex flex-wrap justify-center gap-2 rounded-xl border border-sidebar-border bg-sidebar/35 p-2">
-                            <Button type="button" onClick={onOpenProjects}>
+                            <Button
+                                type="button"
+                                onClick={
+                                    projects.length === 0
+                                        ? onAddProject
+                                        : onOpenProjects
+                                }
+                            >
                                 <FolderOpen aria-hidden="true" />
                                 {t('app.home_open_projects')}
                             </Button>

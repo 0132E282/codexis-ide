@@ -63,6 +63,21 @@ impl AgentCli for CodexAgent {
                     .into_iter()
                     .collect()
             }
+            Some("item.started" | "item.updated" | "item.completed")
+                if matches!(
+                    value["item"]["type"].as_str(),
+                    Some(
+                        "command_execution"
+                            | "file_change"
+                            | "mcp_tool_call"
+                            | "collab_tool_call"
+                            | "dynamic_tool_call"
+                            | "web_search"
+                    )
+                ) =>
+            {
+                super::codex_tools::events(&value)
+            }
             // * [chưa kiểm] Codex could not be run to capture `turn.completed` (account limit), so the field names and `usage` being the last call are assumed. The model is not in the line, so the window is unknown until it is known some other way.
             Some("turn.completed") => {
                 ContextUsage::from_usage(CliKind::Codex, "", &value["usage"], None)
@@ -72,7 +87,7 @@ impl AgentCli for CodexAgent {
                     .collect()
             }
             Some("turn.failed") => text(value["error"].get("message"))
-                .map(Event::Error)
+                .map(super::provider_failure)
                 .into_iter()
                 .collect(),
             _ => Vec::new(),

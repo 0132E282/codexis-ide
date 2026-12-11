@@ -1,4 +1,4 @@
-import { ArrowUp, Folder, Mic, Plus, Volume2, X } from 'lucide-react';
+import { ArrowUp, Folder, Mic, Plus, Square, Volume2, X } from 'lucide-react';
 import { memo, useEffect, useRef, type FormEvent, type ReactNode } from 'react';
 import { useSpeechInput } from '@/hooks/use-speech-input';
 import { shutdownSpeech, useSpeechOutput } from '@/hooks/use-speech-output';
@@ -456,6 +456,22 @@ export const Composer = memo(function Composer({
                         >
                             <Mic aria-hidden="true" />
                         </Button>
+                        {busy && (
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="icon-sm"
+                                aria-label={t('turn_activity.stop')}
+                                title={t('turn_activity.stop')}
+                                onClick={onStop}
+                                className="rounded-full"
+                            >
+                                <Square
+                                    aria-hidden="true"
+                                    className="size-3.5 fill-current"
+                                />
+                            </Button>
+                        )}
                         <Button
                             type="submit"
                             size="icon-sm"

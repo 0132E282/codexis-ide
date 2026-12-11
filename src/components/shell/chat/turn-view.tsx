@@ -1,7 +1,7 @@
-import { CircleX, Repeat, Sparkles } from 'lucide-react';
+import { CircleX, Repeat } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { Button } from '@/components/ui/button';
-import { Marker, MarkerContent, MarkerIcon } from '@/components/ui/marker';
+import { TurnActivity } from './turn-activity';
 import {
     Trace,
     TraceCollapsible,
@@ -186,26 +186,11 @@ export const TurnView = memo(function TurnView({
                     </div>
                 )
             )}
-            {turn.running && turn.answer === '' && turn.steps === undefined && (
-                <Marker role="status">
-                    <MarkerIcon>
-                        <Sparkles className="animate-pulse text-primary motion-reduce:animate-none" />
-                    </MarkerIcon>
-                    <MarkerContent>{t('turn_view.answering')}</MarkerContent>
-                    <span
-                        aria-hidden="true"
-                        className="flex items-center gap-1"
-                    >
-                        {[0, 150, 300].map((delay) => (
-                            <span
-                                key={delay}
-                                style={{ animationDelay: `${delay}ms` }}
-                                className="size-1.5 animate-bounce rounded-full bg-muted-foreground motion-reduce:animate-none"
-                            />
-                        ))}
-                    </span>
-                </Marker>
-            )}
+            <TurnActivity
+                turn={turn}
+                waitingSubagentCount={waitingSubagentCount}
+            />
+
             {turn.error !== null && <TurnError error={turn.error} />}
             {turn.running && waiting !== undefined && (
                 <div

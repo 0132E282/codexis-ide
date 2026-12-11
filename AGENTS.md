@@ -35,6 +35,8 @@ cargo test --manifest-path src-tauri/Cargo.toml
 
 ## Code style
 
+- Mỗi tệp mã nguồn không được vượt quá 600 dòng sau khi định dạng. Khi vượt giới hạn, tách module, hook, component hoặc hàm theo trách nhiệm; không nén dòng để lách giới hạn.
+
 - TypeScript/JSON theo `.prettierrc`: 4 dấu cách (JSON 2), nháy đơn, có dấu `;`, `trailingComma: all`, `printWidth` 80. ESLint cấu hình ở `eslint.config.js`.
 - Rust theo skill `rust-best-practices`; `cargo fmt`, clippy với `-D warnings`.
 - Không viết tắt tên; theo convention và định dạng sẵn có của file đang sửa.

@@ -1,518 +1,33 @@
+import type { ChosenPlans } from '@/components/shell/usage-limits';
+import { t } from '@/lib/i18n';
+import { type ModelPrice } from '@/lib/model-pricing';
+import { cn } from '@/lib/utils';
 import { ArrowLeft, ArrowRight, LoaderCircle } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import type { ComponentType } from 'react';
 import {
-    AntigravityIcon,
-    ClaudeIcon,
-    CodexIcon,
-    OllamaIcon,
-    OpenClawIcon,
-} from '@/icons';
-import type { ChosenPlans } from '@/components/shell/usage-limits';
-import { t, useLanguage } from '@/lib/i18n';
-import type { AgentCli } from '@/lib/ide';
-import type { DailyUsage, SessionLogUsage } from '@/lib/ide-usage';
+    DailyChart,
+    SECTION_TITLE,
+    SegmentedControl,
+    Stat,
+} from './usage-analytics-charts';
 import {
-    cacheSavingsOf,
-    costOf,
-    resolvePricing,
-    type ModelPrice,
-} from '@/lib/model-pricing';
-import { cn } from '@/lib/utils';
-
-type Range = '7d' | '30d' | '90d' | 'all';
-type Metric = 'cost' | 'tokens';
-
-const RANGES: { value: Range; label: string; days: number | null }[] = [
-    { value: '7d', label: '7d', days: 7 },
-    { value: '30d', label: '30d', days: 30 },
-    { value: '90d', label: '90d', days: 90 },
-    { value: 'all', label: 'usage_tab.range_all', days: null },
-];
-
-export const CLI_LABELS: Record<AgentCli, string> = {
-    claude: 'Claude Code',
-    codex: 'Codex',
-    ollama: 'Ollama',
-    antigravity: 'Antigravity',
-    openclaw: 'OpenClaw',
-};
-
-const CLI_COLORS: Record<AgentCli, { text: string; background: string }> = {
-    claude: { text: 'text-chart-1', background: 'bg-chart-1' },
-    codex: { text: 'text-chart-2', background: 'bg-chart-2' },
-    antigravity: { text: 'text-chart-3', background: 'bg-chart-3' },
-    ollama: { text: 'text-chart-4', background: 'bg-chart-4' },
-    openclaw: { text: 'text-chart-5', background: 'bg-chart-5' },
-};
-
-const CLI_ICONS: Record<AgentCli, ComponentType<{ className?: string }>> = {
-    claude: ClaudeIcon,
-    codex: CodexIcon,
-    ollama: OllamaIcon,
-    antigravity: AntigravityIcon,
-    openclaw: OpenClawIcon,
-};
-
-const DAY_MILLISECONDS = 24 * 60 * 60 * 1000;
-const WORKSPACES_SHOWN = 7;
-
-const localToday = () =>
-    Math.floor(
-        (Date.now() - new Date().getTimezoneOffset() * 60_000) /
-            DAY_MILLISECONDS,
-    );
-
-export type UsageRow = {
-    day: number;
-    cli: AgentCli;
-    model: string | null;
-    workspace: string | null;
-    input: number;
-    cacheWrite: number;
-    cacheRead: number;
-    output: number;
-    isEstimated: boolean;
-};
-
-export function buildUsageRows(
-    logs: SessionLogUsage[] | null,
-    hasLogsFailed: boolean,
-    history: DailyUsage[] | null,
-): UsageRow[] | null {
-    const estimated = (row: DailyUsage): UsageRow => ({
-        day: row.day,
-        cli: row.cli,
-        model: row.model,
-        workspace: null,
-        input: row.inputTokens,
-        cacheWrite: 0,
-        cacheRead: 0,
-        output: row.outputTokens,
-        isEstimated: true,
-    });
-
-    if (logs !== null) {
-        return [
-            ...logs.map((row): UsageRow => ({
-                day: row.day,
-                cli: row.cli,
-                model: row.model,
-                workspace: row.workspace,
-                input: row.inputTokens,
-                cacheWrite: row.cacheWriteTokens,
-                cacheRead: row.cacheReadTokens,
-                output: row.outputTokens,
-                isEstimated: false,
-            })),
-            ...(history ?? [])
-                .filter((row) => row.cli !== 'claude' && row.cli !== 'codex')
-                .map(estimated),
-        ];
-    }
-
-    return hasLogsFailed && history !== null ? history.map(estimated) : null;
-}
-
-type Group = {
-    tokens: number;
-    cost: number | null;
-    isAssumed: boolean;
-};
-
-const emptyGroup = (): Group => ({ tokens: 0, cost: null, isAssumed: false });
-
-const addTo = (
-    group: Group,
-    tokens: number,
-    cost: number | null,
-    isAssumed: boolean,
-) => {
-    group.tokens += tokens;
-    group.cost = cost === null ? group.cost : (group.cost ?? 0) + cost;
-    group.isAssumed = group.isAssumed || isAssumed;
-};
-
-function summarize(
-    rows: UsageRow[],
-    range: Range,
-    today: number,
-    prices: ModelPrice[],
-) {
-    const firstRecorded = rows.reduce(
-        (first, row) => Math.min(first, row.day),
-        today,
-    );
-    const fixedDays = RANGES.find((item) => item.value === range)?.days;
-    const length = fixedDays ?? Math.max(1, today - firstRecorded + 1);
-    const start = today - length + 1;
-    const previousStart = start - length;
-    const providers = new Map<AgentCli, Group>();
-    const models = new Map<
-        string,
-        Group & { key: string; cli: AgentCli; model: string | null }
-    >();
-    const workspaces = new Map<string, Group & { name: string }>();
-    const dailyTokens = new Map<AgentCli, number[]>();
-    const dailyCost = new Map<AgentCli, number[]>();
-    const totals = {
-        processed: 0,
-        input: 0,
-        cached: 0,
-        uncached: 0,
-        output: 0,
-        cost: 0,
-        previousCost: 0,
-        savings: 0,
-        assumedTokens: 0,
-        unpricedTokens: 0,
-    };
-
-    for (const row of rows) {
-        const tokens = row.input + row.cacheWrite + row.cacheRead + row.output;
-        const pricing = resolvePricing(row.cli, row.model, prices);
-        const cost =
-            pricing.kind === 'priced'
-                ? costOf(row, pricing.price)
-                : pricing.kind === 'free'
-                  ? 0
-                  : null;
-        const isAssumed =
-            row.isEstimated || (pricing.kind === 'priced' && pricing.assumed);
-
-        if (row.day >= previousStart && row.day < start) {
-            totals.previousCost += cost ?? 0;
-        }
-
-        if (row.day < start || row.day > today) {
-            continue;
-        }
-
-        const index = row.day - start;
-        const provider = providers.get(row.cli) ?? emptyGroup();
-        const modelKey = `${row.cli}\u0000${row.model ?? ''}`;
-        const model = models.get(modelKey) ?? {
-            ...emptyGroup(),
-            key: modelKey,
-            cli: row.cli,
-            model: row.model,
-        };
-        const tokenSeries =
-            dailyTokens.get(row.cli) ?? new Array<number>(length).fill(0);
-        const costSeries =
-            dailyCost.get(row.cli) ?? new Array<number>(length).fill(0);
-
-        addTo(provider, tokens, cost, isAssumed);
-        addTo(model, tokens, cost, isAssumed);
-        providers.set(row.cli, provider);
-        models.set(modelKey, model);
-        tokenSeries[index] += tokens;
-        costSeries[index] += cost ?? 0;
-        dailyTokens.set(row.cli, tokenSeries);
-        dailyCost.set(row.cli, costSeries);
-
-        if (row.workspace !== null) {
-            const workspace = workspaces.get(row.workspace) ?? {
-                ...emptyGroup(),
-                name: row.workspace,
-            };
-
-            addTo(workspace, tokens, cost, isAssumed);
-            workspaces.set(row.workspace, workspace);
-        }
-
-        totals.processed += tokens;
-        totals.input += row.input + row.cacheWrite + row.cacheRead;
-        totals.cached += row.cacheRead;
-        totals.uncached += row.input + row.cacheWrite;
-        totals.output += row.output;
-        totals.cost += cost ?? 0;
-        totals.savings +=
-            pricing.kind === 'priced'
-                ? cacheSavingsOf(row.cacheRead, pricing.price)
-                : 0;
-        totals.assumedTokens += isAssumed && cost !== null ? tokens : 0;
-        totals.unpricedTokens += cost === null ? tokens : 0;
-    }
-
-    return {
-        length,
-        start,
-        today,
-        ...totals,
-        previousCost: fixedDays === undefined ? null : totals.previousCost,
-        providers: [...providers.entries()]
-            .map(([cli, group]) => ({ cli, ...group }))
-            .filter((provider) => provider.tokens > 0),
-        models: [...models.values()],
-        workspaces: [...workspaces.values()],
-        dailyTokens,
-        dailyCost,
-    };
-}
-
-type Summary = ReturnType<typeof summarize>;
-
-function useFormatters() {
-    const language = useLanguage();
-
-    return useMemo(() => {
-        const compact = new Intl.NumberFormat(language, {
-            notation: 'compact',
-            maximumFractionDigits: 1,
-        });
-        const percent = new Intl.NumberFormat(language, {
-            style: 'percent',
-            maximumFractionDigits: 0,
-        });
-        const signedPercent = new Intl.NumberFormat(language, {
-            style: 'percent',
-            maximumFractionDigits: 0,
-            signDisplay: 'exceptZero',
-        });
-        // * Not the currency style: Vietnamese would put "US$" after the digits.
-        const cents = new Intl.NumberFormat(language, {
-            minimumFractionDigits: 2,
-            maximumFractionDigits: 2,
-        });
-        const dollars = new Intl.NumberFormat(language, {
-            maximumFractionDigits: 0,
-        });
-        const date = new Intl.DateTimeFormat(language, {
-            month: 'short',
-            day: 'numeric',
-            timeZone: 'UTC',
-        });
-
-        return {
-            tokens: (value: number) => compact.format(value),
-            percent: (value: number) => percent.format(value),
-            change: (value: number) => signedPercent.format(value),
-            usd: (value: number) =>
-                '$' +
-                (Math.abs(value) >= 100
-                    ? dollars.format(value)
-                    : cents.format(value)),
-            day: (day: number) => date.format(new Date(day * DAY_MILLISECONDS)),
-        };
-    }, [language]);
-}
-
-type Formatters = ReturnType<typeof useFormatters>;
-
-const costText = (group: Group, format: Formatters) =>
-    group.cost === null
-        ? '—'
-        : `${group.isAssumed ? '~' : ''}${format.usd(group.cost)}`;
-
-function SegmentedControl<Value extends string>({
-    label,
-    value,
-    options,
-    onChange,
-}: {
-    label: string;
-    value: Value;
-    options: { value: Value; label: string }[];
-    onChange: (value: Value) => void;
-}) {
-    return (
-        <div
-            role="radiogroup"
-            aria-label={label}
-            className="flex shrink-0 rounded-md bg-muted/60 p-0.5"
-        >
-            {options.map((option) => (
-                <button
-                    key={option.value}
-                    type="button"
-                    role="radio"
-                    aria-checked={value === option.value}
-                    onClick={() => onChange(option.value)}
-                    className={cn(
-                        'h-7 rounded-sm px-3 text-xs font-medium transition-[color,background-color,box-shadow] duration-150 ease-out focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none',
-                        value === option.value
-                            ? 'bg-background text-foreground shadow-xs'
-                            : 'text-muted-foreground hover:text-foreground',
-                    )}
-                >
-                    {option.label}
-                </button>
-            ))}
-        </div>
-    );
-}
-
-const CHART_WIDTH = 720;
-const CHART_HEIGHT = 200;
-const CHART_TICKS = [0, 1 / 3, 2 / 3, 1];
-
-function smoothPath(points: [number, number][], move: boolean): string {
-    const clampY = (y: number) => Math.min(CHART_HEIGHT, Math.max(0, y));
-    const parts = points.map(([x, y], index) => {
-        if (index === 0) {
-            return `${move ? 'M' : 'L'}${x},${y}`;
-        }
-
-        const [x0, y0] = points[Math.max(0, index - 2)];
-        const [x1, y1] = points[index - 1];
-        const [x3, y3] = points[Math.min(points.length - 1, index + 1)];
-
-        return `C${x1 + (x - x0) / 6},${clampY(y1 + (y - y0) / 6)} ${x - (x3 - x1) / 6},${clampY(y - (y3 - y1) / 6)} ${x},${y}`;
-    });
-
-    return parts.join(' ');
-}
-
-function DailyChart({
-    summary,
-    metric,
-    format,
-}: {
-    summary: Summary;
-    metric: Metric;
-    format: Formatters;
-}) {
-    const { length, start, providers } = summary;
-    const series = metric === 'cost' ? summary.dailyCost : summary.dailyTokens;
-    const { largest, bands } = useMemo(() => {
-        const totals = Array.from({ length }, (_, index) =>
-            providers.reduce(
-                (sum, provider) =>
-                    sum + (series.get(provider.cli)?.[index] ?? 0),
-                0,
-            ),
-        );
-        const peak = Math.max(metric === 'cost' ? 0.01 : 1, ...totals);
-        const toPoint = (value: number, index: number): [number, number] => [
-            length === 1
-                ? CHART_WIDTH / 2
-                : (index / (length - 1)) * CHART_WIDTH,
-            CHART_HEIGHT - (value / peak) * CHART_HEIGHT,
-        ];
-        const lower = new Array<number>(length).fill(0);
-        const stacked = [...providers]
-            .sort((left, right) => right.tokens - left.tokens)
-            .map((provider) => {
-                const values = series.get(provider.cli) ?? [];
-                const bottom = [...lower];
-                const top = bottom.map(
-                    (value, index) => value + (values[index] ?? 0),
-                );
-
-                top.forEach((value, index) => {
-                    lower[index] = value;
-                });
-
-                const upper = top.map(toPoint);
-                const base = bottom.map(toPoint).reverse();
-                const line = smoothPath(upper, true);
-
-                return {
-                    cli: provider.cli,
-                    area: `${line} ${smoothPath(base, false)} Z`,
-                    line,
-                };
-            });
-
-        return { largest: peak, bands: stacked };
-    }, [length, providers, series, metric]);
-    const pointY = (value: number) =>
-        CHART_HEIGHT - (value / largest) * CHART_HEIGHT;
-    const valueText =
-        metric === 'cost'
-            ? (value: number) => format.usd(value)
-            : (value: number) => format.tokens(value);
-    const labelDays = [
-        ...new Set([0, Math.floor((length - 1) / 2), length - 1]),
-    ];
-    const caption =
-        metric === 'cost'
-            ? t('usage_cost.daily_cost', { days: length })
-            : t('usage_cost.daily_tokens', { days: length });
-
-    return (
-        <figure className="flex min-w-0 flex-col gap-1">
-            <figcaption className="sr-only">{caption}</figcaption>
-            <div className="grid grid-cols-[auto_1fr] gap-x-3">
-                <div className="flex h-36 flex-col-reverse justify-between text-right text-xs text-muted-foreground tabular-nums">
-                    {CHART_TICKS.map((fraction) => (
-                        <span key={fraction} className="leading-none">
-                            {valueText(largest * fraction)}
-                        </span>
-                    ))}
-                </div>
-                <svg
-                    role="img"
-                    aria-label={caption}
-                    viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
-                    preserveAspectRatio="none"
-                    className="h-36 w-full overflow-visible"
-                >
-                    {CHART_TICKS.slice(1).map((fraction) => (
-                        <line
-                            key={fraction}
-                            x1={0}
-                            x2={CHART_WIDTH}
-                            y1={pointY(largest * fraction)}
-                            y2={pointY(largest * fraction)}
-                            className="stroke-border/50"
-                            strokeWidth={1}
-                            strokeDasharray="2 4"
-                            vectorEffect="non-scaling-stroke"
-                        />
-                    ))}
-                    {bands.map((band) => (
-                        <g key={band.cli} className={CLI_COLORS[band.cli].text}>
-                            <path
-                                d={band.area}
-                                fill="currentColor"
-                                fillOpacity={0.18}
-                            />
-                            <path
-                                d={band.line}
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth={1.5}
-                                strokeLinejoin="round"
-                                vectorEffect="non-scaling-stroke"
-                            />
-                        </g>
-                    ))}
-                    <line
-                        x1={0}
-                        x2={CHART_WIDTH}
-                        y1={CHART_HEIGHT}
-                        y2={CHART_HEIGHT}
-                        className="stroke-border"
-                        strokeWidth={1}
-                        vectorEffect="non-scaling-stroke"
-                    />
-                </svg>
-                <span />
-                <div className="mt-1 flex justify-between text-xs text-muted-foreground">
-                    {labelDays.map((index) => (
-                        <span key={index}>{format.day(start + index)}</span>
-                    ))}
-                </div>
-            </div>
-        </figure>
-    );
-}
-
-function Stat({ label, value }: { label: string; value: string }) {
-    return (
-        <div className="flex min-w-0 flex-col gap-0.5">
-            <dt className="truncate text-xs text-muted-foreground">{label}</dt>
-            <dd className="truncate text-sm font-semibold tabular-nums">
-                {value}
-            </dd>
-        </div>
-    );
-}
-
-const SECTION_TITLE =
-    'text-xs font-medium tracking-wide text-muted-foreground uppercase';
+    CLI_COLORS,
+    CLI_ICONS,
+    CLI_LABELS,
+    RANGES,
+    WORKSPACES_SHOWN,
+    costText,
+    localToday,
+    sortGroups,
+    summarize,
+    useFormatters,
+    type Formatters,
+    type Group,
+    type Metric,
+    type Range,
+    type Summary,
+    type UsageRow,
+} from './usage-analytics-data';
 
 export function TokenAnalytics({
     rows,
@@ -794,15 +309,7 @@ export function TokenAnalytics({
     );
 }
 
-const sortGroups = <Item extends Group>(items: Item[], metric: Metric) =>
-    [...items].sort((left, right) =>
-        metric === 'cost'
-            ? (right.cost ?? -1) - (left.cost ?? -1) ||
-              right.tokens - left.tokens
-            : right.tokens - left.tokens,
-    );
-
-function ModelTable({
+export function ModelTable({
     summary,
     metric,
     format,
@@ -902,7 +409,7 @@ function ModelTable({
     );
 }
 
-function WorkspaceTable({
+export function WorkspaceTable({
     summary,
     metric,
     format,
@@ -999,3 +506,17 @@ function WorkspaceTable({
         </div>
     );
 }
+
+export { CLI_LABELS, buildUsageRows } from './usage-analytics-data';
+export type { UsageRow } from './usage-analytics-data';
+
+export {
+    CHART_HEIGHT,
+    CHART_TICKS,
+    CHART_WIDTH,
+    DailyChart,
+    SECTION_TITLE,
+    SegmentedControl,
+    Stat,
+    smoothPath,
+} from './usage-analytics-charts';

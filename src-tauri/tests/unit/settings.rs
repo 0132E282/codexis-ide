@@ -1,4 +1,6 @@
 use super::*;
+use crate::{db, sql};
+use sea_query::Value;
 
 /// Base64 of the PNG signature plus padding bytes.
 const PNG_AVATAR: &str = "data:image/png;base64,iVBORw0KGgo=";

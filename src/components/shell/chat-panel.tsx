@@ -1,65 +1,33 @@
-import { ProjectRootContext } from '@/contexts/project-root-context';
-import { ChangesViewerContext } from '@/contexts/changes-viewer-context';
-import {
-    useCallback,
-    useContext,
-    useEffect,
-    useId,
-    useMemo,
-    useRef,
-    useState,
-} from 'react';
-import type { ReactNode } from 'react';
-import { createPortal } from 'react-dom';
-import {
-    Files,
-    FolderOpen,
-    ListChecks,
-    Search,
-    Sparkles,
-    Terminal,
-} from 'lucide-react';
 import logo from '@/assets/logo.png';
-import { ChoiceCard } from '@/components/ai-chat/choice-card';
 import { ResizeHandle } from '@/components/ai-chat/resize-handle';
-import { ProjectRow } from '@/components/shell/chat/project-row';
-import { DEFAULT_MODES } from '@/components/shell/chat/cli-options';
-import { MessageList } from '@/components/shell/chat/message-list';
-import { useAgentTurns } from '@/components/shell/chat/use-agent-turns';
-import { formatLines } from '@/components/shell/chat/attachment';
-import { useAttachments } from '@/components/shell/chat/use-attachments';
-import { useChatSession } from '@/components/shell/chat/use-chat-session';
-import { useStableCallback } from '@/components/shell/chat/use-stable-callback';
-import { useFreshAnswer } from '@/components/shell/chat/use-fresh-answer';
-import { useTooNarrow } from '@/components/shell/chat/use-too-narrow';
 import { ChatStartUsage } from '@/components/shell/chat/chat-start-usage';
-import {
-    OPEN_USAGE_EVENT,
-    type BuiltinCommand,
-} from '@/components/shell/chat/builtin-commands';
-import type { ContextUsage } from '@/components/shell/context-panel';
+import { MessageList } from '@/components/shell/chat/message-list';
+import { ProjectRow } from '@/components/shell/chat/project-row';
 import { Composer } from '@/components/shell/composer';
+import type { ContextUsage } from '@/components/shell/context-panel';
 import { Button } from '@/components/ui/button';
-import { cn } from '@/lib/utils';
-import { useResizableWidth } from '@/hooks/use-resizable-width';
+import { ProjectRootContext } from '@/contexts/project-root-context';
 import { markChatActive } from '@/hooks/use-voice-preferences';
-import { findChoices } from '@/lib/choices-parser';
-import { pickFiles } from '@/lib/ide';
-import type { AgentCli, AgentSelection, Subagent } from '@/lib/ide';
-import { ideSettings, SETTINGS_SAVED_EVENT } from '@/lib/ide-settings';
 import { t } from '@/lib/i18n';
+import type { AgentCli, AgentSelection, Subagent } from '@/lib/ide';
+import { cn } from '@/lib/utils';
+import { Files, Search, Terminal } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { useMemo } from 'react';
+import { createPortal } from 'react-dom';
+import { useChatPanelModel } from './use-chat-panel-model';
 
-const CHAT_MAX_WIDTH = 560;
-const IS_MAC =
+export const CHAT_MAX_WIDTH = 560;
+export const IS_MAC =
     typeof navigator !== 'undefined' &&
     /Mac|iPhone|iPad/.test(navigator.userAgent);
-const SHORTCUT_MODIFIER = IS_MAC ? '⌘' : 'Ctrl';
-const SHORTCUT_SHIFT = IS_MAC ? '⇧' : 'Shift';
-const SHORTCUT_ARIA_MODIFIER = IS_MAC ? 'Meta' : 'Control';
-const SHORTCUT_HINT_CLASS =
+export const SHORTCUT_MODIFIER = IS_MAC ? '⌘' : 'Ctrl';
+export const SHORTCUT_SHIFT = IS_MAC ? '⇧' : 'Shift';
+export const SHORTCUT_ARIA_MODIFIER = IS_MAC ? 'Meta' : 'Control';
+export const SHORTCUT_HINT_CLASS =
     'inline-flex h-5 min-w-5 items-center justify-center rounded border border-border/70 bg-muted/40 px-1 font-mono text-[10px] leading-none text-muted-foreground';
 
-function ShortcutKeys({ keys }: { keys: string[] }) {
+export function ShortcutKeys({ keys }: { keys: string[] }) {
     return (
         <span aria-hidden="true" className="ml-auto inline-flex shrink-0 gap-1">
             {keys.map((key) => (
@@ -78,9 +46,9 @@ export type SharedChatOptions = {
     worktree: boolean;
 };
 
-const NO_PROJECTS: { root: string; name: string }[] = [];
+export const NO_PROJECTS: { root: string; name: string }[] = [];
 
-const clearNoProject = () => undefined;
+export const clearNoProject = () => undefined;
 
 export function ChatPanel({
     root,
@@ -143,427 +111,80 @@ export function ChatPanel({
     onOpenTerminal?: () => void;
     onOpenChanges?: () => void;
 }) {
-    const [text, setText] = useState('');
-    const [focusRequest, setFocusRequest] = useState(0);
-    const changesViewer = useContext(ChangesViewerContext);
-    const openChanges = onOpenChanges ?? changesViewer?.open;
-    const [cli, setCli] = useState<AgentCli>('claude');
-    const [ownWorktree, setWorktree] = useState(false);
-    const defaultCli = useRef<AgentCli>('claude');
-    const defaultWorktree = useRef(false);
-    const restoredConversationCli = useRef(false);
-    const userSelectedCli = useRef(false);
-    const restoredConversation = useRef(false);
-    const userSelectedWorktree = useRef(false);
-    const seenNewChat = useRef(newChat);
-    const resetToDefaults = useStableCallback(() => {
-        restoredConversationCli.current = false;
-        userSelectedCli.current = false;
-        restoredConversation.current = false;
-        userSelectedWorktree.current = false;
-        setCli(defaultCli.current);
-        setWorktree(defaultWorktree.current);
-    });
-
-    useEffect(() => {
-        let isInitialLoad = true;
-        const loadDefaultCli = () =>
-            void ideSettings
-                .get()
-                .then((settings) => {
-                    defaultCli.current = settings.defaultCli || 'claude';
-                    defaultWorktree.current = settings.defaultWorktree;
-
-                    if (
-                        isInitialLoad &&
-                        !restoredConversationCli.current &&
-                        !userSelectedCli.current
-                    ) {
-                        setCli(defaultCli.current);
-                    }
-
-                    isInitialLoad = false;
-                })
-                .catch(() => {
-                    isInitialLoad = false;
-                });
-
-        loadDefaultCli();
-        window.addEventListener(SETTINGS_SAVED_EVENT, loadDefaultCli);
-
-        return () => {
-            isInitialLoad = false;
-            window.removeEventListener(SETTINGS_SAVED_EVENT, loadDefaultCli);
-        };
-    }, []);
-
-    useEffect(() => {
-        let isInitialLoad = true;
-        const loadDefaultWorktree = () =>
-            void ideSettings
-                .get()
-                .then((settings) => {
-                    defaultWorktree.current = settings.defaultWorktree;
-
-                    if (
-                        isInitialLoad &&
-                        newChat &&
-                        openConversation === null &&
-                        !restoredConversation.current &&
-                        !userSelectedWorktree.current
-                    ) {
-                        setWorktree(settings.defaultWorktree);
-                    }
-
-                    isInitialLoad = false;
-                })
-                .catch(() => {
-                    isInitialLoad = false;
-                });
-
-        loadDefaultWorktree();
-        window.addEventListener(SETTINGS_SAVED_EVENT, loadDefaultWorktree);
-
-        return () => {
-            isInitialLoad = false;
-            window.removeEventListener(
-                SETTINGS_SAVED_EVENT,
-                loadDefaultWorktree,
-            );
-        };
-    }, [newChat, openConversation]);
-
-    useEffect(() => {
-        if (newChat === seenNewChat.current) {
-            return;
-        }
-
-        seenNewChat.current = newChat;
-        resetToDefaults();
-    }, [newChat, resetToDefaults]);
-    const [models, setModels] = useState<Partial<Record<AgentCli, string>>>({});
-    const [ownModes, setModes] = useState(DEFAULT_MODES);
-    const [ownAgentTeam, setAgentTeam] = useState(false);
-    const [ownExtraRoots, setExtraRoots] = useState<string[]>([]);
-    const modes = sharedOptions?.modes ?? ownModes;
-    const mode = modes[cli];
-    const agentTeam = sharedOptions?.agentTeam ?? ownAgentTeam;
-    const extraRoots = sharedOptions?.extraRoots ?? ownExtraRoots;
-    const worktree = sharedOptions?.worktree ?? ownWorktree;
-    const selectedModel = models[cli] ?? null;
-    const reportSelection = useStableCallback(
-        onSelectionChange ?? (() => undefined),
-    );
-
-    useEffect(
-        () => reportSelection({ cli, model: selectedModel }),
-        [cli, selectedModel, reportSelection],
-    );
-    const chatId = useId();
-    const bottom = useRef<HTMLDivElement>(null);
-    const section = useRef<HTMLElement>(null);
-    const width = useResizableWidth(
-        'rynox.chat-width',
-        384,
-        200,
-        CHAT_MAX_WIDTH,
-        'x',
-        'trailing',
-    );
-    const conversationId = useRef<number | undefined>(undefined);
-    const getConversationId = useCallback(() => conversationId.current, []);
-    const attachmentState = useAttachments(
-        root,
-        attachFile,
-        selectedFile,
-        getConversationId,
-    );
-    const { attachments, attachError } = attachmentState;
-    const session = useChatSession({
-        root,
-        newChat,
-        openConversation,
-        onConversation: (id) => {
-            conversationId.current = id ?? undefined;
-            onConversation?.(id);
-        },
-        onChanged,
-        onSubagents,
-        onRestoreCli: (restoredCli) => {
-            restoredConversationCli.current = true;
-            restoredConversation.current = true;
-            setCli(restoredCli);
-        },
-        onReset: attachmentState.reset,
-    });
-    const { turns, busy, context, subagents } = session;
-    const runningSubagentCount = subagents.filter(
-        (agent) => !agent.done,
-    ).length;
-    let lastAnswer = '';
-
-    for (let index = turns.length - 1; index >= 0; index--) {
-        if (!turns[index].running && turns[index].answer !== '') {
-            lastAnswer = turns[index].answer;
-
-            break;
-        }
-    }
-
-    const freshAnswer = useFreshAnswer(turns, chatId);
-    const reportContext = useStableCallback((usage: ContextUsage | null) =>
-        onContext?.(usage),
-    );
-
-    useEffect(() => reportContext(context), [context, reportContext]);
-
-    const reportRunningPrompts = useStableCallback((prompts: string[]) =>
-        onRunningPrompts?.(prompts),
-    );
-    const runningPromptsKey = JSON.stringify(
-        turns.filter((turn) => turn.running).map((turn) => turn.prompt),
-    );
-
-    useEffect(
-        () => reportRunningPrompts(JSON.parse(runningPromptsKey) as string[]),
-        [runningPromptsKey, reportRunningPrompts],
-    );
-
-    useTooNarrow(section, canCollapse && !collapsed, onTooNarrow);
-
     const {
-        waiting,
-        choose,
-        sendFromComposer,
-        sendPrompt,
-        switchAccount,
-        answerPermission,
-        stopTurns,
-    } = useAgentTurns({
-        root,
-        projects,
+        text,
+        setText,
+        focusRequest,
+        openChanges,
         cli,
-        models,
-        modes,
+        setWorktree,
+        userSelectedWorktree,
+        setModes,
+        setAgentTeam,
+        setExtraRoots,
+        mode,
         agentTeam,
         extraRoots,
         worktree,
+        selectedModel,
+        chatId,
+        bottom,
+        section,
+        width,
+        attachmentState,
+        attachments,
+        attachError,
+        turns,
+        busy,
+        runningSubagentCount,
+        lastAnswer,
+        freshAnswer,
+        choose,
+        switchAccount,
+        answerPermission,
+        stopTurns,
+        runCommand,
+        addFiles,
+        send,
+        chooseModel,
+        waitingPrompts,
+        isNewEmptyChat,
+        choicesPopup,
+        projectName,
+        otherProjects,
+        starterPrompts,
+    } = useChatPanelModel({
+        root,
+        fill,
+        canCollapse,
+        newChat,
+        openConversation,
+        onConversation,
+        onChanged,
+        onSubagents,
+        onContext,
+        onOpenTerminal,
+        onOpenChanges,
+        onRunningPrompts,
+        collapsed,
+        popup,
+        onOpenRail,
+        onTooNarrow,
+        viewSubagent,
+        onLeaveSubagent,
+        attachFile,
+        sendRequest,
+        selectedFile,
+        headerStart,
+        headerActions,
+        headerPortalTarget,
+        showHeader,
+        sharedOptions,
+        onSelectionChange,
+        projects,
         acceptsRemote,
-        session,
-        onComposerSent: () => {
-            setText('');
-            attachmentState.clearAfterSend();
-        },
     });
 
-    const runCommand = useStableCallback((command: BuiltinCommand) => {
-        switch (command) {
-            case 'clear':
-                if (session.startNewChat()) {
-                    resetToDefaults();
-                }
-
-                break;
-            case 'compact':
-                if (cli === 'claude') {
-                    sendPrompt('/compact');
-                }
-
-                break;
-            case 'stop':
-                stopTurns();
-
-                break;
-            case 'cost':
-                window.dispatchEvent(new Event(OPEN_USAGE_EVENT));
-
-                break;
-            case 'context':
-                onOpenRail?.();
-
-                break;
-        }
-    });
-
-    const followEnd = useRef(true);
-    const turnCount = useRef(0);
-
-    useEffect(() => {
-        const list = bottom.current?.closest<HTMLElement>('[data-chat-scroll]');
-
-        if (!list) {
-            return;
-        }
-
-        const onScroll = () => {
-            followEnd.current =
-                list.scrollHeight - list.scrollTop - list.clientHeight < 80;
-        };
-
-        list.addEventListener('scroll', onScroll, { passive: true });
-
-        return () => list.removeEventListener('scroll', onScroll);
-    }, []);
-
-    useEffect(() => {
-        const list = bottom.current?.closest<HTMLElement>('[data-chat-scroll]');
-        const added = turns.length > turnCount.current;
-
-        turnCount.current = turns.length;
-
-        if (!list || (!followEnd.current && !added)) {
-            return;
-        }
-
-        followEnd.current = true;
-
-        const frame = requestAnimationFrame(() =>
-            list.scrollTo({
-                top: list.scrollHeight,
-                behavior: added ? 'smooth' : 'auto',
-            }),
-        );
-
-        return () => cancelAnimationFrame(frame);
-    }, [turns]);
-
-    const addFiles = useCallback(
-        () =>
-            void pickFiles().then((paths) => {
-                if (paths.length === 0) {
-                    return;
-                }
-
-                setText(
-                    (current) =>
-                        `${current}${current === '' || current.endsWith('\n') ? '' : '\n'}${paths.map((path) => `@${path}`).join('\n')} `,
-                );
-            }),
-        [],
-    );
-
-    const seenSendRequest = useRef(sendRequest);
-
-    useEffect(() => {
-        if (sendRequest !== null && sendRequest !== seenSendRequest.current) {
-            seenSendRequest.current = sendRequest;
-            sendPrompt(sendRequest.text);
-        }
-    }, [sendRequest, sendPrompt]);
-
-    // * Stable so the memoised composer skips re-rendering on every streamed piece.
-    const send = useStableCallback(() => {
-        sendFromComposer(
-            [
-                text.trim(),
-                ...attachments.map((attachment) =>
-                    attachment.lines === undefined
-                        ? `@${attachment.path}`
-                        : `${attachment.path}:${formatLines(attachment.lines)}`,
-                ),
-            ]
-                .filter((part) => part !== '')
-                .join('\n'),
-        );
-    });
-    const chooseModel = useCallback(
-        (chosen: AgentCli, model: string | null) => {
-            userSelectedCli.current = true;
-            setCli(chosen);
-            setModels((all) => ({
-                ...all,
-                [chosen]: model ?? undefined,
-            }));
-        },
-        [],
-    );
-    const waitingPrompts = useMemo(
-        () => waiting.map((item) => item.prompt),
-        [waiting],
-    );
-    const isNewEmptyChat =
-        turns.length === 0 &&
-        viewSubagent === null &&
-        waitingPrompts.length === 0;
-    const isPlanCli = cli === 'claude' || cli === 'codex';
-    useEffect(() => {
-        if (!acceptsRemote || !isNewEmptyChat) {
-            return;
-        }
-
-        const onKeyDown = (event: KeyboardEvent) => {
-            if (!(event.metaKey || event.ctrlKey) || event.altKey) {
-                return;
-            }
-
-            const key = event.key.toLowerCase();
-            const hasOnlyPrimaryModifier = !event.shiftKey;
-
-            if (key === 't' && hasOnlyPrimaryModifier && onOpenTerminal) {
-                event.preventDefault();
-                onOpenTerminal();
-            } else if (key === 'j' && event.shiftKey) {
-                event.preventDefault();
-                setFocusRequest((request) => request + 1);
-            } else if (key === 'g' && event.shiftKey && openChanges) {
-                event.preventDefault();
-                openChanges();
-            }
-        };
-
-        window.addEventListener('keydown', onKeyDown);
-
-        return () => window.removeEventListener('keydown', onKeyDown);
-    }, [acceptsRemote, isNewEmptyChat, onOpenTerminal, openChanges]);
-
-    const lastTurn = turns[turns.length - 1];
-    const pendingChoices = useMemo(
-        () =>
-            lastTurn === undefined || lastTurn.running
-                ? null
-                : findChoices(lastTurn.answer),
-        [lastTurn],
-    );
-    const lastTurnId = lastTurn?.id;
-    const choicesPopup = useMemo(
-        () =>
-            pendingChoices !== null && viewSubagent === null ? (
-                <div className="absolute inset-x-0 bottom-full z-30 mb-2 animate-in duration-150 ease-out fade-in-0 slide-in-from-bottom-1 motion-reduce:animate-none">
-                    <ChoiceCard
-                        key={lastTurnId}
-                        floating
-                        choices={pendingChoices}
-                        interactive
-                        answer={null}
-                        onChoose={choose}
-                    />
-                </div>
-            ) : null,
-        [pendingChoices, viewSubagent, lastTurnId, choose],
-    );
-
-    const projectName =
-        projects.find((project) => project.root === root)?.name ??
-        root.split('/').pop() ??
-        root;
-    const otherProjects = useMemo(
-        () => projects.filter((project) => project.root !== root),
-        [projects, root],
-    );
-    const starterPrompts = [
-        {
-            text: t('chat_panel.starter_set_up', { project: projectName }),
-            icon: FolderOpen,
-        },
-        {
-            text: t('chat_panel.starter_next_steps', { project: projectName }),
-            icon: ListChecks,
-        },
-        {
-            text: t('chat_panel.starter_instructions'),
-            icon: Sparkles,
-        },
-    ];
     const composerControls = useMemo(
         () =>
             sharedOptions === undefined ? (
@@ -785,7 +406,9 @@ export function ChatPanel({
                                         </ul>
                                     </nav>
                                 </div>
-                                {isPlanCli && <ChatStartUsage cli={cli} />}
+                                {(cli === 'claude' || cli === 'codex') && (
+                                    <ChatStartUsage cli={cli} />
+                                )}
                                 {composer}
                                 <div
                                     data-testid="chat-empty-starters"

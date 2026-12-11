@@ -144,7 +144,7 @@ impl AgentCli for ClaudeAgent {
                     .as_str()
                     .unwrap_or("unknown");
 
-                vec![Event::Error(format!("agent.limit_reached|{window}"))]
+                vec![Event::Quota(format!("agent.limit_reached|{window}"))]
             }
             Some("control_request") if value["request"]["subtype"] == "can_use_tool" => {
                 let request = &value["request"];
@@ -187,6 +187,9 @@ impl AgentCli for ClaudeAgent {
                 } else {
                     Vec::new()
                 }
+            }
+            Some("assistant") if value["error"] == "rate_limit" => {
+                vec![Event::Quota("agent.limit_reached|unknown".to_string())]
             }
             Some("assistant") => {
                 // * Set for what happens inside a sub-agent: the id of the call that started it.
@@ -248,7 +251,7 @@ impl AgentCli for ClaudeAgent {
                     .collect()
             }
             Some("result") if value["is_error"] == true => text(value.get("result"))
-                .map(Event::Error)
+                .map(super::provider_failure)
                 .into_iter()
                 .collect(),
             Some("result") => context_event(&value).into_iter().collect(),

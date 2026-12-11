@@ -343,8 +343,6 @@ export const shellSettingsEnglish: Record<string, string> = {
         'How text looks in the terminal panels.',
     'settings_dialog.version_control': 'Version Control',
     'settings_dialog.version_control_description': 'How new chats use Git.',
-    'settings_dialog.extensions_description':
-        'Language servers shared from the editors installed on this machine.',
     'settings_dialog.accounts': 'Accounts',
     'settings_dialog.accounts_description':
         'Sign in to the AI tools and GitHub, and connect a phone.',

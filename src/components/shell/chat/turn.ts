@@ -21,6 +21,8 @@ export type Turn = {
     permissions?: PermissionRequest[];
     context?: ContextUsage;
     restored?: boolean;
+    startedAt?: number;
+    lastActivityAt?: number;
 };
 
 const OLD_TOOL_LINES = /^> ⚙ .*$/gm;

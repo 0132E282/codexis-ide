@@ -329,8 +329,6 @@ export const shellSettingsVietnamese: Record<string, string> = {
     'settings_dialog.version_control': 'Quản lý phiên bản',
     'settings_dialog.version_control_description':
         'Cách cuộc trò chuyện mới dùng Git.',
-    'settings_dialog.extensions_description':
-        'Language server dùng chung từ các trình soạn thảo đã cài trên máy.',
     'settings_dialog.accounts': 'Tài khoản',
     'settings_dialog.accounts_description':
         'Đăng nhập công cụ AI và GitHub, kết nối điện thoại.',
