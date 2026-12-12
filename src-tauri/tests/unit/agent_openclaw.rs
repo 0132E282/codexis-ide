@@ -4,6 +4,7 @@ fn options<'a>(session: Option<&'a str>, model: Option<&'a str>) -> TurnOptions<
     TurnOptions {
         session,
         model,
+        reasoning_effort: None,
         mode: None,
         add_dirs: &[],
         blocked_dirs: &[],

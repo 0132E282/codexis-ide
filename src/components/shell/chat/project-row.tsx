@@ -77,11 +77,14 @@ export function ProjectRow({
     const modeLabel = t(
         modes.find((option) => option.value === mode)?.label ?? mode,
     );
+    const settingsLabel = t('project_row.settings');
+    const settingsSummary =
+        modes.length > 0 ? `${settingsLabel} · ${modeLabel}` : settingsLabel;
+    const canUseAgentTeam = cli === 'claude';
     const [projectSearch, setProjectSearch] = useState('');
     const projectNeedle = projectSearch.trim().toLowerCase();
     const extraRootSet = new Set(extraRoots);
     const { confirm, dialog } = useConfirm();
-    const [modeMenuOpen, setModeMenuOpen] = useState(false);
     const [settingsMenuOpen, setSettingsMenuOpen] = useState(false);
 
     const chooseMode = async (next: string) => {
@@ -103,15 +106,12 @@ export function ProjectRow({
         onModeChange(next);
     };
 
-    const pickModeByNumber = (
-        event: KeyboardEvent<HTMLElement>,
-        closeMenu: () => void,
-    ) => {
+    const pickModeByNumber = (event: KeyboardEvent<HTMLElement>) => {
         const picked = modes[Number(event.key) - 1];
 
         if (picked !== undefined) {
             event.preventDefault();
-            closeMenu();
+            setSettingsMenuOpen(false);
             void chooseMode(picked.value);
         }
     };
@@ -225,152 +225,75 @@ export function ProjectRow({
                         ))}
                 </DropdownMenuContent>
             </DropdownMenu>
-            {compact ? (
-                <DropdownMenu
-                    open={settingsMenuOpen}
-                    onOpenChange={setSettingsMenuOpen}
-                >
-                    <DropdownMenuTrigger asChild>
-                        <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            disabled={busy}
-                            aria-label={t('project_row.settings')}
-                            title={t('project_row.settings')}
-                            className="ml-1 shrink-0 gap-1.5 text-muted-foreground"
-                        >
-                            <Settings2 aria-hidden="true" />
-                            <span className="hidden @[22rem]:inline">
-                                {t('project_row.settings')}
-                            </span>
-                            {(worktree || agentTeam) && (
-                                <span
-                                    aria-hidden="true"
-                                    className="size-1.5 rounded-full bg-primary"
-                                />
-                            )}
-                            <ChevronDown aria-hidden="true" />
-                        </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent
-                        align="start"
-                        className="w-72"
-                        onKeyDown={(event) =>
-                            modes.length > 0 &&
-                            pickModeByNumber(event, () =>
-                                setSettingsMenuOpen(false),
-                            )
-                        }
-                    >
-                        <DropdownMenuCheckboxItem
-                            checked={worktree}
-                            onSelect={(event) => event.preventDefault()}
-                            onCheckedChange={(on) =>
-                                onWorktreeChange(on === true)
-                            }
-                            title={t('project_row.worktree_hint')}
-                        >
-                            <GitBranch aria-hidden="true" />
-                            {t('project_row.worktree')}
-                        </DropdownMenuCheckboxItem>
-                        {cli === 'claude' && (
-                            <DropdownMenuCheckboxItem
-                                checked={agentTeam}
-                                onSelect={(event) => event.preventDefault()}
-                                onCheckedChange={(on) =>
-                                    onAgentTeamChange(on === true)
-                                }
-                                title={t(
-                                    'project_row.enable_agent_team_experimental',
-                                )}
-                            >
-                                <Users aria-hidden="true" />
-                                Agent team
-                            </DropdownMenuCheckboxItem>
-                        )}
-                        {modes.length > 0 && (
-                            <>
-                                <DropdownMenuSeparator />
-                                <DropdownMenuLabel>
-                                    {t('project_row.choose_mode')}
-                                </DropdownMenuLabel>
-                                {modeItems}
-                            </>
-                        )}
-                    </DropdownMenuContent>
-                </DropdownMenu>
-            ) : (
-                <>
+            <DropdownMenu
+                open={settingsMenuOpen}
+                onOpenChange={setSettingsMenuOpen}
+            >
+                <DropdownMenuTrigger asChild>
                     <Button
                         type="button"
                         variant="ghost"
                         size="sm"
                         disabled={busy}
-                        aria-pressed={worktree}
+                        aria-label={settingsSummary}
+                        title={settingsSummary}
+                        className="ml-1 shrink-0 gap-1.5 text-muted-foreground"
+                    >
+                        <Settings2 aria-hidden="true" />
+                        <span
+                            className={
+                                compact ? 'hidden @[22rem]:inline' : undefined
+                            }
+                        >
+                            {settingsSummary}
+                        </span>
+                        {(worktree || (canUseAgentTeam && agentTeam)) && (
+                            <span
+                                aria-hidden="true"
+                                className="size-1.5 rounded-full bg-primary"
+                            />
+                        )}
+                        <ChevronDown aria-hidden="true" />
+                    </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                    align="start"
+                    className="w-72"
+                    onKeyDown={pickModeByNumber}
+                >
+                    <DropdownMenuCheckboxItem
+                        checked={worktree}
+                        onSelect={(event) => event.preventDefault()}
+                        onCheckedChange={onWorktreeChange}
                         title={t('project_row.worktree_hint')}
-                        onClick={() => onWorktreeChange(!worktree)}
-                        className={`ml-1 gap-1.5 ${worktree ? 'bg-accent text-foreground' : 'text-muted-foreground'}`}
                     >
                         <GitBranch aria-hidden="true" />
                         {t('project_row.worktree')}
-                    </Button>
+                    </DropdownMenuCheckboxItem>
+                    {canUseAgentTeam && (
+                        <DropdownMenuCheckboxItem
+                            checked={agentTeam}
+                            onSelect={(event) => event.preventDefault()}
+                            onCheckedChange={onAgentTeamChange}
+                            title={t(
+                                'project_row.enable_agent_team_experimental',
+                            )}
+                        >
+                            <Users aria-hidden="true" />
+                            Agent team
+                        </DropdownMenuCheckboxItem>
+                    )}
                     {modes.length > 0 && (
                         <>
-                            <DropdownMenu
-                                open={modeMenuOpen}
-                                onOpenChange={setModeMenuOpen}
-                            >
-                                <DropdownMenuTrigger asChild>
-                                    <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="sm"
-                                        disabled={busy}
-                                        aria-label={t(
-                                            'project_row.choose_mode',
-                                        )}
-                                        className="ml-1 gap-1.5 text-muted-foreground"
-                                    >
-                                        <ShieldCheck aria-hidden="true" />
-                                        {modeLabel}
-                                        <ChevronDown aria-hidden="true" />
-                                    </Button>
-                                </DropdownMenuTrigger>
-                                <DropdownMenuContent
-                                    align="start"
-                                    onKeyDown={(event) =>
-                                        pickModeByNumber(event, () =>
-                                            setModeMenuOpen(false),
-                                        )
-                                    }
-                                >
-                                    {modeItems}
-                                </DropdownMenuContent>
-                            </DropdownMenu>
-                            {cli === 'claude' && (
-                                <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="sm"
-                                    disabled={busy}
-                                    aria-pressed={agentTeam}
-                                    title={t(
-                                        'project_row.enable_agent_team_experimental',
-                                    )}
-                                    onClick={() =>
-                                        onAgentTeamChange(!agentTeam)
-                                    }
-                                    className={`gap-1.5 ${agentTeam ? 'bg-accent text-foreground' : 'text-muted-foreground'}`}
-                                >
-                                    <Users aria-hidden="true" />
-                                    Agent team
-                                </Button>
-                            )}
+                            <DropdownMenuSeparator />
+                            <DropdownMenuLabel>
+                                {t('project_row.choose_mode')}
+                            </DropdownMenuLabel>
+                            {modeItems}
                         </>
                     )}
-                </>
-            )}
+                </DropdownMenuContent>
+            </DropdownMenu>
             {dialog}
         </div>
     );

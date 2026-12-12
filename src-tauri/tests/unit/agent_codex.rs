@@ -46,6 +46,7 @@ fn codex_arguments_follow_the_documented_order() {
     let args = CodexAgent.turn_args(&TurnOptions {
         session: Some("s"),
         model: Some("gpt-5"),
+        reasoning_effort: None,
         mode: Some("read-only"),
         add_dirs: &dirs,
         blocked_dirs: &[],
@@ -86,6 +87,7 @@ fn codex_execution_modes_use_their_cli_flags() {
         let args = CodexAgent.turn_args(&TurnOptions {
             session: None,
             model: None,
+            reasoning_effort: None,
             mode: Some(mode),
             add_dirs: &[],
             blocked_dirs: &[],

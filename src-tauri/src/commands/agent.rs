@@ -581,6 +581,7 @@ struct TauriHopRunner<'a> {
     /// The AI the chat talks to: it keeps its model and its chat session events.
     chat_cli: CliKind,
     model: Option<&'a str>,
+    reasoning_effort: Option<&'a str>,
     mode: Option<&'a str>,
     /// The session each AI has in this relay, so it remembers what it said in an earlier hop.
     sessions: HashMap<CliKind, String>,
@@ -607,6 +608,7 @@ impl HopRunner for TauriHopRunner<'_> {
             options: TurnOptions {
                 session: self.sessions.get(&target).map(String::as_str),
                 model: if own { self.model } else { None },
+                reasoning_effort: if own { self.reasoning_effort } else { None },
                 mode: mode_for_hop(self.chat_cli, target, self.mode),
                 add_dirs: self.add_dirs,
                 blocked_dirs: self.blocked_dirs,
@@ -643,6 +645,7 @@ pub async fn agent_send(
     prompt: String,
     session: Option<String>,
     model: Option<String>,
+    reasoning_effort: Option<String>,
     mode: Option<String>,
     agent_team: bool,
     root: Option<String>,
@@ -671,6 +674,7 @@ pub async fn agent_send(
     TurnOptions {
         session: session.as_deref(),
         model: model.as_deref(),
+        reasoning_effort: reasoning_effort.as_deref(),
         mode: mode.as_deref(),
         add_dirs: &[],
         blocked_dirs: &[],
@@ -774,6 +778,7 @@ pub async fn agent_send(
             options: TurnOptions {
                 session: session.as_deref(),
                 model: model.as_deref(),
+                reasoning_effort: reasoning_effort.as_deref(),
                 mode: mode.as_deref(),
                 add_dirs: &add_dirs,
                 blocked_dirs: &blocked_dirs,
@@ -811,6 +816,7 @@ pub async fn agent_send(
                         agent_team,
                         chat_cli: cli.kind(),
                         model: model.as_deref(),
+                        reasoning_effort: reasoning_effort.as_deref(),
                         mode: mode.as_deref(),
                         sessions,
                     },

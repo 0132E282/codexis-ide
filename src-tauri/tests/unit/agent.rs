@@ -4,6 +4,7 @@ fn options(session: Option<&str>) -> TurnOptions<'_> {
     TurnOptions {
         session,
         model: None,
+        reasoning_effort: None,
         mode: None,
         add_dirs: &[],
         blocked_dirs: &[],
@@ -107,6 +108,7 @@ fn args(
     kind.agent().unwrap().turn_args(&TurnOptions {
         session,
         model,
+        reasoning_effort: None,
         mode,
         add_dirs,
         blocked_dirs: &[],
@@ -260,6 +262,7 @@ fn options_are_validated_model_first_then_mode() {
     let options = |model, mode| TurnOptions {
         session: None,
         model,
+        reasoning_effort: None,
         mode,
         add_dirs: &[],
         blocked_dirs: &[],

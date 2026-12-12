@@ -65,6 +65,14 @@ export const shellChatVietnamese: Record<string, string> = {
     'chat_panel.starter_next_steps': 'Gợi ý các bước tiếp theo cho {project}',
     'chat_panel.starter_instructions': 'Cải thiện hướng dẫn cho agent',
     'model_menu.choose_ai_and_model': 'Chọn AI và model',
+    'reasoning_effort.choose': 'Chọn mức suy nghĩ',
+    'reasoning_effort.current': 'Suy nghĩ: {level}',
+    'reasoning_effort.label': 'Mức suy nghĩ',
+    'reasoning_effort.minimal': 'Tối thiểu',
+    'reasoning_effort.low': 'Thấp',
+    'reasoning_effort.medium': 'Trung bình',
+    'reasoning_effort.high': 'Cao',
+    'reasoning_effort.xhigh': 'Rất cao',
     'project_row.bypass_action': 'Dùng Bỏ qua quyền',
     'project_row.bypass_description':
         'AI sẽ chạy lệnh và sửa hoặc xoá file mà không hỏi bạn. Chỉ dùng khi bạn tin tưởng việc này và dự án.',
@@ -170,6 +178,8 @@ export const shellChatVietnamese: Record<string, string> = {
     'errors.agent.cli_unsupported': 'Chưa hỗ trợ CLI này.',
     'errors.agent.model_invalid': 'Tên model không hợp lệ.',
     'errors.agent.mode_invalid': 'Chế độ không hợp lệ.',
+    'errors.agent.reasoning_effort_invalid':
+        'Mức suy nghĩ của Codex không hợp lệ.',
     'errors.agent.workdir_failed': 'Không chuẩn bị được thư mục làm việc.',
     'errors.agent.stop_failed': 'Không dừng được lượt này.',
     'errors.chats.invalid': 'Dữ liệu cuộc trò chuyện không hợp lệ.',

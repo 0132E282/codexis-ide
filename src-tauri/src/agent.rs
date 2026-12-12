@@ -71,6 +71,8 @@ pub struct TurnOptions<'a> {
     /// The conversation to continue.
     pub session: Option<&'a str>,
     pub model: Option<&'a str>,
+    /// Codex reasoning effort selected in the chat composer.
+    pub reasoning_effort: Option<&'a str>,
     /// Execution mode of the selected CLI.
     pub mode: Option<&'a str>,
     /// More project folders the CLI may work in, next to the one it runs in.
@@ -88,6 +90,13 @@ impl TurnOptions<'_> {
     pub fn validate(&self, cli: CliKind) -> Result<(), &'static str> {
         if self.model.is_some_and(|name| !valid_model(name)) {
             return Err("agent.model_invalid");
+        }
+
+        if self.reasoning_effort.is_some_and(|effort| {
+            cli != CliKind::Codex
+                || !matches!(effort, "minimal" | "low" | "medium" | "high" | "xhigh")
+        }) {
+            return Err("agent.reasoning_effort_invalid");
         }
 
         if self.mode.is_some_and(|name| !valid_mode(cli, name)) {

@@ -19,11 +19,12 @@ import {
 import { ComposerTools } from '@/components/shell/chat/composer-tools';
 import { Inert } from '@/components/shell/chat/inert-button';
 import { ModelMenu } from '@/components/shell/chat/model-menu';
+import { ReasoningEffortMenu } from '@/components/shell/chat/reasoning-effort-menu';
 import { SuggestionList } from '@/components/shell/chat/suggestion-list';
 import { useCommandSuggestions } from '@/components/shell/chat/use-command-suggestions';
 import { Button } from '@/components/ui/button';
 import { referenceForPaste } from '@/lib/editor-copy';
-import type { AgentCli } from '@/lib/ide';
+import type { AgentCli, CodexReasoningEffort } from '@/lib/ide';
 import type { ToolEntry } from '@/lib/ide-tools';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
@@ -46,6 +47,8 @@ export const Composer = memo(function Composer({
     cli,
     model,
     onChoose,
+    reasoningEffort,
+    onReasoningEffortChange,
     onAddFiles,
     attachments,
     attachError,
@@ -70,6 +73,8 @@ export const Composer = memo(function Composer({
     cli: AgentCli;
     model: string | null;
     onChoose: (cli: AgentCli, model: string | null) => void;
+    reasoningEffort: CodexReasoningEffort;
+    onReasoningEffortChange: (effort: CodexReasoningEffort) => void;
     onAddFiles: () => void;
     attachments: Attachment[];
     attachError: string | null;
@@ -392,6 +397,13 @@ export const Composer = memo(function Composer({
                             model={model}
                             onChoose={onChoose}
                         />
+                        {cli === 'codex' && (
+                            <ReasoningEffortMenu
+                                busy={busy}
+                                value={reasoningEffort}
+                                onChange={onReasoningEffortChange}
+                            />
+                        )}
                         <Button
                             type="button"
                             variant="ghost"

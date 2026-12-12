@@ -67,6 +67,14 @@ export const shellChatEnglish: Record<string, string> = {
     'chat_panel.starter_next_steps': 'Suggest next steps for {project}',
     'chat_panel.starter_instructions': 'Improve the agent instructions',
     'model_menu.choose_ai_and_model': 'Choose AI and model',
+    'reasoning_effort.choose': 'Choose thinking effort',
+    'reasoning_effort.current': 'Thinking: {level}',
+    'reasoning_effort.label': 'Thinking effort',
+    'reasoning_effort.minimal': 'Minimal',
+    'reasoning_effort.low': 'Low',
+    'reasoning_effort.medium': 'Medium',
+    'reasoning_effort.high': 'High',
+    'reasoning_effort.xhigh': 'Extra high',
     'project_row.bypass_action': 'Use Bypass permissions',
     'project_row.bypass_description':
         'The AI will run commands and change or delete files without asking you. Use it only when you trust the task and the project.',
@@ -174,6 +182,8 @@ export const shellChatEnglish: Record<string, string> = {
     'errors.agent.cli_unsupported': 'This CLI is not supported yet.',
     'errors.agent.model_invalid': 'The model name is not valid.',
     'errors.agent.mode_invalid': 'The mode is not valid.',
+    'errors.agent.reasoning_effort_invalid':
+        'The Codex thinking level is not valid.',
     'errors.agent.workdir_failed': 'Could not prepare the working folder.',
     'errors.agent.stop_failed': 'Could not stop this turn.',
     'errors.chats.invalid': 'The conversation data is not valid.',

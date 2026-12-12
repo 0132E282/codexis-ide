@@ -32,6 +32,7 @@ fn arguments_carry_model_session_and_attached_prompt() {
     let options = TurnOptions {
         session: Some("c1"),
         model: Some("gemini-3.8-flash-low"),
+        reasoning_effort: None,
         mode: None,
         add_dirs: &[],
         blocked_dirs: &[],
@@ -63,6 +64,7 @@ fn execution_modes_use_their_cli_flags() {
         let args = AntigravityAgent.turn_args(&TurnOptions {
             session: None,
             model: None,
+            reasoning_effort: None,
             mode: Some(mode),
             add_dirs: &[],
             blocked_dirs: &[],

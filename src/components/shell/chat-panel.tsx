@@ -45,7 +45,12 @@ import { useResizableWidth } from '@/hooks/use-resizable-width';
 import { markChatActive } from '@/hooks/use-voice-preferences';
 import { findChoices } from '@/lib/choices-parser';
 import { pickFiles } from '@/lib/ide';
-import type { AgentCli, AgentSelection, Subagent } from '@/lib/ide';
+import type {
+    AgentCli,
+    AgentSelection,
+    CodexReasoningEffort,
+    Subagent,
+} from '@/lib/ide';
 import { ideSettings, SETTINGS_SAVED_EVENT } from '@/lib/ide-settings';
 import { t } from '@/lib/i18n';
 
@@ -244,6 +249,8 @@ export function ChatPanel({
     const [models, setModels] = useState<Partial<Record<AgentCli, string>>>({});
     const [ownModes, setModes] = useState(DEFAULT_MODES);
     const [ownAgentTeam, setAgentTeam] = useState(false);
+    const [reasoningEffort, setReasoningEffort] =
+        useState<CodexReasoningEffort>('medium');
     const [ownExtraRoots, setExtraRoots] = useState<string[]>([]);
     const modes = sharedOptions?.modes ?? ownModes;
     const mode = modes[cli];
@@ -346,6 +353,7 @@ export function ChatPanel({
         models,
         modes,
         agentTeam,
+        reasoningEffort,
         extraRoots,
         worktree,
         acceptsRemote,
@@ -616,6 +624,8 @@ export function ChatPanel({
             cli={cli}
             model={selectedModel}
             onChoose={chooseModel}
+            reasoningEffort={reasoningEffort}
+            onReasoningEffortChange={setReasoningEffort}
             onAddFiles={addFiles}
             attachments={attachments}
             attachError={attachError}

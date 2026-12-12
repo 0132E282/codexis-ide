@@ -25,6 +25,11 @@ impl AgentCli for CodexAgent {
             args.push(model.to_string());
         }
 
+        if let Some(effort) = options.reasoning_effort {
+            args.push("--config".to_string());
+            args.push(format!("model_reasoning_effort={effort}"));
+        }
+
         match options.mode {
             Some(mode @ ("read-only" | "workspace-write")) => {
                 args.push("--sandbox".to_string());

@@ -5,6 +5,7 @@ fn mode_args(mode: Option<&str>) -> Vec<String> {
     ClaudeAgent.turn_args(&TurnOptions {
         session: None,
         model: None,
+        reasoning_effort: None,
         mode,
         add_dirs: &[],
         blocked_dirs: &[],
@@ -18,6 +19,7 @@ fn claude_arguments_follow_the_documented_order() {
     let args = ClaudeAgent.turn_args(&TurnOptions {
         session: Some("s"),
         model: Some("opus"),
+        reasoning_effort: None,
         mode: Some(ASK_MODE),
         add_dirs: &dirs,
         blocked_dirs: &[],
@@ -61,6 +63,7 @@ fn blocked_dirs_become_deny_rules_and_a_prompt_note() {
     let args = ClaudeAgent.turn_args(&TurnOptions {
         session: None,
         model: None,
+        reasoning_effort: None,
         mode: None,
         add_dirs: &[],
         blocked_dirs: &blocked,
