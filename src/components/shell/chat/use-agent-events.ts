@@ -25,6 +25,7 @@ import { errorText, ide, onAgentEvent } from '@/lib/ide';
 import { ideProfiles } from '@/lib/ide-profiles';
 
 import { noteAgentFileEdit } from '@/lib/workbench-tabs';
+import { emitWorkspaceFilesChanged } from '@/lib/workspace-file-events';
 
 import { useEffect, type MutableRefObject } from 'react';
 
@@ -270,6 +271,10 @@ export function useAgentEvents(
                 // * After `result` the chat is free even if the CLI lingers; the `done` after it is ignored.
                 case 'result':
                 case 'done': {
+                    if (workspace.current !== null) {
+                        emitWorkspaceFilesChanged(workspace.current);
+                    }
+
                     runs.current.delete(runId);
                     runSessions.current.delete(runId);
                     working.current.clear();

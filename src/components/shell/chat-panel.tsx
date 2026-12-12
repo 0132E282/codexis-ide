@@ -3,6 +3,7 @@ import { ResizeHandle } from '@/components/ai-chat/resize-handle';
 import { ChatStartUsage } from '@/components/shell/chat/chat-start-usage';
 import { MessageList } from '@/components/shell/chat/message-list';
 import { ProjectRow } from '@/components/shell/chat/project-row';
+import { PermissionModeControl } from '@/components/shell/chat/permission-mode-control';
 import { Composer } from '@/components/shell/composer';
 import type { ContextUsage } from '@/components/shell/context-panel';
 import { Button } from '@/components/ui/button';
@@ -195,30 +196,53 @@ export function ChatPanel({
                     extraRoots={extraRoots}
                     onExtraRootsChange={setExtraRoots}
                     cli={cli}
-                    mode={mode}
                     onModeChange={(next) =>
                         setModes((current) => ({ ...current, [cli]: next }))
                     }
-                    agentTeam={agentTeam}
-                    onAgentTeamChange={setAgentTeam}
-                    worktree={worktree}
-                    onWorktreeChange={(enabled) => {
-                        userSelectedWorktree.current = true;
-                        setWorktree(enabled);
-                    }}
                 />
             ) : null,
         [
-            agentTeam,
             busy,
             cli,
             extraRoots,
-            mode,
             otherProjects,
             projectName,
             setExtraRoots,
             setModes,
             sharedOptions,
+        ],
+    );
+    const composerModeControl = useMemo(
+        () =>
+            sharedOptions === undefined ? (
+                <PermissionModeControl
+                    busy={busy}
+                    cli={cli}
+                    mode={mode}
+                    onModeChange={(next) =>
+                        setModes((current) => ({ ...current, [cli]: next }))
+                    }
+                    worktree={worktree}
+                    onWorktreeChange={(enabled) => {
+                        userSelectedWorktree.current = true;
+                        setWorktree(enabled);
+                    }}
+                    agentTeam={agentTeam}
+                    onAgentTeamChange={
+                        sharedOptions === undefined ? setAgentTeam : undefined
+                    }
+                />
+            ) : null,
+        [
+            busy,
+            cli,
+            agentTeam,
+            mode,
+            setAgentTeam,
+            setModes,
+            setWorktree,
+            sharedOptions,
+            userSelectedWorktree,
             worktree,
         ],
     );
@@ -227,6 +251,7 @@ export function ChatPanel({
             project={null}
             onClearProject={clearNoProject}
             topControls={composerControls}
+            modeControl={composerModeControl}
             focusRequest={focusRequest}
             value={text}
             onChange={setText}

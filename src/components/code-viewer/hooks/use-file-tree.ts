@@ -15,6 +15,7 @@ import { requestErrorMessage } from '@/lib/ai-error';
 import type { AiChatProposal } from '@/types';
 import { LIVE_REFRESH_MS } from '@/components/code-viewer/constants';
 import { buildTree, parentDirectories } from '@/components/code-viewer/tree';
+import { onWorkspaceFilesChanged } from '@/lib/workspace-file-events';
 
 /** * The project's file tree: the paths (GitHub or local), the AI's and git's change marks, the filter and which folders are open. */
 export function useFileTree({
@@ -304,6 +305,14 @@ export function useFileTree({
         forgetRequest(`tree.${repo}.${branch ?? ''}`);
         setReloads((count) => count + 1);
     }, [repo, branch]);
+
+    useEffect(() => {
+        if (localRoot === null) {
+            return;
+        }
+
+        return onWorkspaceFilesChanged(localRoot, reload);
+    }, [localRoot, reload]);
 
     /** Opens every folder above `path`, reading the ones not read yet, so the file shows in the tree. */
     const revealPath = useCallback(

@@ -333,15 +333,49 @@ export function useChatPanelModel({
             return;
         }
 
+        let previousScrollTop = list.scrollTop;
         const onScroll = () => {
-            followEnd.current =
+            const isNearBottom =
                 list.scrollHeight - list.scrollTop - list.clientHeight < 80;
+
+            // * Content may grow before a programmatic scroll event arrives.
+            if (list.scrollTop < previousScrollTop || isNearBottom) {
+                followEnd.current = isNearBottom;
+            }
+
+            previousScrollTop = list.scrollTop;
         };
+        let frame: number | null = null;
+        const observer = new ResizeObserver(() => {
+            if (!followEnd.current || frame !== null) {
+                return;
+            }
+
+            frame = requestAnimationFrame(() => {
+                frame = null;
+
+                if (followEnd.current) {
+                    list.scrollTo({ top: list.scrollHeight, behavior: 'auto' });
+                    previousScrollTop = list.scrollTop;
+                }
+            });
+        });
+
+        if (list.firstElementChild) {
+            observer.observe(list.firstElementChild);
+        }
 
         list.addEventListener('scroll', onScroll, { passive: true });
 
-        return () => list.removeEventListener('scroll', onScroll);
-    }, []);
+        return () => {
+            list.removeEventListener('scroll', onScroll);
+            observer.disconnect();
+
+            if (frame !== null) {
+                cancelAnimationFrame(frame);
+            }
+        };
+    }, [turns.length]);
 
     useEffect(() => {
         const list = bottom.current?.closest<HTMLElement>('[data-chat-scroll]');

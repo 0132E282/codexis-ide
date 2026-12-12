@@ -856,6 +856,7 @@ Ghi chú:
 Tóm tắt; mô hình quyền đầy đủ (chủ thể, hành động, tài nguyên, quy tắc, key lỗi) ở mục 6, sơ đồ ranh giới tin cậy ở mục 9.11.
 
 - **Workspace sandbox** (`workspace.rs`): chỉ nhận đường dẫn tương đối, làm sạch và kiểm tra trong root; chặn symlink ra ngoài, chặn file nằm trong danh sách cấm (ví dụ `.env`, khoá); giới hạn kích thước; ghi có kiểm tra băm mong đợi.
+- **Ảnh trong chat** (`commands/attachments.rs`): chỉ đọc PNG/JPEG/GIF/WebP trong dự án, thư mục tạm hoặc `~/.codex/generated_images`; thư mục generated-images không được là symlink. Đường dẫn ảnh phải còn nằm trong root được phép sau canonicalize và kích thước không vượt 25 MB. Liên kết ảnh mở popup; liên kết tài liệu dự án dùng viewer và sandbox hiện có.
 - **Dự án**: lệnh nhận `root` chỉ chấp nhận dự án đã lưu hoặc workspace đang mở (`workspace_for`); dự án thêm trong một lượt chat đi qua cùng cửa kiểm tra.
 - **Worktree**: lượt chat chạy trên nhánh `codexis/c<id>` trong bản sao ở thư mục dữ liệu app, dự án gốc không bị sửa; tên worktree chỉ gồm chữ, số, dấu gạch.
 - **Điện thoại**: WebSocket `ws://` (không mã hóa) với token ngẫu nhiên mỗi lần mở; tối đa 3 máy; chỉ tin `send` được xử lý. Chỉ dùng trên mạng tin cậy hoặc qua VPN.

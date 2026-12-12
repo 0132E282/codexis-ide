@@ -1,9 +1,6 @@
 import { Children, isValidElement, memo, useMemo } from 'react';
 import type { ReactNode } from 'react';
-import ReactMarkdown, {
-    defaultUrlTransform,
-    type Options,
-} from 'react-markdown';
+import ReactMarkdown, { type Options } from 'react-markdown';
 import type { Components, ExtraProps } from 'react-markdown';
 import rehypeRaw from 'rehype-raw';
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
@@ -18,20 +15,8 @@ import { parseChoices } from '@/lib/choices-parser';
 import { parseDiff } from '@/lib/diff-parser';
 import type { DiffRow } from '@/lib/diff-parser';
 import { cn } from '@/lib/utils';
-
-const ALLOWED_URL = /^(https?:|mailto:)/i;
-
-/** * Only http/https/mailto links survive; anything else (relative, javascript:, data:, irc:...) is dropped. */
-function transformUrl(url: string, key: string): string {
-    // * A picture path on this machine is shown through the backend (`LocalImage`), which only reads the project and temp folders.
-    if (key === 'src' && isLocalImagePath(url)) {
-        return url;
-    }
-
-    const safe = defaultUrlTransform(url);
-
-    return ALLOWED_URL.test(safe) ? safe : '';
-}
+import { MarkdownLink } from './markdown-link';
+import { transformMarkdownUrl } from '@/lib/markdown-links';
 
 const LANGUAGE_CLASS = /(?:^|\s)language-([^\s]+)/;
 const META_TITLE = /(?:title|file|path)=(?:"([^"]*)"|'([^']*)'|(\S+))/;
@@ -165,15 +150,7 @@ const baseComponents: Components = {
         <hr className={cn('my-4 border-border', className)} {...props} />
     ),
     a: ({ node: _node, className, ...props }) => (
-        <a
-            className={cn(
-                'font-medium break-all text-primary underline underline-offset-2 hover:opacity-80',
-                className,
-            )}
-            target="_blank"
-            rel="noreferrer noopener"
-            {...props}
-        />
+        <MarkdownLink className={className} {...props} />
     ),
     // * Remote images would auto-load (tracking/leaks): show the alt text as a plain link instead.
     img: ({ node: _node, src, alt }) =>
@@ -361,7 +338,7 @@ export const MarkdownContent = memo(function MarkdownContent({
             <ReactMarkdown
                 remarkPlugins={[remarkGfm]}
                 rehypePlugins={html ? HTML_PLUGINS : NO_PLUGINS}
-                urlTransform={transformUrl}
+                urlTransform={transformMarkdownUrl}
                 components={components}
             >
                 {content}

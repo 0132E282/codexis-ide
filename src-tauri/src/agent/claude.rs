@@ -129,6 +129,10 @@ impl AgentCli for ClaudeAgent {
     }
 
     fn parse_line(&self, line: &str) -> Vec<Event> {
+        self.parse_line_with_model(line, None)
+    }
+
+    fn parse_line_with_model(&self, line: &str, selected_model: Option<&str>) -> Vec<Event> {
         let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
             return Vec::new();
         };
@@ -254,7 +258,7 @@ impl AgentCli for ClaudeAgent {
                 .map(super::provider_failure)
                 .into_iter()
                 .collect(),
-            Some("result") => context_event(&value).into_iter().collect(),
+            Some("result") => context_event(&value, selected_model).into_iter().collect(),
             _ => Vec::new(),
         }
     }
@@ -527,13 +531,66 @@ fn subagent_started(part: &serde_json::Value) -> Event {
         .to_string(),
     )
 }
+fn model_family(model: &str) -> Option<&'static str> {
+    let model = model.to_ascii_lowercase();
+    let model = model.split('[').next().unwrap_or(&model);
+    let name = model.strip_prefix("claude-").unwrap_or(model);
+    let family = name.split('-').next()?;
+
+    match family {
+        "opus" | "sonnet" | "haiku" | "fable" => Some(family),
+        _ => None,
+    }
+}
+
+fn model_usage_for_selection<'a>(
+    model_usages: &'a serde_json::Map<String, serde_json::Value>,
+    selected_model: Option<&str>,
+) -> Option<(&'a str, &'a serde_json::Value)> {
+    let entries: Vec<_> = model_usages.iter().collect();
+
+    if let Some(selected_model) = selected_model.filter(|model| !model.is_empty()) {
+        let selected_family = model_family(selected_model);
+        let matching: Vec<_> = entries
+            .iter()
+            .filter(|(name, usage)| {
+                let canonical = usage["canonicalModel"].as_str();
+                name.eq_ignore_ascii_case(selected_model)
+                    || canonical.is_some_and(|model| model.eq_ignore_ascii_case(selected_model))
+                    || selected_family.is_some_and(|family| {
+                        model_family(name) == Some(family)
+                            || canonical.is_some_and(|model| model_family(model) == Some(family))
+                    })
+            })
+            .collect();
+
+        if let [entry] = matching.as_slice() {
+            return Some((entry.0.as_str(), entry.1));
+        }
+    }
+
+    if selected_model.is_none() {
+        if let [entry] = entries.as_slice() {
+            return Some((entry.0.as_str(), entry.1));
+        }
+    }
+
+    None
+}
+
 /// The context level after a turn, from its `result` line.
 ///
-/// `result.usage` and `modelUsage` add up every model call of the turn, so they would overstate the context. The last call alone is `usage.iterations[-1]` (the `usage` of the last `assistant` message); `modelUsage.<model>.contextWindow` gives the window `[đã kiểm: claude 2.1.319]`.
-fn context_event(result: &serde_json::Value) -> Option<Event> {
+/// `result.usage` and `modelUsage` add up every model call of the turn, so they would overstate the context. The last call alone is `usage.iterations[-1]` (the `usage` of the last `assistant` message); `modelUsage.<model>.contextWindow` gives the window `[đã kiểm: claude 2.1.319]`. When more than one model is reported, the selected model identifies the matching window; ambiguous maps keep the window unknown.
+fn context_event(result: &serde_json::Value, selected_model: Option<&str>) -> Option<Event> {
     let last_call = result["usage"]["iterations"].as_array()?.last()?;
-    let (model, model_usage) = result["modelUsage"].as_object()?.iter().next()?;
-    let window = model_usage["contextWindow"].as_u64();
+    let model_usage = result["modelUsage"].as_object();
+    let selected_usage = model_usage
+        .and_then(|model_usages| model_usage_for_selection(model_usages, selected_model));
+    let model = selected_usage
+        .map(|(name, _)| name)
+        .or(selected_model)
+        .unwrap_or_default();
+    let window = selected_usage.and_then(|(_, usage)| usage["contextWindow"].as_u64());
     let context = ContextUsage::from_usage(CliKind::Claude, model, last_call, window)?;
 
     serde_json::to_string(&context).ok().map(Event::Context)

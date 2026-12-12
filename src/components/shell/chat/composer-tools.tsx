@@ -43,7 +43,7 @@ export function ComposerTools({
                     </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start">
-                    <DropdownMenuItem onSelect={onAddFiles}>
+                    <DropdownMenuItem disabled={busy} onSelect={onAddFiles}>
                         <Plus aria-hidden="true" />
                         {t('composer_tools.add_file')}
                     </DropdownMenuItem>

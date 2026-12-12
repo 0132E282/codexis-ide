@@ -138,7 +138,11 @@ export const TurnView = memo(function TurnView({
         }),
         [interactive, followUp, onChoose, choicesInPopup],
     );
-    const typed = useTypewriter(turn.answer, turn.restored !== true);
+    const hasSteps = (turn.steps?.length ?? 0) > 0;
+    const typed = useTypewriter(
+        hasSteps ? '' : turn.answer,
+        turn.restored !== true && !hasSteps,
+    );
     const { text, files } = splitPrompt(turn.prompt);
     const waiting = turn.permissions?.[0];
     const hitLimit = LIMIT_PATTERN.test(turn.error ?? '');
@@ -174,6 +178,7 @@ export const TurnView = memo(function TurnView({
                 <TurnSteps
                     steps={turn.steps}
                     running={turn.running}
+                    animateText={turn.restored !== true}
                     changed={turn.changed}
                     choices={choices}
                     projectName={projectName}

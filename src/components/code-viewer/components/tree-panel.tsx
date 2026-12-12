@@ -1,5 +1,6 @@
 import type { FileActions } from '@/components/ai-chat/file-context-menu';
 import { LoadingRows } from '@/components/ai-chat/loading-rows';
+import { ResizeHandle } from '@/components/ai-chat/resize-handle';
 import { TreeItems } from '@/components/code-viewer/components/tree-items';
 import type { TreeNode } from '@/components/code-viewer/types/tree';
 import { Button } from '@/components/ui/button';
@@ -228,6 +229,16 @@ export function TreePanel({
                       : 'ml-auto border-l',
             )}
         >
+            {hasAdjacentPanel && (
+                <ResizeHandle
+                    label={t('tree_panel.resize_file_tree')}
+                    className={cn(
+                        'w-2 translate-x-0',
+                        onLeft && 'right-0 left-auto',
+                    )}
+                    {...treeWidth.handleProps}
+                />
+            )}
             <div
                 role="toolbar"
                 aria-label={t('tree_panel.tools')}

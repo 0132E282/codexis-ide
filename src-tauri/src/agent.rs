@@ -151,6 +151,11 @@ pub trait AgentCli: Sync {
     /// Events carried by one output line of the CLI (empty for lines the chat does not show).
     fn parse_line(&self, line: &str) -> Vec<Event>;
 
+    /// Events carried by one output line when the caller knows the selected model.
+    fn parse_line_with_model(&self, line: &str, _model: Option<&str>) -> Vec<Event> {
+        self.parse_line(line)
+    }
+
     /// Whether the CLI prints its whole answer as one document at the end (not one JSON object per line): the output is then read to its end and given to [`AgentCli::parse_output`].
     fn prints_whole_output(&self) -> bool {
         false
@@ -449,7 +454,7 @@ impl TurnRequest<'_> {
                 observer.background(&change);
             }
 
-            for event in self.cli.parse_line(line) {
+            for event in self.cli.parse_line_with_model(line, self.options.model) {
                 if filter.admit(&event) {
                     // * Remembered before the chat is told, so its answer cannot arrive first.
                     if let (Some(responder), Event::Permission(json)) = (self.responder, &event) {

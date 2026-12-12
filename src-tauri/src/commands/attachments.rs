@@ -77,7 +77,7 @@ pub fn attachment_read(app: AppHandle, path: String) -> Result<tauri::ipc::Respo
         .map_err(|error| error.to_string())
 }
 
-/// Bytes of a picture the AI saved to disk (the project, including `.playwright-mcp`, or a temp folder) so the chat can show it; any other path is refused.
+/// Bytes of a picture in the project, temporary folders or Codex's generated-image folder.
 #[tauri::command]
 pub fn chat_image_read(
     state: State<AppState>,
@@ -85,14 +85,26 @@ pub fn chat_image_read(
     path: String,
 ) -> Result<tauri::ipc::Response, String> {
     let project = state.workspace_for(root.as_deref())?.root().to_path_buf();
+    let generated_images = std::env::var_os("HOME")
+        .filter(|home| !home.is_empty())
+        .and_then(|home| generated_images_root(Path::new(&home)));
     let roots: Vec<PathBuf> = [project.clone(), std::env::temp_dir(), PathBuf::from("/tmp")]
         .iter()
         .filter_map(|dir| std::fs::canonicalize(dir).ok())
+        .chain(generated_images)
         .collect();
 
     attachments::read_image(&roots, &project, Path::new(&path))
         .map(tauri::ipc::Response::new)
         .map_err(|error| error.to_string())
+}
+
+fn generated_images_root(home: &Path) -> Option<PathBuf> {
+    let generated = home.join(".codex/generated_images");
+    if !std::fs::symlink_metadata(&generated).ok()?.is_dir() {
+        return None;
+    }
+    std::fs::canonicalize(generated).ok()
 }
 
 /// At most `limit` bytes of `text`, cut on a character boundary.

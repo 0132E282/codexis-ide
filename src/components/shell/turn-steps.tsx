@@ -1,5 +1,5 @@
 import { ChevronRight } from 'lucide-react';
-import { memo, useMemo, useState } from 'react';
+import { memo, useContext, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { ChoiceHandlers } from '@/components/ai-chat/choice-card';
 import { ChatImage } from '@/components/ai-chat/chat-image';
@@ -7,17 +7,19 @@ import { MarkdownContent } from '@/components/ai-chat/markdown-content';
 import { ChangedFilesCard } from '@/components/shell/changed-files-card';
 import { UnifiedDiff } from '@/components/ai-chat/unified-diff';
 import { CLI_ICONS, CLIS } from '@/components/shell/chat/cli-options';
+import {
+    ActivityIcon,
+    getActivitySummary,
+    isSkillInvocation,
+} from '@/components/shell/chat/activity-icon';
 import type { AgentCli, ChangedFile, Step } from '@/lib/ide';
+import { useTypewriter } from '@/hooks/use-typewriter';
 import { cn } from '@/lib/utils';
+import { t } from '@/lib/i18n';
+import { ProjectRootContext } from '@/contexts/project-root-context';
+import { collectAgentChangedFiles } from '@/lib/agent-changed-files';
 
 type ToolStep = Extract<Step, { kind: 'tool' }>;
-
-const DOT_CLASS = {
-    text: 'bg-muted-foreground/60',
-    running: 'animate-pulse bg-amber-400 motion-reduce:animate-none',
-    ok: 'bg-emerald-500',
-    error: 'bg-[#d9573f]',
-} as const;
 
 const SHELL_TOKEN = /("[^"]*"|'[^']*'|\s+|&&|\|\||[|;<>&]+|[^\s|;<>&"']+)/g;
 
@@ -59,11 +61,16 @@ function ShellCommand({ command }: { command: string }) {
 
 function ToolRow({ label, children }: { label: string; children: ReactNode }) {
     return (
-        <div className="flex gap-3 px-3 py-2 [&:not(:first-child)]:border-t">
-            <span className="w-8 shrink-0 pt-0.5 font-mono text-xs text-muted-foreground">
+        <div
+            className={cn(
+                'grid min-w-0 grid-cols-[2rem_minmax(0,1fr)] gap-3 px-3 py-2 [&:not(:first-child)]:border-t',
+                label === 'OUT' && 'rounded-sm bg-muted/40',
+            )}
+        >
+            <span className="pt-0.5 font-mono text-xs tracking-wide text-muted-foreground">
                 {label}
             </span>
-            <pre className="max-h-40 min-w-0 flex-1 overflow-auto font-mono text-xs/5 break-all whitespace-pre-wrap">
+            <pre className="max-h-40 min-w-0 overflow-auto font-mono text-xs/5 text-foreground/90 break-words whitespace-pre-wrap [overflow-wrap:anywhere]">
                 {children}
             </pre>
         </div>
@@ -73,65 +80,96 @@ function ToolRow({ label, children }: { label: string; children: ReactNode }) {
 const ToolView = memo(function ToolView({ step }: { step: ToolStep }) {
     const [toggled, setToggled] = useState<boolean | null>(null);
     const open = toggled ?? step.status === 'error';
-    const summary = step.description || step.input;
+    const summary = getActivitySummary(step);
+    const isSkill = isSkillInvocation(step);
     const hasDetail =
+        (step.images?.length ?? 0) > 0 ||
         step.change !== undefined ||
-        step.input !== '' ||
-        (step.output !== null && step.output !== '');
+        (!isSkill &&
+            (step.input !== '' ||
+                (step.output !== null && step.output !== '')));
 
     return (
-        <div className="min-w-0">
+        <div className="min-w-0 leading-5">
             <button
                 type="button"
+                title={summary}
                 aria-expanded={open}
                 disabled={!hasDetail}
                 onClick={() => setToggled(!open)}
-                className="flex w-full min-w-0 items-baseline gap-2 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                className={cn(
+                    'flex w-full max-w-full min-w-0 items-center gap-2 rounded-sm px-2 py-1 text-left text-sm text-muted-foreground transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                    open && 'bg-muted/60',
+                    step.status === 'error' && 'text-destructive',
+                )}
             >
+                <ActivityIcon step={step} />
+                <span className="truncate">{summary}</span>
+                {step.status === 'error' && (
+                    <span className="shrink-0 text-xs">
+                        {t('tool_activity.failed')}
+                    </span>
+                )}
                 <ChevronRight
                     aria-hidden="true"
                     className={cn(
-                        'size-3.5 shrink-0 translate-y-0.5 text-muted-foreground transition-transform duration-150 ease-out motion-reduce:transition-none',
+                        'size-3 shrink-0 transition-transform duration-150 ease-out motion-reduce:transition-none',
                         open && 'rotate-90',
                         !hasDetail && 'invisible',
                     )}
                 />
-                <span className="shrink-0 font-semibold">{step.name}</span>
-                <span className="truncate text-muted-foreground">
-                    {summary}
-                </span>
             </button>
-            {step.images?.map((source, index) => (
-                <ChatImage key={index} src={source} alt={step.name} />
-            ))}
-            {open && hasDetail && (
-                <div className="mt-2 animate-in overflow-hidden rounded-lg border bg-card duration-150 ease-out fade-in slide-in-from-top-1 motion-reduce:animate-none">
-                    {step.change !== undefined ? (
-                        <div className="max-h-72 overflow-auto">
-                            {step.input !== '' && (
-                                <p className="border-b px-3 py-1.5 font-mono text-xs text-muted-foreground">
-                                    {step.input}
+            {hasDetail && (
+                <div
+                    aria-hidden={!open}
+                    inert={!open}
+                    className={cn(
+                        'grid overflow-hidden transition-[grid-template-rows,opacity,transform] duration-200 ease-out motion-reduce:transition-none',
+                        open
+                            ? 'grid-rows-[1fr] translate-y-0 opacity-100'
+                            : 'pointer-events-none grid-rows-[0fr] -translate-y-1 opacity-0',
+                    )}
+                >
+                    <div className="min-h-0 overflow-hidden">
+                        <div className="mt-1 ml-[1.875rem] border-l pl-3">
+                            {step.name !== 'Bash' && (
+                                <p className="px-3 py-1 font-mono text-xs text-muted-foreground">
+                                    {step.name}
                                 </p>
                             )}
-                            <UnifiedDiff
-                                before={step.change.before}
-                                after={step.change.after}
-                            />
-                        </div>
-                    ) : (
-                        step.input !== '' && (
-                            <ToolRow label="IN">
-                                {step.name === 'Bash' ? (
-                                    <ShellCommand command={step.input} />
-                                ) : (
-                                    step.input
+                            {step.change !== undefined ? (
+                                <div className="max-h-72 overflow-auto">
+                                    {step.input !== '' && (
+                                        <p className="border-b px-3 py-1.5 font-mono text-xs text-muted-foreground">
+                                            {step.input}
+                                        </p>
+                                    )}
+                                    <UnifiedDiff
+                                        before={step.change.before}
+                                        after={step.change.after}
+                                    />
+                                </div>
+                            ) : (
+                                !isSkill &&
+                                step.input !== '' && (
+                                    <ToolRow label="IN">
+                                        {step.name === 'Bash' ? (
+                                            <ShellCommand
+                                                command={step.input}
+                                            />
+                                        ) : (
+                                            step.input
+                                        )}
+                                    </ToolRow>
+                                )
+                            )}
+                            {!isSkill &&
+                                step.output !== null &&
+                                step.output !== '' && (
+                                    <ToolRow label="OUT">{step.output}</ToolRow>
                                 )}
-                            </ToolRow>
-                        )
-                    )}
-                    {step.output !== null && step.output !== '' && (
-                        <ToolRow label="OUT">{step.output}</ToolRow>
-                    )}
+                        </div>
+                    </div>
                 </div>
             )}
         </div>
@@ -149,20 +187,61 @@ function SpeakerLabel({ cli }: { cli: AgentCli }) {
     );
 }
 
-const MEMORY_FILE = /\/\.claude\/projects\/[^/]+\/memory\//;
+function revealSteps(steps: Step[], revealedCharacters: number): Step[] {
+    const visible: Step[] = [];
+    let remaining = revealedCharacters;
 
-function editedFiles(steps: Step[]): string[] {
-    const paths = steps.flatMap((step) =>
-        step.kind === 'tool' &&
-        step.change !== undefined &&
-        step.status !== 'error' &&
-        step.input !== '' &&
-        !MEMORY_FILE.test(step.input)
-            ? [step.input]
-            : [],
+    for (const step of steps) {
+        if (step.kind !== 'text') {
+            visible.push(step);
+
+            continue;
+        }
+
+        const shown = Math.min(step.text.length, remaining);
+
+        if (shown === 0 && step.text.length > 0) {
+            break;
+        }
+
+        visible.push(
+            shown === step.text.length
+                ? step
+                : { ...step, text: step.text.slice(0, shown) },
+        );
+        remaining -= shown;
+
+        if (shown < step.text.length) {
+            break;
+        }
+    }
+
+    return visible;
+}
+
+type ToolImage = { id: string; source: string; alt: string };
+
+function ToolImageGallery({ images }: { images: ToolImage[] }) {
+    if (images.length === 0) {
+        return null;
+    }
+
+    return (
+        <div className="flex min-w-0 flex-nowrap items-start gap-2 overflow-x-auto">
+            {images.map((image) => (
+                <ChatImage
+                    key={image.id}
+                    src={image.source}
+                    alt={image.alt}
+                    className={
+                        images.length > 1
+                            ? 'my-0 min-w-0 shrink-0 basis-[calc(50%-0.25rem)] grow-0'
+                            : undefined
+                    }
+                />
+            ))}
+        </div>
     );
-
-    return [...new Set(paths)];
 }
 
 export const TurnSteps = memo(function TurnSteps({
@@ -171,6 +250,7 @@ export const TurnSteps = memo(function TurnSteps({
     changed,
     choices,
     projectName = '',
+    animateText = false,
 }: {
     steps: Step[];
     running: boolean;
@@ -178,66 +258,90 @@ export const TurnSteps = memo(function TurnSteps({
     choices: ChoiceHandlers;
     projectName?: string;
     waitingSubagentCount?: number;
+    animateText?: boolean;
 }) {
-    const last = steps[steps.length - 1];
-    const result = !running && last?.kind === 'text' ? last.text : null;
-    const edited = useMemo<ChangedFile[]>(
+    const root = useContext(ProjectRootContext);
+    const text = useMemo(
         () =>
-            running
-                ? []
-                : (changed ??
-                  editedFiles(steps).map((path) => ({
-                      path,
-                      status: 'M',
-                      added: null,
-                      removed: null,
-                  }))),
-        [running, changed, steps],
+            steps
+                .filter((step) => step.kind === 'text')
+                .map((step) => step.text)
+                .join(''),
+        [steps],
     );
-    const timeline = result === null ? steps : steps.slice(0, -1);
+    const revealed = useTypewriter(text, animateText);
+    const visibleSteps = useMemo(
+        () =>
+            revealed.length === text.length
+                ? steps
+                : revealSteps(steps, revealed.length),
+        [steps, revealed.length, text.length],
+    );
+    const last = visibleSteps[visibleSteps.length - 1];
+    const result =
+        !running &&
+        visibleSteps.length === steps.length &&
+        last?.kind === 'text'
+            ? last.text
+            : null;
+    const edited = useMemo<ChangedFile[]>(
+        () => (running ? [] : collectAgentChangedFiles(steps, changed, root)),
+        [running, changed, steps, root],
+    );
+    const timeline = result === null ? visibleSteps : visibleSteps.slice(0, -1);
+    const images = useMemo<ToolImage[]>(
+        () =>
+            timeline.flatMap((step) =>
+                step.kind === 'tool'
+                    ? (step.images ?? []).map((source, index) => ({
+                          id: `${step.id}:${index}`,
+                          source,
+                          alt: step.name,
+                      }))
+                    : [],
+            ),
+        [timeline],
+    );
 
     return (
         <div className="min-w-0 space-y-3">
             {timeline.length > 0 && (
-                <ol className="relative min-w-0 space-y-3 pl-6 before:absolute before:top-2 before:bottom-2 before:left-[5px] before:w-px before:bg-border">
-                    {timeline.map((step, index) => {
-                        const dot =
-                            step.kind === 'text' || step.kind === 'speaker'
-                                ? 'text'
-                                : step.status;
-
-                        return (
-                            <li key={index} className="relative min-w-0">
-                                <span
-                                    aria-hidden="true"
-                                    className={cn(
-                                        'absolute top-2 -left-6 size-[11px] rounded-full ring-4 ring-background',
-                                        DOT_CLASS[dot],
-                                    )}
-                                />
-                                {step.kind === 'speaker' ? (
-                                    <SpeakerLabel cli={step.cli} />
-                                ) : step.kind === 'text' ? (
-                                    <div className="min-w-0 break-words [overflow-wrap:anywhere]">
-                                        <MarkdownContent
-                                            content={step.text}
-                                            choices={choices}
-                                        />
-                                    </div>
-                                ) : (
-                                    <ToolView step={step} />
-                                )}
-                            </li>
-                        );
-                    })}
+                <ol className="min-w-0 space-y-1">
+                    {timeline.map((step, index) => (
+                        <li
+                            key={
+                                step.kind === 'tool'
+                                    ? step.id
+                                    : `${step.kind}:${index}`
+                            }
+                            className={cn(
+                                'min-w-0',
+                                step.kind === 'text' && 'py-2',
+                            )}
+                        >
+                            {step.kind === 'speaker' ? (
+                                <SpeakerLabel cli={step.cli} />
+                            ) : step.kind === 'text' ? (
+                                <div className="min-w-0 break-words [overflow-wrap:anywhere]">
+                                    <MarkdownContent
+                                        content={step.text}
+                                        choices={choices}
+                                    />
+                                </div>
+                            ) : (
+                                <ToolView step={step} />
+                            )}
+                        </li>
+                    ))}
                 </ol>
             )}
+            <ToolImageGallery images={images} />
             {result !== null && (
                 <div className="min-w-0 break-words [overflow-wrap:anywhere]">
                     <MarkdownContent content={result} choices={choices} />
                 </div>
             )}
-            {edited.length > 0 && (
+            {revealed.length === text.length && edited.length > 0 && (
                 <ChangedFilesCard
                     files={edited}
                     steps={steps}

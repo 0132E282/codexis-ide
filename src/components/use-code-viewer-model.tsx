@@ -324,7 +324,12 @@ export function useCodeViewerModel({
     const fileActions: FileActions = useMemo(
         () => ({
             copy: (path) => {
-                void copyPath(path);
+                const isAbsolute = /^(?:[/\\]|[a-z]:[/\\])/i.test(path);
+                void copyPath(
+                    localRoot !== null && !isAbsolute
+                        ? `${localRoot.replace(/[/\\]+$/, '')}/${path.replace(/^\.\//, '')}`
+                        : path,
+                );
             },
             copyName: (path) => {
                 void copyPath(path.split('/').pop() ?? path);

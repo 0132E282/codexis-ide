@@ -58,7 +58,7 @@ export function TurnActivity({
     );
     return (
         <div
-            className="min-w-0 space-y-1 text-sm text-muted-foreground"
+            className="min-w-0 space-y-1 text-sm leading-[2] text-muted-foreground"
             data-testid="turn-activity"
         >
             <div role="status" className="flex items-center gap-2">
@@ -79,7 +79,7 @@ export function TurnActivity({
             </div>
             {currentTool?.kind === 'tool' &&
                 (currentTool.description || currentTool.input) && (
-                    <p className="max-h-20 overflow-auto pl-6 font-mono text-xs whitespace-pre-wrap break-words">
+                    <p className="max-h-20 overflow-auto pl-6 font-mono text-xs leading-[2] whitespace-pre-wrap break-words">
                         {currentTool.description || currentTool.input}
                     </p>
                 )}

@@ -36,6 +36,7 @@ export const Composer = memo(function Composer({
     project,
     onClearProject,
     topControls,
+    modeControl,
     focusRequest,
     value,
     onChange,
@@ -60,6 +61,7 @@ export const Composer = memo(function Composer({
     project: string | null;
     onClearProject: () => void;
     topControls?: ReactNode;
+    modeControl?: ReactNode;
     focusRequest?: number;
     value: string;
     onChange: (value: string) => void;
@@ -385,6 +387,7 @@ export const Composer = memo(function Composer({
                             <Plus aria-hidden="true" />
                         </Inert>
                     )}
+                    {modeControl}
                     <span className="ml-auto flex max-w-full min-w-0 flex-wrap items-center justify-end gap-1">
                         <ModelMenu
                             busy={busy}
@@ -456,7 +459,7 @@ export const Composer = memo(function Composer({
                         >
                             <Mic aria-hidden="true" />
                         </Button>
-                        {busy && (
+                        {busy ? (
                             <Button
                                 type="button"
                                 variant="outline"
@@ -471,16 +474,17 @@ export const Composer = memo(function Composer({
                                     className="size-3.5 fill-current"
                                 />
                             </Button>
+                        ) : (
+                            <Button
+                                type="submit"
+                                size="icon-sm"
+                                disabled={!canSend}
+                                aria-label={t('common.send')}
+                                className="rounded-full transition-[color,background-color,opacity,transform] duration-150 ease-out active:scale-95 motion-reduce:transition-none motion-reduce:active:scale-100"
+                            >
+                                <ArrowUp aria-hidden="true" />
+                            </Button>
                         )}
-                        <Button
-                            type="submit"
-                            size="icon-sm"
-                            disabled={!canSend}
-                            aria-label={t('common.send')}
-                            className="rounded-full transition-[color,background-color,opacity,transform] duration-150 ease-out active:scale-95 motion-reduce:transition-none motion-reduce:active:scale-100"
-                        >
-                            <ArrowUp aria-hidden="true" />
-                        </Button>
                     </span>
                 </div>
             </div>

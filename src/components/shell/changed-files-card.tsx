@@ -1,7 +1,8 @@
-import { FileDiff, HardDrive, Play, Undo2 } from 'lucide-react';
+import { FileDiff, HardDrive, Loader2, Play, Undo2 } from 'lucide-react';
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { FileIcon } from '@/components/ai-chat/file-icon';
+import { LocalImage, isLocalImagePath } from '@/components/ai-chat/chat-image';
 import { UnifiedDiff } from '@/components/ai-chat/unified-diff';
 import { Button } from '@/components/ui/button';
 import { ChangesViewerContext } from '@/contexts/changes-viewer-context';
@@ -15,6 +16,8 @@ import { ide, onTerminalData, onTerminalExit } from '@/lib/ide';
 import type { ChangedFile, Step } from '@/lib/ide';
 import { findRunnableCommands } from '@/lib/runnable-files';
 import type { ProjectFileReader, RunnableCommand } from '@/lib/runnable-files';
+import { cn } from '@/lib/utils';
+import { emitWorkspaceFilesChanged } from '@/lib/workspace-file-events';
 
 const WORKTREE_PREFIX = /^.*\/worktrees\/[^/]+\/[^/]+\//;
 
@@ -261,13 +264,30 @@ export function ChangedFilesCard({
     projectName: string;
 }) {
     const [reviewingPaths, setReviewingPaths] = useState<string[]>([]);
-    const [reverted, setReverted] = useState(false);
+    const [revertedPaths, setRevertedPaths] = useState<Set<string>>(
+        () => new Set(),
+    );
     const [busy, setBusy] = useState(false);
+    const [busyPath, setBusyPath] = useState<string | null>(null);
     const { confirm, dialog } = useConfirm();
     const changesViewer = useContext(ChangesViewerContext);
     const root = useContext(ProjectRootContext);
     const changes = useMemo(() => changesByPath(steps), [steps]);
-    const runnableCommands = useRunnableCommands(files, root);
+    const remainingFiles = files.filter(
+        (file) => !revertedPaths.has(file.path),
+    );
+    const runnableCommands = useRunnableCommands(remainingFiles, root);
+
+    const markReverted = (filePath: string) =>
+        setRevertedPaths((current) => new Set(current).add(filePath));
+
+    const refreshFileViews = () => {
+        invalidateAiChatCache('file.local:');
+
+        if (root !== undefined) {
+            emitWorkspaceFilesChanged(root);
+        }
+    };
 
     const toggleReview = (filePath: string) =>
         setReviewingPaths((current) =>
@@ -281,7 +301,7 @@ export function ChangedFilesCard({
             !(await confirm({
                 title: t('local_changes.discard_changes'),
                 description: t('changed_files.discard_all', {
-                    count: files.length,
+                    count: remainingFiles.length,
                 }),
                 action: t('local_changes.discard'),
             }))
@@ -290,16 +310,17 @@ export function ChangedFilesCard({
         }
 
         setBusy(true);
+        let revertedFileCount = 0;
 
         try {
-            for (const file of files) {
+            for (const file of remainingFiles) {
                 await api.post('/ai-chat/local/discard', {
                     path: file.path,
                     root,
                 });
+                markReverted(file.path);
+                revertedFileCount += 1;
             }
-            invalidateAiChatCache('file.local:');
-            setReverted(true);
             toast.success(t('changed_files.discarded'));
         } catch (caught) {
             toast.error(
@@ -309,7 +330,48 @@ export function ChangedFilesCard({
                 ),
             );
         } finally {
+            if (revertedFileCount > 0) {
+                refreshFileViews();
+            }
+
             setBusy(false);
+        }
+    };
+
+    const undoFile = async (file: ChangedFile) => {
+        const path = file.path.replace(WORKTREE_PREFIX, '');
+
+        if (
+            !(await confirm({
+                title: t('local_changes.discard_changes'),
+                description: t('local_changes.discard_all_changes_to', {
+                    path,
+                }),
+                action: t('local_changes.discard'),
+            }))
+        ) {
+            return;
+        }
+
+        setBusyPath(file.path);
+
+        try {
+            await api.post('/ai-chat/local/discard', {
+                path: file.path,
+                root,
+            });
+            markReverted(file.path);
+            refreshFileViews();
+            toast.success(t('local_changes.discarded_path', { path }));
+        } catch (caught) {
+            toast.error(
+                requestErrorMessage(
+                    caught,
+                    t('local_changes.could_not_discard_changes'),
+                ),
+            );
+        } finally {
+            setBusyPath(null);
         }
     };
 
@@ -341,13 +403,13 @@ export function ChangedFilesCard({
                         <FileDiff aria-hidden="true" />
                     </Button>
                 )}
-                {!reverted && (
+                {remainingFiles.length > 0 && (
                     <Button
                         type="button"
                         size="icon-xs"
                         variant="ghost"
                         className="shrink-0"
-                        disabled={busy}
+                        disabled={busy || busyPath !== null}
                         aria-label={t('local_changes.discard')}
                         title={t('local_changes.discard')}
                         onClick={() => void undo()}
@@ -364,34 +426,85 @@ export function ChangedFilesCard({
                         STATUS_KEY[file.status as keyof typeof STATUS_KEY] ??
                         STATUS_KEY.M;
                     const isReviewing = reviewingPaths.includes(file.path);
+                    const isReverted = revertedPaths.has(file.path);
+                    const isImage = isLocalImagePath(file.path);
+                    const Header = isImage ? 'div' : 'button';
 
                     return (
                         <li
                             key={file.path}
                             className="min-w-0 overflow-hidden rounded-md border bg-background"
                         >
-                            <button
-                                type="button"
-                                className="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left outline-none transition-colors duration-150 hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset motion-reduce:transition-none"
-                                aria-expanded={isReviewing}
-                                aria-label={`${t('changed_files.review')}: ${path}`}
-                                onClick={() => toggleReview(file.path)}
-                            >
-                                <FileIcon
-                                    name={path.split('/').pop() ?? path}
-                                    className="size-4 shrink-0"
-                                />
-                                <span className="min-w-0 flex-1 truncate font-mono text-xs">
-                                    {path}
-                                </span>
-                                <span className="shrink-0 text-xs text-muted-foreground">
-                                    {t(status)} ·{' '}
-                                    {reverted
-                                        ? t('changed_files.reverted')
-                                        : t('changed_files.applied')}
-                                </span>
-                            </button>
-                            {isReviewing && (
+                            <div className="flex min-w-0 items-center">
+                                <Header
+                                    type={isImage ? undefined : 'button'}
+                                    className={cn(
+                                        'flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left',
+                                        !isImage &&
+                                            'cursor-pointer outline-none transition-colors duration-150 hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset motion-reduce:transition-none',
+                                    )}
+                                    aria-expanded={
+                                        isImage ? undefined : isReviewing
+                                    }
+                                    aria-label={
+                                        isImage
+                                            ? undefined
+                                            : `${t('changed_files.review')}: ${path}`
+                                    }
+                                    onClick={
+                                        isImage
+                                            ? undefined
+                                            : () => toggleReview(file.path)
+                                    }
+                                >
+                                    <FileIcon
+                                        name={path.split('/').pop() ?? path}
+                                        className="size-4 shrink-0"
+                                    />
+                                    <span className="min-w-0 flex-1 truncate font-mono text-xs">
+                                        {path}
+                                    </span>
+                                    <span className="shrink-0 text-xs text-muted-foreground">
+                                        {t(status)} ·{' '}
+                                        {isReverted
+                                            ? t('changed_files.reverted')
+                                            : t('changed_files.applied')}
+                                    </span>
+                                </Header>
+                                {!isReverted && (
+                                    <Button
+                                        type="button"
+                                        size="icon-xs"
+                                        variant="ghost"
+                                        className="mr-1 shrink-0"
+                                        disabled={busy || busyPath !== null}
+                                        aria-label={t(
+                                            'local_changes.discard_path',
+                                            { path },
+                                        )}
+                                        aria-busy={busyPath === file.path}
+                                        title={t('local_changes.discard_path', {
+                                            path,
+                                        })}
+                                        onClick={() => void undoFile(file)}
+                                    >
+                                        {busyPath === file.path ? (
+                                            <Loader2
+                                                aria-hidden="true"
+                                                className="animate-spin motion-reduce:animate-none"
+                                            />
+                                        ) : (
+                                            <Undo2 aria-hidden="true" />
+                                        )}
+                                    </Button>
+                                )}
+                            </div>
+                            {isImage && file.status !== 'D' && !isReverted && (
+                                <div className="border-t px-3 py-1">
+                                    <LocalImage path={file.path} alt={path} />
+                                </div>
+                            )}
+                            {isReviewing && !isImage && (
                                 <div className="max-h-72 animate-in overflow-auto border-t duration-150 ease-out fade-in motion-reduce:animate-none">
                                     {change !== undefined ? (
                                         <UnifiedDiff
@@ -407,7 +520,7 @@ export function ChangedFilesCard({
                     );
                 })}
             </ul>
-            {!reverted && runnableCommands.length > 0 && (
+            {remainingFiles.length > 0 && runnableCommands.length > 0 && (
                 <RunnableCommands commands={runnableCommands} />
             )}
             {dialog}
