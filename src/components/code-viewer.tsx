@@ -1,45 +1,26 @@
-import { t } from '@/lib/i18n';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
-import { FilePlus2, FolderOpen, Search } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { ResizeHandle } from '@/components/ai-chat/resize-handle';
-import { cn } from '@/lib/utils';
-import { QuickOpen } from '@/components/ai-chat/quick-open';
 import type { AssistantIdentity } from '@/components/ai-chat/assistant-avatar';
-import type { FileActions } from '@/components/ai-chat/file-context-menu';
-import { toast } from 'sonner';
-import { api } from '@/lib/api';
-import { ide, type AgentSelection } from '@/lib/ide';
-import { useConfirm } from '@/hooks/use-confirm';
-import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard';
-import { useFullscreen } from '@/hooks/use-fullscreen';
-import { usePanelPlacement } from '@/hooks/use-panel-placement';
-import type { AiChatProposal } from '@/types';
+import { QuickOpen } from '@/components/ai-chat/quick-open';
+import { ResizeHandle } from '@/components/ai-chat/resize-handle';
 import { ChangesPanel } from '@/components/code-viewer/components/changes-panel';
 import { EditorBody } from '@/components/code-viewer/components/editor-body';
-import { RenameDialog } from '@/components/code-viewer/components/rename-dialog';
+import { EditorOptionsMenu } from '@/components/code-viewer/components/editor-options-menu';
 import { EditorToolbar } from '@/components/code-viewer/components/editor-toolbar';
 import { FileTabs } from '@/components/code-viewer/components/file-tabs';
+import { RenameDialog } from '@/components/code-viewer/components/rename-dialog';
 import { TreePanel } from '@/components/code-viewer/components/tree-panel';
 import type {
     AskReference,
     InlineAskHandler,
 } from '@/components/code-viewer/types/ask';
-import { useAiEdit } from '@/components/code-viewer/hooks/use-ai-edit';
-import { useFileSession } from '@/components/code-viewer/hooks/use-file-session';
-import { useBlame } from '@/components/code-viewer/hooks/use-blame';
-import { useCursorStore } from '@/components/code-viewer/components/cursor-position';
-import { useEditorOptions } from '@/components/code-viewer/hooks/use-editor-options';
-import { EditorOptionsMenu } from '@/components/code-viewer/components/editor-options-menu';
-import { useFileTree } from '@/components/code-viewer/hooks/use-file-tree';
-import {
-    isOnScreen,
-    useQuickOpenShortcut,
-    useSaveShortcut,
-} from '@/components/code-viewer/hooks/use-keyboard-shortcuts';
-import { usePanelWidths } from '@/components/code-viewer/hooks/use-panel-widths';
-import { useStableCallback } from '@/components/code-viewer/hooks/use-stable-callback';
+import { Button } from '@/components/ui/button';
+import { usePanelPlacement } from '@/hooks/use-panel-placement';
+import { t } from '@/lib/i18n';
+import { type AgentSelection } from '@/lib/ide';
+import { cn } from '@/lib/utils';
+import type { AiChatProposal } from '@/types';
+import { FilePlus2, FolderOpen, Search } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { useCodeViewerModel } from './use-code-viewer-model';
 
 /** * Code viewer of the selected project: file tree on the right, the open file (editable for local projects) on the left. */
 export function CodeViewer({
@@ -157,74 +138,32 @@ export function CodeViewer({
     /** Files reopened as tabs on the first mount (the tabs of the last run); only the first is loaded. */
     restoreTabs?: () => string[];
 }) {
-    // * No room is kept for the window buttons in fullscreen, nor where they are not over the window.
-    const isFullscreen = useFullscreen() || !hasWindowButtons;
-    const { copy: copyPath } = useCopyToClipboard();
-    const layoutRef = useRef<HTMLDivElement>(null);
-    const [availableWidth, setAvailableWidth] = useState(
-        () => window.innerWidth,
-    );
-    const [hasMeasuredWidth, setHasMeasuredWidth] = useState(false);
-    const sizingWidth = widthBudget ?? availableWidth;
-    const { fileWidth, changesWidth, treeWidth } = usePanelWidths(
-        chatCollapsed,
-        sizingWidth,
-        hasMeasuredWidth,
-        treePlacement.placement === 'left' ? 'trailing' : 'leading',
-        treeClosed !== true,
-    );
-
-    useEffect(() => {
-        const element = layoutRef.current;
-
-        if (element === null) {
-            return;
-        }
-
-        const observer = new ResizeObserver(([entry]) => {
-            const nextWidth = Math.floor(entry.contentRect.width);
-
-            setAvailableWidth((currentWidth) =>
-                currentWidth === nextWidth ? currentWidth : nextWidth,
-            );
-            setHasMeasuredWidth(true);
-        });
-
-        observer.observe(element);
-
-        return () => observer.disconnect();
-    }, []);
-    const localRoot = repo.startsWith('local:') ? repo.slice(6) : null;
-    // * The local repo is addressed by its full path; only the folder name is shown.
-    const sourceName = localRoot
-        ? t('common.local_machine_name', {
-              name: localRoot.split('/').pop() || localRoot,
-          })
-        : repo;
-    const cursorStore = useCursorStore();
-    const { options: editorOptions, setOption: setEditorOption } =
-        useEditorOptions();
     const {
+        isFullscreen,
+        layoutRef,
+        fileWidth,
+        changesWidth,
+        treeWidth,
+        localRoot,
+        sourceName,
+        cursorStore,
+        editorOptions,
+        setEditorOption,
         paths,
         error,
         filter,
         setFilter,
-        changed,
         localChanges,
         changedActions,
         changedDirs,
         tree,
         effectiveOpen,
         toggleDir,
-        revealPath,
         reload,
         collapseAll,
-    } = useFileTree({ repo, branch, localRoot, changes });
-    const {
         selected,
         tabs,
         previewTab,
-        setPreviewTab,
         view,
         setView,
         content,
@@ -239,400 +178,86 @@ export function CodeViewer({
         fileError,
         image,
         editable,
-        openFile,
         save,
-        moveTab,
-        isDirty,
-        closeTab,
-        closeTabs,
-        discardTabs,
-        addTabs,
         confirmDialog,
-    } = useFileSession({
-        repo,
-        branch,
-        localRoot,
-        paths,
-        changed,
-        openRequest,
-        isPreviewTabEnabled: editorOptions.previewTabs,
-        isAutoSaveEnabled: editorOptions.autoSave,
-    });
-
-    useEffect(() => {
-        onFilesReport?.(tabs, previewTab);
-    }, [tabs, previewTab, onFilesReport]);
-
-    useEffect(() => {
-        if (localChanges.files !== null) {
-            onGitChanges?.(localChanges.files);
-        }
-    }, [localChanges.files, onGitChanges]);
-
-    const isRestored = useRef(false);
-
-    useEffect(() => {
-        if (isRestored.current || restoreTabs === undefined || paths === null) {
-            return;
-        }
-
-        isRestored.current = true;
-
-        const [first, ...rest] = restoreTabs().filter((path) =>
-            paths.includes(path),
-        );
-
-        if (first !== undefined) {
-            void openFile(first).then(() => {
-                // * Tabs kept from the last run are kept tabs, not previews.
-                setPreviewTab(null);
-                addTabs(rest);
-            });
-        }
-        // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the tree is known
-    }, [paths]);
-
-    const [seenCloseRequest, setSeenCloseRequest] = useState(closeRequest);
-
-    if (closeRequest !== seenCloseRequest) {
-        setSeenCloseRequest(closeRequest);
-
-        if (closeRequest !== null) {
-            void closeTab(closeRequest.path);
-        }
-    }
-
-    const [seenPinRequest, setSeenPinRequest] = useState(pinRequest);
-    // * A file asked to be kept before it was open (an auto tab): kept once the viewer has opened it as its preview.
-    const [pendingPin, setPendingPin] = useState<string | null>(null);
-
-    if (pinRequest !== seenPinRequest) {
-        setSeenPinRequest(pinRequest);
-
-        if (pinRequest !== null) {
-            if (previewTab === pinRequest.path) {
-                setPreviewTab(null);
-            } else if (!tabs.includes(pinRequest.path)) {
-                setPendingPin(pinRequest.path);
-            }
-        }
-    }
-
-    if (pendingPin !== null && previewTab === pendingPin) {
-        setPendingPin(null);
-        setPreviewTab(null);
-    }
-
-    useEffect(() => {
-        if (revealRequest === null) {
-            return;
-        }
-
-        setView('files');
-        // * The tree opens the parents of a path: a child of the folder opens the folder itself too.
-        revealPath(`${revealRequest.path}/-`);
-
-        const frame = requestAnimationFrame(() =>
-            document
-                .querySelector(
-                    `[role="treeitem"][data-path="${CSS.escape(revealRequest.path)}"]`,
-                )
-                ?.scrollIntoView({ block: 'nearest' }),
-        );
-
-        return () => cancelAnimationFrame(frame);
-        // eslint-disable-next-line react-hooks/exhaustive-deps -- once per request
-    }, [revealRequest]);
-
-    // * Blame lines belong to the saved text: unsaved edits (typed or by the AI) hide the note.
-    const isBlameVisible = draft === null && typing === null;
-
-    useEffect(() => {
-        onActiveFile?.(selected);
-    }, [selected, onActiveFile]);
-
-    const [marked, setMarked] = useState<Set<string>>(new Set());
-
-    // * The open file is shown in the tree: its folders open and its row scrolls into view.
-    useEffect(() => {
-        if (selected === null) {
-            return;
-        }
-
-        revealPath(selected);
-
-        const frame = requestAnimationFrame(() =>
-            document
-                .querySelector(
-                    `[role="treeitem"][data-path="${CSS.escape(selected)}"]`,
-                )
-                ?.scrollIntoView({ block: 'nearest' }),
-        );
-
-        return () => cancelAnimationFrame(frame);
-    }, [selected, revealPath]);
-
-    useEffect(() => {
-        onMarkedFiles?.([...marked]);
-    }, [marked, onMarkedFiles]);
-
-    // * A markdown file can be read rendered instead of as code (resets when another file opens).
-    const [preview, setPreview] = useState(true);
-    const isMarkdown = /\.(md|markdown)$/i.test(selected ?? '');
-
-    useEffect(() => setPreview(true), [selected]);
-
-    const blame = useBlame({
-        root: localRoot,
-        path: selected,
-        content,
-        isActive:
-            proposed === null && image === null && !(preview && isMarkdown),
-    });
-
-    const {
+        isBlameVisible,
+        marked,
+        preview,
+        setPreview,
+        isMarkdown,
+        blame,
         pendingEdit,
         appliedEdit,
         boxHost,
         revealed,
         deciding,
         decideEdit,
-    } = useAiEdit({
-        repo,
-        localRoot,
-        selected,
-        proposed,
-        base,
-        content,
-        changes,
-        openFile,
-        onChangesUpdate,
-    });
-
-    // * Marks where this viewer sits in the page, so its window-wide shortcuts know whether it is on screen.
-    const viewerMarker = useRef<HTMLSpanElement>(null);
-
-    // * Cmd/Ctrl+S: applies the AI's edit when one is waiting, else saves now.
-    useSaveShortcut(
         viewerMarker,
-        selected,
-        () => void (pendingEdit !== undefined ? decideEdit('apply') : save()),
-    );
-
-    const [wasActive, setWasActive] = useState(active);
-
-    if (active !== wasActive) {
-        setWasActive(active);
-
-        if (active) {
-            setView('files');
-        }
-    }
-
-    // * A bump of the counter (not its first value) opens the Changes view.
-    const [seenChangesRequest, setSeenChangesRequest] =
-        useState(changesRequest);
-
-    if (changesRequest !== seenChangesRequest) {
-        setSeenChangesRequest(changesRequest);
-
-        if (localRoot !== null) {
-            setView('changes');
-        }
-    }
-
-    // * The options menu asks the tree to name a new file or folder at the root (a new object per request).
-    const [createRequest, setCreateRequest] = useState<{
-        isFolder: boolean;
-    } | null>(null);
-    const requestCreate = (isFolder: boolean) => {
-        setView('files');
-        setCreateRequest({ isFolder });
-    };
-
-    const showChanges = localRoot !== null && view === 'changes';
-    const editorVisible = selected !== null || showChanges;
-    // * The chat is folded away, or the host sizes the column: the open file or change list takes the room, so no empty gap is left.
-    const isFilling = (chatCollapsed || fillsColumn) && editorVisible;
-    // * No file open: the editor column stays as a small empty state; the chat keeps the rest of the width.
-    const showEmpty = alwaysShowEditor && !editorVisible && treeClosed !== true;
-
-    useEffect(() => {
-        onEditorVisible?.(editorVisible);
-    }, [editorVisible, onEditorVisible]);
-
-    // * Cmd/Ctrl+P: find a file by name (while this viewer is on screen).
-    const [quickOpen, setQuickOpen] = useState(false);
-    const openQuickOpen = useCallback(() => setQuickOpen(true), []);
-
-    useQuickOpenShortcut(viewerMarker, openQuickOpen);
-
-    // * Shift+Cmd/Ctrl+Y: shows or hides the file tree (when the host holds its closed state).
-    useEffect(() => {
-        if (onTreeClosedChange === undefined) {
-            return;
-        }
-
-        const onKey = (event: KeyboardEvent) => {
-            if (
-                (event.metaKey || event.ctrlKey) &&
-                event.shiftKey &&
-                event.key.toLowerCase() === 'y' &&
-                isOnScreen(viewerMarker)
-            ) {
-                event.preventDefault();
-                onTreeClosedChange(treeClosed !== true);
-            }
-        };
-
-        window.addEventListener('keydown', onKey);
-
-        return () => window.removeEventListener('keydown', onKey);
-    }, [treeClosed, onTreeClosedChange]);
-
-    // * Set by the editor: asks about its selection (the whole file when nothing is selected).
-    const askTrigger = useRef<(() => void) | null>(null);
-    // * The right-click menu of every file row (tree and change list) and of the open-file tabs shares these.
-    // * The file whose new name is being asked (null: none).
-    const [renaming, setRenaming] = useState<string | null>(null);
-    const { confirm: confirmRemove, dialog: removeDialog } = useConfirm();
-    // * Deletes for good after asking; the tabs of what was deleted close without saving, then the tree is read again.
-    const removeEntry = useStableCallback(
-        async (path: string, isFolder: boolean) => {
-            if (localRoot === null) {
-                return;
-            }
-
-            const isConfirmed = await confirmRemove({
-                title: t('file_context_menu.delete_title', {
-                    name: path.split('/').pop() ?? path,
-                }),
-                description: isFolder
-                    ? t('file_context_menu.delete_folder_description')
-                    : t('file_context_menu.delete_file_description'),
-                action: t('common.delete'),
-            });
-
-            if (!isConfirmed) {
-                return;
-            }
-
-            try {
-                await ide.workspaceDelete(path, localRoot);
-                discardTabs(
-                    (openPath) =>
-                        openPath === path || openPath.startsWith(`${path}/`),
-                );
-                reload();
-            } catch (caught) {
-                toast.error(
-                    t(
-                        typeof caught === 'string'
-                            ? caught
-                            : 'common.something_went_wrong',
-                    ),
-                );
-            }
-        },
-    );
-    const fileActions: FileActions = useMemo(
-        () => ({
-            copy: (path) => {
-                void copyPath(path);
-            },
-            copyName: (path) => {
-                void copyPath(path.split('/').pop() ?? path);
-            },
-            rename: localRoot === null ? undefined : setRenaming,
-            remove: localRoot === null ? undefined : removeEntry,
-            history: localRoot === null ? undefined : onShowHistory,
-            ask: onAsk
-                ? (path) =>
-                      onAsk({ path, startLine: 0, endLine: 0, text: path })
-                : undefined,
-        }),
-        [copyPath, onAsk, localRoot, onShowHistory, removeEntry],
-    );
-
-    // * Stable handlers: the tab bar and the tree rows are memoized, so typing in the editor does not re-render them.
-    // * The tab is closed first (that saves what was typed), the file renamed, the tree read again and the file opened under its new name.
-    const renameFile = useStableCallback(
-        async (path: string, newName: string) => {
-            const wasOpen = tabs.includes(path);
-
-            await closeTab(path);
-
-            const { data } = await api.post<string>('/ai-chat/local/rename', {
-                root: localRoot,
-                path,
-                newName,
-            });
-
-            reload();
-
-            if (wasOpen) {
-                void openFile(data);
-            }
-        },
-    );
-    // * A definition in another file: the file opens and the editor scrolls to its line.
-    const [jump, setJump] = useState<{
-        path: string;
-        line: number;
-        id: number;
-    } | null>(null);
-    const openDefinition = useStableCallback((path: string, line: number) => {
-        setJump({ path, line, id: Date.now() });
-        void openFile(path);
+        createRequest,
+        requestCreate,
+        showChanges,
+        editorVisible,
+        isFilling,
+        showEmpty,
+        quickOpen,
+        setQuickOpen,
+        openQuickOpen,
+        askTrigger,
+        renaming,
+        setRenaming,
+        removeDialog,
+        fileActions,
+        renameFile,
+        jump,
+        openDefinition,
+        openPath,
+        selectInTree,
+        markInTree,
+        closeOnePath,
+        closeManyPaths,
+        moveOnePath,
+        keepPreviewTab,
+        dirtyPaths,
+        askFromEditor,
+    } = useCodeViewerModel({
+        repo,
+        repos,
+        onViewRepo,
+        headerActions,
+        branch,
+        changes,
+        openRequest,
+        changesRequest,
+        onAsk,
+        onInlineAsk,
+        onShowHistory,
+        assistant,
+        onChangesUpdate,
+        aiSelection,
+        onActiveFile,
+        onEditorVisible,
+        onSendReviewNote,
+        chatCollapsed,
+        fillsColumn,
+        active,
+        tabsStart,
+        treeToolbarInfo,
+        tabsEnd,
+        treePlacement,
+        treeClosed,
+        widthBudget,
+        onTreeClosedChange,
+        alwaysShowEditor,
+        onAttachFile,
+        onMarkedFiles,
+        hasWindowButtons,
+        onFilesReport,
+        onGitChanges,
+        closeRequest,
+        pinRequest,
+        revealRequest,
+        restoreTabs,
     });
-    const openPath = useStableCallback((path: string) => void openFile(path));
-    const selectInTree = useStableCallback((path: string) => {
-        // * Keeps the same set when nothing is marked, so the tree rows do not see a new prop on every click.
-        setMarked((current) => (current.size === 0 ? current : new Set()));
-        void openFile(path);
-    });
-    const markInTree = useStableCallback((path: string) =>
-        setMarked((current) => {
-            const next = new Set(current);
-
-            // * The open file joins the first Cmd/Ctrl+click, so a selection starts from what is on screen.
-            if (current.size === 0 && selected !== null) {
-                next.add(selected);
-            }
-
-            if (!next.delete(path)) {
-                next.add(path);
-            }
-
-            return next;
-        }),
-    );
-    const closeOnePath = useStableCallback(closeTab);
-    const closeManyPaths = useStableCallback(closeTabs);
-    const moveOnePath = useStableCallback(moveTab);
-    const keepPreviewTab = useCallback(
-        () => setPreviewTab(null),
-        [setPreviewTab],
-    );
-    // * A string key keeps the set of unsaved tabs the same object until it really changes.
-    const dirtyKey = tabs.filter(isDirty).join('\n');
-    const dirtyPaths = useMemo(
-        () => new Set(dirtyKey === '' ? [] : dirtyKey.split('\n')),
-        [dirtyKey],
-    );
-
-    // * The chat may be squeezed out by a wide file: give it its 22rem back before it takes the snippet.
-    const askFromEditor = onAsk
-        ? (reference: AskReference) => {
-              fileWidth.shrinkTo(
-                  sizingWidth -
-                      352 -
-                      96 -
-                      (treeClosed === true ? 0 : treeWidth.width),
-              );
-              onAsk(reference);
-          }
-        : undefined;
 
     // * File tree: the explorer column, on the right of the editor unless moved to the left.
     const treePanel = (
@@ -693,7 +318,7 @@ export function CodeViewer({
                     onPick={selectInTree}
                 />
                 {/* * Open file: its own column between the chat and the tree. */}
-                {showChanges && (
+                {showChanges && localRoot !== null && (
                     <ChangesPanel
                         localRoot={localRoot}
                         branch={branch}

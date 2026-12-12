@@ -1,108 +1,7 @@
 import { expect, test } from '@playwright/test';
+import { setupResponsiveSidebar } from './responsive-sidebar-fixture';
 
-test.beforeEach(async ({ page }) => {
-    await page.addInitScript(() => {
-        localStorage.setItem('codexis.onboarding.completed', 'true');
-
-        let callbackId = 0;
-        window.__TAURI_INTERNALS__ = {
-            metadata: {
-                currentWindow: { label: 'main' },
-                currentWebview: { label: 'main' },
-            },
-            transformCallback: () => ++callbackId,
-            unregisterCallback: () => undefined,
-            convertFileSrc: (path) => path,
-            invoke: async (command) => {
-                if (command === 'workspace_info') {
-                    return { name: 'Startup', root: '/fixture/startup' };
-                }
-
-                if (command === 'projects_list') {
-                    return {
-                        projects: [
-                            {
-                                id: 'fixture-project',
-                                name: 'Fixture project',
-                                folders: ['/fixture/project'],
-                                env: [],
-                            },
-                        ],
-                        selected: null,
-                    };
-                }
-
-                if (command === 'auth_status') {
-                    return [
-                        {
-                            provider: 'claude',
-                            installed: true,
-                            loggedIn: true,
-                            account: null,
-                            details: [],
-                        },
-                    ];
-                }
-
-                if (command === 'settings_get') {
-                    return { language: 'vi', appearance: 'dark' };
-                }
-                if (command === 'window_is_fullscreen') return false;
-                if (command === 'terminal_window_root') return null;
-                if (command === 'chat_grid_get') return [];
-                if (command === 'chat_list') return [];
-                if (command === 'chat_load') {
-                    return {
-                        workspace: '/fixture/startup',
-                        conversation: 17,
-                        turns:
-                            localStorage.getItem(
-                                'codexis.test-chat-history',
-                            ) === 'true'
-                                ? [
-                                      {
-                                          id: 'fixture-turn',
-                                          cli: 'claude',
-                                          prompt: 'Review the workspace layout',
-                                          answer:
-                                              'This fixture checks the expanded conversation column. The reply stays readable while using more of the available desktop width.\n\n' +
-                                              'The content should not overflow the workspace when the window is narrow, and code blocks should retain their normal wrapping behavior.',
-                                          error: null,
-                                          steps: null,
-                                          context: null,
-                                      },
-                                  ]
-                                : [],
-                        sessions: {},
-                    };
-                }
-                if (command === 'agent_models') return [];
-                if (command === 'workspace_tree') {
-                    return { paths: [], truncated: false };
-                }
-                if (command === 'local_changes') {
-                    return { git: true, files: [] };
-                }
-                if (command === 'local_branches') {
-                    return {
-                        git: true,
-                        current: 'main',
-                        local: ['main'],
-                        remotes: [],
-                    };
-                }
-                if (command === 'git_log') return [];
-                if (command === 'plugin:event|listen') return 1;
-
-                return null;
-            },
-        };
-
-        window.__TAURI_EVENT_PLUGIN_INTERNALS__ = {
-            unregisterListener: () => undefined,
-        };
-    });
-});
+test.beforeEach(setupResponsiveSidebar);
 
 test('mobile home keeps the project sidebar behind the app rail', async ({
     page,
@@ -603,4 +502,43 @@ test('compact window keeps the focused chat and responsive workspace tabs', asyn
     ).toBeVisible();
     await workspaceTabs.getByRole('button', { name: 'Chat' }).click();
     await expect(page.getByTestId('chat-empty-starters')).toBeVisible();
+});
+
+test('dragging the project sidebar edge resizes and persists its width', async ({
+    page,
+}) => {
+    await page.setViewportSize({ width: 1200, height: 800 });
+    await page.goto('/');
+    const sidebar = page.getByRole('complementary', {
+        name: 'Thanh bên',
+        exact: true,
+    });
+    const handle = page.getByRole('separator', {
+        name: 'Đổi độ rộng thanh dự án',
+    });
+    await expect(handle).toBeVisible();
+
+    const dragEdge = async (distance: number) => {
+        const bounds = await handle.boundingBox();
+        if (!bounds) throw new Error('Sidebar resize handle is not visible');
+        const x = bounds.x + bounds.width / 2;
+        const y = bounds.y + bounds.height / 2;
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x + distance, y, { steps: 6 });
+        await page.mouse.up();
+    };
+
+    const width = () =>
+        sidebar.evaluate((element) => element.getBoundingClientRect().width);
+    const initialWidth = await width();
+    await dragEdge(64);
+    await expect.poll(width).toBe(initialWidth + 64);
+    await dragEdge(-32);
+    await expect.poll(width).toBe(initialWidth + 32);
+    await page.reload();
+    await expect.poll(width).toBe(initialWidth + 32);
+    await handle.focus();
+    await page.keyboard.press('ArrowLeft');
+    await expect.poll(width).toBe(initialWidth + 16);
 });

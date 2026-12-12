@@ -1,4 +1,4 @@
-import { ArrowUp, Folder, Mic, Plus, Volume2, X } from 'lucide-react';
+import { ArrowUp, Folder, Mic, Plus, Square, Volume2, X } from 'lucide-react';
 import { memo, useEffect, useRef, type FormEvent, type ReactNode } from 'react';
 import { useSpeechInput } from '@/hooks/use-speech-input';
 import { shutdownSpeech, useSpeechOutput } from '@/hooks/use-speech-output';
@@ -36,6 +36,7 @@ export const Composer = memo(function Composer({
     project,
     onClearProject,
     topControls,
+    modeControl,
     focusRequest,
     value,
     onChange,
@@ -60,6 +61,7 @@ export const Composer = memo(function Composer({
     project: string | null;
     onClearProject: () => void;
     topControls?: ReactNode;
+    modeControl?: ReactNode;
     focusRequest?: number;
     value: string;
     onChange: (value: string) => void;
@@ -197,7 +199,7 @@ export const Composer = memo(function Composer({
         <form
             onSubmit={submit}
             data-testid="chat-composer"
-            className="relative mx-auto w-[calc(100%_-_2rem)] max-w-3xl pb-4"
+            className="relative mx-auto w-[calc(100%_-_2rem)] max-w-2xl pb-4"
         >
             {topControls !== undefined && topControls !== null && (
                 <div className="mb-2 min-w-0">{topControls}</div>
@@ -385,6 +387,7 @@ export const Composer = memo(function Composer({
                             <Plus aria-hidden="true" />
                         </Inert>
                     )}
+                    {modeControl}
                     <span className="ml-auto flex max-w-full min-w-0 flex-wrap items-center justify-end gap-1">
                         <ModelMenu
                             busy={busy}
@@ -456,15 +459,32 @@ export const Composer = memo(function Composer({
                         >
                             <Mic aria-hidden="true" />
                         </Button>
-                        <Button
-                            type="submit"
-                            size="icon-sm"
-                            disabled={!canSend}
-                            aria-label={t('common.send')}
-                            className="rounded-full transition-[color,background-color,opacity,transform] duration-150 ease-out active:scale-95 motion-reduce:transition-none motion-reduce:active:scale-100"
-                        >
-                            <ArrowUp aria-hidden="true" />
-                        </Button>
+                        {busy ? (
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="icon-sm"
+                                aria-label={t('turn_activity.stop')}
+                                title={t('turn_activity.stop')}
+                                onClick={onStop}
+                                className="rounded-full"
+                            >
+                                <Square
+                                    aria-hidden="true"
+                                    className="size-3.5 fill-current"
+                                />
+                            </Button>
+                        ) : (
+                            <Button
+                                type="submit"
+                                size="icon-sm"
+                                disabled={!canSend}
+                                aria-label={t('common.send')}
+                                className="rounded-full transition-[color,background-color,opacity,transform] duration-150 ease-out active:scale-95 motion-reduce:transition-none motion-reduce:active:scale-100"
+                            >
+                                <ArrowUp aria-hidden="true" />
+                            </Button>
+                        )}
                     </span>
                 </div>
             </div>

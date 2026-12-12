@@ -1,5 +1,5 @@
-import { invoke } from '@tauri-apps/api/core';
 import type { AgentCli } from '@/lib/ide';
+import { invoke } from '@tauri-apps/api/core';
 
 /** Usage of one CLI, as counted by the backend. */
 export type CliUsage = {
@@ -77,6 +77,7 @@ export type ChildProcessUsage = {
 export const ideUsage = {
     /** Records a finished chat turn: sizes only, never the text. Resolves to whether the turn ended on a limit error. */
     record: (turn: {
+        profile?: number;
         cli: AgentCli;
         promptCharacters: number;
         answerCharacters: number;

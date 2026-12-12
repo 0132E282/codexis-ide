@@ -1,7 +1,7 @@
 [
   {
     "title": "Kiến trúc Codexis IDE",
-    "description": "Thiết kế tổng của hệ thống: tổng quan, kiến trúc backend Rust và frontend React, luồng chính (chat AI, điện thoại, đăng nhập, terminal, format), ERD, ranh giới an toàn; thiết kế OOP đã triển khai (trait AgentCli/AuthTool, design pattern, mô hình permission, nhóm refactor song song) và bộ sơ đồ use case, DFD, activity, state, deployment, CI/CD, security, API integration. Đọc trước khi làm việc ở backend, refactor Rust hoặc đổi cách backend và frontend giao tiếp.",
+    "description": "Thiết kế tổng của hệ thống: tổng quan, kiến trúc backend Rust và frontend React, luồng chính (chat AI, điện thoại, đăng nhập, terminal, format), ERD, ranh giới an toàn; thiết kế OOP đã triển khai (trait AgentCli/AuthTool, design pattern, mô hình permission, nhóm refactor song song) và bộ sơ đồ use case, DFD, activity, state, deployment, CI/CD, security, API integration; liên kết ảnh chat mở popup và giới hạn đọc thư mục generated_images. Đọc trước khi làm việc ở backend, refactor Rust hoặc đổi cách backend và frontend giao tiếp.",
     "tags": [
       "system",
       "architecture",

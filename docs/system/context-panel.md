@@ -29,8 +29,8 @@ Bảng nhỏ mở từ khung chat, cho người dùng thấy cuộc trò chuyệ
 
 Trước C03 mã bỏ qua `usage`. Nay `agent/claude.rs` và `agent/codex.rs` (trait `AgentCli`) đọc và phát `Event::Context` `[đã kiểm]`.
 
-- **Claude** (`--output-format stream-json`) `[đã kiểm: claude 2.1.319, 2026-11-07]`: dòng `result` có `usage.{input_tokens, cache_creation_input_tokens, cache_read_input_tokens, output_tokens}` và `modelUsage.<model>.contextWindow` (ví dụ 1000000). **Cẩn thận**: `result.usage` và `modelUsage` là TỔNG qua mọi lần gọi model của lượt (lượt 3 lần gọi: cache_read 60244, trong khi lần cuối chỉ 26588), nên KHÔNG dùng để tính "đã dùng". Dùng `result.usage.iterations[-1]` (bằng `usage` của message `assistant` cuối). `contextWindow` chỉ có khi lượt kết thúc, nên bảng chỉ cập nhật cuối lượt.
-- **Codex** (`exec --json`) `[chưa kiểm]`: giả định dòng `{"type":"turn.completed","usage":{input_tokens, cached_input_tokens, output_tokens}}`, không có cửa sổ và không có tên model trong dòng (nên `window`/`percent` null cho tới khi biết model từ nguồn khác). Chưa chụp được vì tài khoản bị chặn.
+- **Claude** (`--output-format stream-json`) `[đã kiểm: claude 2.1.319, 2026-11-07]`: dòng `result` có `usage.{input_tokens, cache_creation_input_tokens, cache_read_input_tokens, output_tokens}` và `modelUsage.<model>.contextWindow` (ví dụ 1000000). **Cẩn thận**: `result.usage` và `modelUsage` là TỔNG qua mọi lần gọi model của lượt (lượt 3 lần gọi: cache_read 60244, trong khi lần cuối chỉ 26588), nên KHÔNG dùng để tính "đã dùng". Dùng `result.usage.iterations[-1]` (bằng `usage` của message `assistant` cuối). `contextWindow` chỉ có khi lượt kết thúc, nên bảng chỉ cập nhật cuối lượt. Khi có nhiều model trong `modelUsage`, chọn cửa sổ khớp model đang chọn; nếu không thể khớp duy nhất thì cửa sổ và phần trăm để trống.
+- **Codex** (`exec --json`) `[chưa kiểm]`: dòng `turn.completed` chứa `usage` với `input_tokens`, `cached_input_tokens` và `output_tokens`, nhưng không có model/window. Parser dùng model đã chọn cho lượt (`TurnOptions.model`) để tra bảng cửa sổ đã biết; nếu model mặc định hoặc model chưa có cửa sổ xác nhận thì `window`/`percent` để trống. Tên trường và usage vẫn cần xác nhận bằng lượt CLI thành công.
 
 ### 2.1. Kết quả chạy thật (TASK-C01, chạy lại 2026-11-08)
 
@@ -60,7 +60,7 @@ flowchart LR
 ```mermaid
 flowchart LR
     CLI["CLI claude / codex"] -- "dòng JSON stdout" --> P1["1. parse_line<br/>(agent.rs)"]
-    P1 -- "usage + model" --> P2["2. ContextUsage::from_usage<br/>(context.rs): tính used, window, percent"]
+    P1 -- "usage + model đã chọn" --> P2["2. ContextUsage::from_usage<br/>(context.rs): tính used, window, percent"]
     P2 -- "Event::Context" --> P3["3. emit agent-event<br/>(commands/agent.rs)"]
     P3 --> UI["4. use-agent-turns<br/>giữ Context của cuộc chat"]
     UI --> P4["5. ContextPanel<br/>vẽ thanh và số"]

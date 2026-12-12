@@ -71,14 +71,16 @@ impl AgentCli for AntigravityAgent {
                         .map(Event::Delta)
                         .into_iter()
                         .collect()
-                } else {
+                } else if step["step_type"] == "user_input" {
                     Vec::new()
+                } else {
+                    vec![Event::Activity(String::new())]
                 }
             }
             Some("result") if value["result"]["status"] != "SUCCESS" => {
                 let result = &value["result"];
 
-                vec![Event::Error(
+                vec![super::provider_failure(
                     text(result.get("response"))
                         .or_else(|| text(result.get("status")))
                         .unwrap_or_default(),

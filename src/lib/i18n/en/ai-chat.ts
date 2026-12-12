@@ -1,5 +1,6 @@
 /** English texts of the group `ai-chat`: key → English. */
 export const aiChatEnglish: Record<string, string> = {
+    'chat_image.unavailable': 'Could not open image {path}.',
     'activity_terminal.add_terminal': 'Add terminal',
     'activity_terminal.close_terminal': 'Close terminal',
     'activity_terminal.close_terminal_confirm_title': 'Close terminal?',

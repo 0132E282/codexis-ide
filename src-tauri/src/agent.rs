@@ -2,10 +2,24 @@
 //! The CLIs keep their default permissions, so a turn can read the project but cannot write to it unasked.
 //! What differs per CLI (arguments, output lines) is behind [`AgentCli`] in the `agent/` adapters.
 
+mod permissions;
+use permissions::is_result_line;
+use permissions::permission_id;
+pub use permissions::Responder;
+pub use permissions::TurnObserver;
+
+mod read_only;
+pub use read_only::ask_once_read_only;
+#[cfg(test)]
+use read_only::read_only_question_args;
+#[cfg(test)]
+use read_only::ANTIGRAVITY_READ_ONLY_SETTINGS;
+
 mod antigravity;
 mod claude;
 mod claude_background;
 mod codex;
+mod codex_tools;
 mod env_guard;
 mod ollama;
 mod openclaw;
@@ -25,7 +39,6 @@ use std::collections::HashSet;
 use std::io::Write;
 use std::path::Path;
 use std::process::{Child, ChildStdin, ChildStdout, Stdio};
-use std::sync::{Arc, Mutex};
 
 /// What the chat receives while a turn runs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -49,6 +62,10 @@ pub enum Event {
     /// The CLI asks whether it may use a tool, as JSON `{"id", "tool", "description", "input"}`; answered with [`Responder::answer`].
     Permission(String),
     Error(String),
+    /// The provider rejected the request because its account allowance was exhausted.
+    Quota(String),
+    /// The CLI started work that cannot be replayed safely (e.g. a shell command).
+    Activity(String),
     /// The context level after a turn, as the JSON of [`crate::context::ContextUsage`].
     Context(String),
     /// A plan the agent wrote (not from a sub-agent), as the JSON of [`crate::plans::types::Plan`]; sent right after the `Tool` event of the same call.
@@ -63,6 +80,15 @@ pub enum Event {
     Result(String),
     /// The CLI exited; always the last event of a turn.
     Done(String),
+}
+
+/// Classify only CLI failure records, never assistant text, stderr logs or tool output.
+fn provider_failure(message: String) -> Event {
+    if crate::usage::is_allowance_error(&message) {
+        Event::Quota(message)
+    } else {
+        Event::Error(message)
+    }
 }
 
 /// The options of one turn that depend on the person's choices.
@@ -125,6 +151,11 @@ pub trait AgentCli: Sync {
     /// Events carried by one output line of the CLI (empty for lines the chat does not show).
     fn parse_line(&self, line: &str) -> Vec<Event>;
 
+    /// Events carried by one output line when the caller knows the selected model.
+    fn parse_line_with_model(&self, line: &str, _model: Option<&str>) -> Vec<Event> {
+        self.parse_line(line)
+    }
+
     /// Whether the CLI prints its whole answer as one document at the end (not one JSON object per line): the output is then read to its end and given to [`AgentCli::parse_output`].
     fn prints_whole_output(&self) -> bool {
         false
@@ -169,121 +200,6 @@ impl CliKind {
             Self::Gemini | Self::Github => None,
         }
     }
-}
-
-/// Runs one read-only question with the selected chat CLI and returns its plain answer.
-pub fn ask_once_read_only(
-    kind: CliKind,
-    root: &Path,
-    prompt: &str,
-    model: Option<&str>,
-    environment: &[(&str, String)],
-) -> Result<String, String> {
-    let cli = kind
-        .agent()
-        .ok_or_else(|| "agent.cli_unsupported".to_string())?;
-    let program = cli.program();
-    let path = cli::locate(program).ok_or_else(|| format!("agent.command_missing|{program}"))?;
-    let (args, prompt_in_stdin) = read_only_question_args(kind, model, prompt);
-    let mut child = cli::command(&path, environment)
-        .args(args)
-        .current_dir(root)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|error| format!("agent.command_failed|{program}: {error}"))?;
-
-    if prompt_in_stdin {
-        child
-            .stdin
-            .take()
-            .ok_or_else(|| format!("agent.command_failed|{program}: stdin unavailable"))?
-            .write_all(prompt.as_bytes())
-            .map_err(|error| format!("agent.command_failed|{program}: {error}"))?;
-    }
-
-    let output = child
-        .wait_with_output()
-        .map_err(|error| format!("agent.command_failed|{program}: {error}"))?;
-    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        let detail = if stderr.is_empty() { stdout } else { stderr };
-
-        return Err(format!("agent.command_failed|{program}: {detail}"));
-    }
-
-    if stdout.is_empty() {
-        return Err(format!("agent.command_failed|{program}: empty response"));
-    }
-
-    Ok(stdout)
-}
-
-const ANTIGRAVITY_READ_ONLY_SETTINGS: &str = r#"{"agentMode":"","permissions":{"deny":["read_file(*)","write_file(*)","command(*)","mcp(*)","read_url(*)","execute_url(*)"]}}"#;
-
-fn read_only_question_args(
-    kind: CliKind,
-    model: Option<&str>,
-    prompt: &str,
-) -> (Vec<String>, bool) {
-    let mut args = match kind {
-        CliKind::Claude | CliKind::Ollama => vec![
-            "-p",
-            "--tools",
-            "",
-            "--strict-mcp-config",
-            "--disable-slash-commands",
-            "--setting-sources",
-            "",
-            "--no-session-persistence",
-        ]
-        .into_iter()
-        .map(str::to_string)
-        .collect::<Vec<_>>(),
-        CliKind::Codex => [
-            "exec",
-            "--sandbox",
-            "read-only",
-            "--skip-git-repo-check",
-            "--ephemeral",
-        ]
-        .into_iter()
-        .map(str::to_string)
-        .collect(),
-        CliKind::Antigravity => [
-            "--sandbox",
-            "--disable-slash-commands",
-            "--settings",
-            ANTIGRAVITY_READ_ONLY_SETTINGS,
-        ]
-        .into_iter()
-        .map(str::to_string)
-        .collect(),
-        CliKind::Gemini | CliKind::Github | CliKind::OpenClaw => return (Vec::new(), false),
-    };
-
-    if let Some(model) = model {
-        args.push(
-            if kind == CliKind::Codex {
-                "-m"
-            } else {
-                "--model"
-            }
-            .to_string(),
-        );
-        args.push(model.to_string());
-    }
-
-    if kind == CliKind::Codex {
-        args.push("-".to_string());
-    } else if kind == CliKind::Antigravity {
-        args.push(format!("--print={prompt}"));
-    }
-
-    (args, kind != CliKind::Antigravity)
 }
 
 /// The text of a JSON string value, if it is not empty.
@@ -357,128 +273,6 @@ pub enum Decision {
         input: serde_json::Value,
     },
     Deny,
-}
-
-/// The input of a running CLI that waits for answers to its permission questions; closed when the turn's result arrives, which lets the CLI exit. It only writes while the turn is open.
-#[derive(Clone, Default)]
-pub struct Responder(Arc<Mutex<Option<ChildStdin>>>, Arc<Mutex<HashSet<String>>>);
-
-impl Responder {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Hands the CLI's input over, so answers can be written to it.
-    fn attach(&self, stdin: ChildStdin) {
-        if let Ok(mut guard) = self.0.lock() {
-            *guard = Some(stdin);
-        }
-    }
-
-    /// Remembers a permission question the CLI asked, so only a real one can be answered (once).
-    fn expect(&self, request_id: &str) {
-        if let Ok(mut pending) = self.1.lock() {
-            pending.insert(request_id.to_string());
-        }
-    }
-
-    /// Ends the answering; dropping the input is what lets the CLI exit.
-    fn close(&self) {
-        if let Ok(mut guard) = self.0.lock() {
-            guard.take();
-        }
-    }
-
-    /// Asks the CLI to stop one background task (`stop_task` control request); no model call is made.
-    ///
-    /// # Errors
-    /// Fails when the turn has already ended (the input is closed) or the CLI no longer reads its input.
-    pub fn stop_task(&self, task_id: &str) -> Result<(), String> {
-        let line = serde_json::json!({
-            "type": "control_request",
-            "request_id": format!("stop-{task_id}"),
-            "request": {"subtype": "stop_task", "task_id": task_id},
-        });
-        let mut guard = self
-            .0
-            .lock()
-            .map_err(|_| "agent.reply_failed".to_string())?;
-        let stdin = guard
-            .as_mut()
-            .ok_or_else(|| "agent.turn_ended".to_string())?;
-
-        writeln!(stdin, "{line}")
-            .and_then(|()| stdin.flush())
-            .map_err(|_| "agent.reply_failed".to_string())
-    }
-
-    /// Answers one permission question of the CLI.
-    ///
-    /// # Errors
-    /// Fails when the turn has already ended or the CLI no longer reads its input.
-    pub fn answer(&self, request_id: &str, decision: &Decision) -> Result<(), String> {
-        let decision = match decision {
-            Decision::Allow { input } => {
-                serde_json::json!({"behavior": "allow", "updatedInput": input})
-            }
-            Decision::Deny => {
-                serde_json::json!({"behavior": "deny", "message": "The user denied this."})
-            }
-        };
-        let line = serde_json::json!({
-            "type": "control_response",
-            "response": {"subtype": "success", "request_id": request_id, "response": decision},
-        });
-        let mut guard = self
-            .0
-            .lock()
-            .map_err(|_| "agent.reply_failed".to_string())?;
-        let stdin = guard
-            .as_mut()
-            .ok_or_else(|| "agent.turn_ended".to_string())?;
-
-        // * Only a question the CLI asked, and only once: the id leaves the set as it is answered.
-        let known = self
-            .1
-            .lock()
-            .map_err(|_| "agent.reply_failed".to_string())?
-            .remove(request_id);
-
-        if !known {
-            return Err(validation::KEY_REQUEST_UNKNOWN.to_string());
-        }
-
-        writeln!(stdin, "{line}")
-            .and_then(|()| stdin.flush())
-            .map_err(|_| "agent.reply_failed".to_string())
-    }
-}
-
-/// Whether a line of the CLI's output is the final result of the turn.
-fn is_result_line(line: &str) -> bool {
-    line.contains("\"result\"")
-        && serde_json::from_str::<serde_json::Value>(line)
-            .is_ok_and(|value| value["type"] == "result")
-}
-
-/// The `id` of a `Permission` event's JSON.
-fn permission_id(json: &str) -> Option<String> {
-    serde_json::from_str::<serde_json::Value>(json)
-        .ok()?
-        .get("id")?
-        .as_str()
-        .map(str::to_string)
-}
-
-/// The receiver of what happens during a turn.
-pub trait TurnObserver {
-    /// The CLI process started.
-    fn spawned(&self, pid: u32);
-
-    fn event(&self, event: Event);
-
-    /// What the CLI reported about a background shell command; nothing by default.
-    fn background(&self, _change: &BackgroundChange) {}
 }
 
 /// Drops the events the chat must not show twice or without context.
@@ -660,7 +454,7 @@ impl TurnRequest<'_> {
                 observer.background(&change);
             }
 
-            for event in self.cli.parse_line(line) {
+            for event in self.cli.parse_line_with_model(line, self.options.model) {
                 if filter.admit(&event) {
                     // * Remembered before the chat is told, so its answer cannot arrive first.
                     if let (Some(responder), Event::Permission(json)) = (self.responder, &event) {

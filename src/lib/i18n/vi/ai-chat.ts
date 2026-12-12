@@ -1,5 +1,6 @@
 /** Vietnamese texts of the group `ai-chat`: key → Vietnamese. */
 export const aiChatVietnamese: Record<string, string> = {
+    'chat_image.unavailable': 'Không thể mở ảnh {path}.',
     'activity_terminal.add_terminal': 'Thêm terminal',
     'activity_terminal.close_terminal': 'Đóng terminal',
     'activity_terminal.close_terminal_confirm_title': 'Đóng terminal?',

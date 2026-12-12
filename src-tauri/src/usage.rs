@@ -47,6 +47,29 @@ pub fn is_limit_error(message: &str) -> bool {
     LIMIT_MARKERS.iter().any(|marker| lower.contains(marker))
 }
 
+/// Provider messages reporting an exhausted allowance. Capacity errors and generic
+/// HTTP 429 throttling can be transient and must not trigger account rotation.
+pub(crate) fn is_allowance_error(message: &str) -> bool {
+    let lower = message.trim().to_ascii_lowercase();
+    let lower = lower.strip_prefix("error: ").unwrap_or(&lower);
+    [
+        "you've hit your usage limit",
+        "you’ve hit your usage limit",
+        "you hit your usage limit",
+        "you have reached your usage limit",
+        "you've reached your usage limit",
+        "you’ve reached your usage limit",
+        "you've hit your limit",
+        "you’ve hit your limit",
+        "claude ai usage limit reached",
+        "usage limit reached",
+        "you exceeded your current quota",
+        "you have exhausted your capacity on this model",
+    ]
+    .iter()
+    .any(|prefix| lower.starts_with(prefix))
+}
+
 /// Statistics of one CLI.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -378,6 +401,7 @@ pub fn setup(app: &tauri::App, database: &Path) -> Result<(), Box<dyn std::error
 
 /// Records a finished chat turn (sizes only, not the text); resolves to whether the turn ended on a limit error, so the chat can move to the next AI.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub fn usage_record(
     state: State<'_, Mutex<UsageStore>>,
     profiles: State<'_, ProfileStore>,
@@ -386,6 +410,7 @@ pub fn usage_record(
     answer_characters: i64,
     model: Option<String>,
     error: Option<String>,
+    profile: Option<i64>,
 ) -> Result<bool, String> {
     let store = state.lock().map_err(|_| UNAVAILABLE.to_string())?;
 
@@ -393,7 +418,7 @@ pub fn usage_record(
         .record(
             &Turn {
                 cli: &cli,
-                profile: profiles.active_id(&cli),
+                profile: profile.unwrap_or_else(|| profiles.active_id(&cli)),
                 prompt_characters,
                 answer_characters,
                 model: model.as_deref(),

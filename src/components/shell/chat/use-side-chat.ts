@@ -1,5 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { waitForSession } from '@/components/shell/chat/session-wait';
 import type { Turn } from '@/components/shell/chat/turn';
+import type {
+    SubtextEvent,
+    ToolCallEvent,
+    ToolResultEvent,
+} from '@/components/shell/chat/turn-events';
 import {
     parsePayload,
     withDelta,
@@ -8,15 +13,10 @@ import {
     withToolCall,
     withToolResult,
 } from '@/components/shell/chat/turn-events';
-import type {
-    SubtextEvent,
-    ToolCallEvent,
-    ToolResultEvent,
-} from '@/components/shell/chat/turn-events';
-import { waitForSession } from '@/components/shell/chat/session-wait';
 import { useStableCallback } from '@/components/shell/chat/use-stable-callback';
-import { errorText, ide, onAgentEvent } from '@/lib/ide';
 import { translateError } from '@/lib/i18n';
+import { errorText, ide, onAgentEvent } from '@/lib/ide';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 const READ_ONLY_MODE = 'plan';
 // * `remote.rs` does not forward events of runs with this prefix to the phone.
@@ -59,7 +59,9 @@ export function useSideChat(root: string) {
             updateTab(tabId, (tab) => ({
                 ...tab,
                 turns: tab.turns.map((turn) =>
-                    turn.id === runId ? change(turn) : turn,
+                    turn.id === runId
+                        ? { ...change(turn), lastActivityAt: Date.now() }
+                        : turn,
                 ),
             }));
         const stop = onAgentEvent(({ runId, kind, text: payload }) => {
@@ -123,6 +125,7 @@ export function useSideChat(root: string) {
 
                     break;
                 }
+                case 'quota':
                 case 'error':
                     updateTurn(runId, tabId, (turn) => ({
                         ...turn,
@@ -213,6 +216,7 @@ export function useSideChat(root: string) {
                 error: null,
                 running: true,
                 cli: 'claude',
+                startedAt: Date.now(),
             };
 
             runs.current.set(runId, tabId);

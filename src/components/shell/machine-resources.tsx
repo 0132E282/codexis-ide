@@ -1,17 +1,17 @@
-import { RefreshCw } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { t, useLanguage } from '@/lib/i18n';
 import { errorText } from '@/lib/ide';
 import {
     ideUsage,
     type ChildProcessUsage,
     type MachineResourcesSnapshot,
 } from '@/lib/ide-usage';
-import { t, useLanguage } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
+import { RefreshCw } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-const POLL_MILLISECONDS = 2000;
-const HISTORY_LENGTH = 150;
+const POLL_MILLISECONDS = 5000;
+const HISTORY_LENGTH = 60;
 const SPARK_WIDTH = 300;
 const SPARK_HEIGHT = 60;
 

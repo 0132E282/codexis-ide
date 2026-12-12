@@ -1,34 +1,19 @@
-import { GitBranch, X } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Field } from '@/components/form';
-import {
-    NOT_REPOSITORY,
-    branchesCache,
-    compareCache,
-    describeError,
-    invalidationSubscribers,
-    pageCache,
-} from '@/components/shell/git-history-cache';
 import { CommitFiles } from '@/components/shell/git-history-commit-files';
 import {
     CommitRow,
     isProfileAuthor,
-    ROW_HEIGHT,
-    WORKSPACE_ROW_HEIGHT,
-    parseGithubAuthor,
 } from '@/components/shell/git-history-commit-row';
 import { Button } from '@/components/ui/button';
 import { InputSelect } from '@/components/ui/input-select';
-import { ideAuth } from '@/lib/ide-auth';
-import type { GithubProfile } from '@/lib/ide-auth';
 import { t } from '@/lib/i18n';
-import { ide } from '@/lib/ide';
-import type { GitBranchCompare, GitBranchesInfo, GitCommit } from '@/lib/ide';
+import { GitBranch, X } from 'lucide-react';
+import { useGitHistoryModel } from './use-git-history-model';
 
-const PAGE_SIZE = 50;
-const OVERSCAN_ROWS = 6;
-const LOAD_MORE_DISTANCE = 400;
-const FILTER_DELAY_MS = 150;
+export const PAGE_SIZE = 50;
+export const OVERSCAN_ROWS = 6;
+export const LOAD_MORE_DISTANCE = 400;
+export const FILTER_DELAY_MS = 150;
 
 export function GitHistoryPane({
     root,
@@ -41,351 +26,37 @@ export function GitHistoryPane({
     onClearFile: () => void;
     fullWorkspace?: boolean;
 }) {
-    const [branches, setBranches] = useState<GitBranchesInfo | null>(
-        () => (root === undefined ? null : branchesCache.get(root)) ?? null,
-    );
-    const [branch, setBranch] = useState<string | null>(null);
-    const [compare, setCompare] = useState<GitBranchCompare | null>(null);
-    const [commits, setCommits] = useState<GitCommit[]>([]);
-    const [hasMore, setHasMore] = useState(false);
-    const [loading, setLoading] = useState(true);
-    const [loadingMore, setLoadingMore] = useState(false);
-    const [error, setError] = useState<string | null>(null);
-    const [filterInput, setFilterInput] = useState('');
-    const [filter, setFilter] = useState('');
-    const [expanded, setExpanded] = useState<string | null>(null);
-    const [selectedCommit, setSelectedCommit] = useState<{
-        root: string;
-        hash: string;
-    } | null>(null);
-    const [expandedExtra, setExpandedExtra] = useState(0);
-    const [scrollTop, setScrollTop] = useState(0);
-    const [viewportHeight, setViewportHeight] = useState(0);
-    const [refreshTick, setRefreshTick] = useState(0);
-    const [profile, setProfile] = useState<GithubProfile | null>(null);
-    const generation = useRef(0);
-    const scroller = useRef<HTMLDivElement>(null);
-    const expandedObserver = useRef<ResizeObserver | null>(null);
+    const {
+        setBranch,
+        compare,
+        commits,
+        hasMore,
+        loading,
+        loadingMore,
+        error,
+        filterInput,
+        setFilterInput,
+        expanded,
+        profile,
+        scroller,
+        currentBranch,
+        loadMore,
+        branchOptions,
+        visibleCommits,
+        displayedCommit,
+        toggleCommit,
+        selectCommit,
+        measureExpanded,
+        onScroll,
+        notRepository,
+        shownBranch,
+        offsetOf,
+        first,
+        last,
+        totalHeight,
+    } = useGitHistoryModel({ root, filePath, onClearFile, fullWorkspace });
 
-    useEffect(() => {
-        ideAuth
-            .githubProfile()
-            .then(setProfile)
-            .catch(() => setProfile(null));
-    }, []);
-
-    useEffect(() => {
-        const refresh = () => setRefreshTick((tick) => tick + 1);
-
-        invalidationSubscribers.add(refresh);
-
-        return () => void invalidationSubscribers.delete(refresh);
-    }, []);
-
-    useEffect(() => {
-        const timer = window.setTimeout(
-            () => setFilter(filterInput),
-            FILTER_DELAY_MS,
-        );
-
-        return () => window.clearTimeout(timer);
-    }, [filterInput]);
-
-    useEffect(() => {
-        if (root === undefined) {
-            return;
-        }
-
-        let current = true;
-
-        setBranches(branchesCache.get(root) ?? null);
-        ide.gitBranchesInfo(root).then(
-            (info) => {
-                branchesCache.set(root, info);
-
-                if (current) {
-                    setBranches(info);
-                }
-            },
-            () => current && setBranches(null),
-        );
-
-        return () => {
-            current = false;
-        };
-    }, [root, refreshTick]);
-
-    const fetchPage = useCallback(
-        (skip: number) => {
-            if (filePath !== null) {
-                return ide.gitFileHistory(filePath, PAGE_SIZE, skip, root);
-            }
-
-            return ide.gitLog(branch, PAGE_SIZE, skip, root);
-        },
-        [root, branch, filePath],
-    );
-    const pageKey = `${root}\n${filePath ?? ''}\n${branch ?? ''}`;
-
-    useEffect(() => {
-        if (root === undefined) {
-            return;
-        }
-
-        const own = ++generation.current;
-        const cached = pageCache.get(pageKey);
-
-        setError(null);
-        setExpanded(null);
-
-        if (cached === undefined) {
-            setLoading(true);
-        } else {
-            setCommits(cached.commits);
-            setHasMore(cached.hasMore);
-            setLoading(false);
-        }
-
-        fetchPage(0).then(
-            (page) => {
-                if (own !== generation.current) {
-                    return;
-                }
-
-                const more = page.length === PAGE_SIZE;
-                const unchanged =
-                    cached !== undefined &&
-                    page.every(
-                        (commit, index) =>
-                            cached.commits[index]?.hash === commit.hash,
-                    );
-
-                if (!unchanged) {
-                    pageCache.set(pageKey, { commits: page, hasMore: more });
-                    setCommits(page);
-                    setHasMore(more);
-                }
-
-                setLoading(false);
-            },
-            (failure: unknown) => {
-                if (own === generation.current) {
-                    setCommits([]);
-                    setHasMore(false);
-                    setError(describeError(failure));
-                    setLoading(false);
-                }
-            },
-        );
-    }, [root, fetchPage, pageKey, refreshTick]);
-
-    const currentBranch = branches?.current ?? null;
-
-    useEffect(() => {
-        if (
-            root === undefined ||
-            branch === null ||
-            currentBranch === null ||
-            branch === currentBranch
-        ) {
-            setCompare(null);
-
-            return;
-        }
-
-        const compareKey = `${root}\n${currentBranch}\n${branch}`;
-        const cached = compareCache.get(compareKey);
-
-        if (cached !== undefined) {
-            setCompare(cached);
-
-            return;
-        }
-
-        let current = true;
-
-        ide.gitBranchCompare(currentBranch, branch, root).then(
-            (result) => {
-                compareCache.set(compareKey, result);
-
-                if (current) {
-                    setCompare(result);
-                }
-            },
-            () => current && setCompare(null),
-        );
-
-        return () => {
-            current = false;
-        };
-    }, [root, branch, currentBranch]);
-
-    const loadMore = useCallback(() => {
-        const own = generation.current;
-
-        setLoadingMore(true);
-        fetchPage(commits.length).then(
-            (page) => {
-                if (own === generation.current) {
-                    const all = [...commits, ...page];
-                    const more = page.length === PAGE_SIZE;
-
-                    pageCache.set(pageKey, { commits: all, hasMore: more });
-                    setCommits(all);
-                    setHasMore(more);
-                    setLoadingMore(false);
-                }
-            },
-            (failure: unknown) => {
-                if (own === generation.current) {
-                    setError(describeError(failure));
-                    setLoadingMore(false);
-                }
-            },
-        );
-    }, [fetchPage, commits, pageKey]);
-
-    const branchOptions = useMemo(
-        () =>
-            [...(branches?.local ?? []), ...(branches?.remotes ?? [])].map(
-                (name) => ({ value: name, label: name }),
-            ),
-        [branches],
-    );
-
-    const visibleCommits = useMemo(() => {
-        const needle = filter.trim().toLowerCase();
-
-        return needle === ''
-            ? commits
-            : commits.filter(
-                  (commit) =>
-                      commit.subject.toLowerCase().includes(needle) ||
-                      commit.authorName.toLowerCase().includes(needle) ||
-                      (parseGithubAuthor(commit.authorEmail)?.login ?? '')
-                          .toLowerCase()
-                          .includes(needle),
-              );
-    }, [commits, filter]);
-    const currentSelectedCommitHash =
-        selectedCommit !== null && selectedCommit.root === root
-            ? selectedCommit.hash
-            : null;
-    const displayedCommit = useMemo(
-        () =>
-            fullWorkspace
-                ? (visibleCommits.find(
-                      (commit) => commit.hash === currentSelectedCommitHash,
-                  ) ??
-                  visibleCommits[0] ??
-                  null)
-                : null,
-        [fullWorkspace, visibleCommits, currentSelectedCommitHash],
-    );
-
-    const toggleCommit = useCallback(
-        (hash: string) =>
-            setExpanded((current) => (current === hash ? null : hash)),
-        [],
-    );
-    const selectCommit = useCallback(
-        (hash: string) => {
-            if (root !== undefined) {
-                setSelectedCommit({ root, hash });
-            }
-        },
-        [root],
-    );
-
-    useEffect(() => {
-        const element = scroller.current;
-
-        if (element === null) {
-            return;
-        }
-
-        const observer = new ResizeObserver(() =>
-            setViewportHeight(element.clientHeight),
-        );
-
-        observer.observe(element);
-        setViewportHeight(element.clientHeight);
-
-        return () => observer.disconnect();
-    }, [root]);
-
-    const measureExpanded = useCallback((element: HTMLDivElement | null) => {
-        expandedObserver.current?.disconnect();
-        expandedObserver.current = null;
-
-        if (element === null) {
-            return;
-        }
-
-        const observer = new ResizeObserver(() =>
-            setExpandedExtra(element.offsetHeight),
-        );
-
-        observer.observe(element);
-        setExpandedExtra(element.offsetHeight);
-        expandedObserver.current = observer;
-    }, []);
-
-    const onScroll = () => {
-        const element = scroller.current;
-
-        if (element === null) {
-            return;
-        }
-
-        setScrollTop(element.scrollTop);
-
-        const distanceToEnd =
-            element.scrollHeight - element.scrollTop - element.clientHeight;
-
-        if (hasMore && !loadingMore && distanceToEnd < LOAD_MORE_DISTANCE) {
-            loadMore();
-        }
-    };
-
-    if (root === undefined) {
-        return null;
-    }
-
-    const notRepository = error === NOT_REPOSITORY;
-    const shownBranch = branch ?? currentBranch;
-
-    const rowHeight = fullWorkspace ? WORKSPACE_ROW_HEIGHT : ROW_HEIGHT;
-    const openIndex =
-        expanded === null
-            ? -1
-            : visibleCommits.findIndex((commit) => commit.hash === expanded);
-    const extra = openIndex >= 0 ? expandedExtra : 0;
-    const offsetOf = (index: number) =>
-        index * rowHeight + (openIndex >= 0 && index > openIndex ? extra : 0);
-    const indexAt = (position: number) => {
-        const y = Math.max(0, position);
-
-        if (openIndex < 0 || y < (openIndex + 1) * rowHeight) {
-            return Math.floor(y / rowHeight);
-        }
-
-        if (y < (openIndex + 1) * rowHeight + extra) {
-            return openIndex;
-        }
-
-        return (
-            openIndex +
-            1 +
-            Math.floor((y - (openIndex + 1) * rowHeight - extra) / rowHeight)
-        );
-    };
-    const first = Math.max(0, indexAt(scrollTop - OVERSCAN_ROWS * rowHeight));
-    const last = Math.min(
-        visibleCommits.length,
-        indexAt(scrollTop + viewportHeight + OVERSCAN_ROWS * rowHeight) + 1,
-    );
-    const totalHeight = offsetOf(visibleCommits.length);
+    if (root === undefined) return null;
 
     return (
         <div

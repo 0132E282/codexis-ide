@@ -13,6 +13,7 @@ import { requestErrorMessage } from '@/lib/ai-error';
 import { useConfirm } from '@/hooks/use-confirm';
 import { cn } from '@/lib/utils';
 import { t } from '@/lib/i18n';
+import { onWorkspaceFilesChanged } from '@/lib/workspace-file-events';
 
 export type Change = {
     path: string;
@@ -104,6 +105,16 @@ export function useLocalChanges(root: string | null): LocalChangeList {
             window.clearInterval(timer);
         };
     }, [root, reload]);
+
+    useEffect(() => {
+        if (root === null) {
+            return;
+        }
+
+        return onWorkspaceFilesChanged(root, () =>
+            setReload((count) => count + 1),
+        );
+    }, [root]);
 
     return {
         files,

@@ -7,7 +7,17 @@ use serde_json::Value;
 
 /// Cửa sổ ngữ cảnh của các model Codex đã biết (tiền tố tên model).
 /// Model không khớp thì không có cửa sổ và không có phần trăm.
-const CODEX_WINDOWS: &[(&str, u64)] = &[("gpt-5", 400_000)];
+const CODEX_WINDOWS: &[(&str, u64)] = &[
+    ("gpt-5.4", 1_000_000),
+    ("gpt-5.3-codex", 400_000),
+    ("gpt-5.2", 400_000),
+    ("gpt-5.1", 400_000),
+    ("gpt-5-codex", 400_000),
+    ("gpt-5-mini", 400_000),
+    ("gpt-5-nano", 400_000),
+    ("gpt-5-pro", 400_000),
+    ("gpt-5", 400_000),
+];
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -31,7 +41,12 @@ pub fn window_of(cli: CliKind, model: &str, reported_window: Option<u64>) -> Opt
     match cli {
         CliKind::Codex => CODEX_WINDOWS
             .iter()
-            .find(|(prefix, _)| model.starts_with(prefix))
+            .find(|(prefix, _)| {
+                model == *prefix
+                    || (*prefix != "gpt-5"
+                        && model.starts_with(prefix)
+                        && model.as_bytes().get(prefix.len()) == Some(&b'-'))
+            })
             .map(|(_, window)| *window),
         CliKind::Claude
         | CliKind::Ollama

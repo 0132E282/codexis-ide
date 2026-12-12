@@ -1,96 +1,25 @@
-import { useEffect, useRef, useState } from 'react';
-import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
-import type { PermissionRequest, Turn } from '@/components/shell/chat/turn';
-import {
-    mergeWaiting,
-    parsePayload,
-    withDelta,
-    withSpeaker,
-    withSubtext,
-    withText,
-    withToolCall,
-    withToolResult,
-} from '@/components/shell/chat/turn-events';
-import type {
-    ContextUsage,
-    SubagentEvent,
-    SubtextEvent,
-    ToolCallEvent,
-    ToolResultEvent,
-} from '@/components/shell/chat/turn-events';
 import { waitForSession } from '@/components/shell/chat/session-wait';
+import type { PermissionRequest, Turn } from '@/components/shell/chat/turn';
+import type { ContextUsage } from '@/components/shell/chat/turn-events';
+import { mergeWaiting } from '@/components/shell/chat/turn-events';
 import { useStableCallback } from '@/components/shell/chat/use-stable-callback';
-import { errorText, ide, onAgentEvent, onRemoteSend } from '@/lib/ide';
-import { noteAgentFileEdit } from '@/lib/workbench-tabs';
-import { ideAuth } from '@/lib/ide-auth';
+import { t } from '@/lib/i18n';
+import type { AgentCli, Subagent } from '@/lib/ide';
+import { errorText, ide, onRemoteSend } from '@/lib/ide';
 import { ideProfiles } from '@/lib/ide-profiles';
-import { ideUsage } from '@/lib/ide-usage';
-import type { AgentCli, ChangedFile, Subagent } from '@/lib/ide';
-import { t, translateError } from '@/lib/i18n';
-
-type Waiting = {
-    prompt: string;
-    cli: AgentCli;
-    conversation: number | null;
-};
-
-const recordUsage = (turn: Turn, model: string | null): Promise<boolean> =>
-    ideUsage
-        .record({
-            cli: turn.cli,
-            promptCharacters: turn.prompt.length,
-            answerCharacters: turn.answer.length,
-            model,
-            error: turn.error,
-        })
-        .catch(() => false);
-
-const nextAccount = async (
-    finished: Turn,
-    triedAccounts: number[],
-): Promise<number | null> => {
-    if (finished.cli === 'ollama' || finished.cli === 'openclaw') {
-        return null;
-    }
-
-    const all = await ideProfiles.list();
-    const mine = all.filter((profile) => profile.cli === finished.cli);
-    const current = mine.find((profile) => profile.active)?.id;
-    const skipped = [
-        ...triedAccounts,
-        ...(current === undefined ? [] : [current]),
-    ];
-
-    for (const profile of mine) {
-        if (skipped.includes(profile.id)) {
-            continue;
-        }
-
-        const [status, usage] = await Promise.all([
-            ideAuth.statusProfile(finished.cli, profile.id),
-            ideUsage.statsProfile(finished.cli, profile.id),
-        ]);
-
-        if (status.loggedIn && !usage.limitReached) {
-            return profile.id;
-        }
-    }
-
-    return null;
-};
-
-function changeSignature(file: ChangedFile): string {
-    return `${file.status}:${file.added}:${file.removed}`;
-}
-
-type RunSession = {
-    setTurns: Dispatch<SetStateAction<Turn[]>>;
-    setContext: Dispatch<SetStateAction<ContextUsage | null>>;
-    setSubagents: Dispatch<SetStateAction<Subagent[]>>;
-    sessions: MutableRefObject<Partial<Record<AgentCli, string>>>;
-    workspace: MutableRefObject<string | null>;
-    conversation: MutableRefObject<number | null>;
-};
+import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
+import { useEffect, useRef } from 'react';
+import { toast } from 'sonner';
+import {
+    attemptKey,
+    changeSignature,
+    isFailoverCli,
+    nextQuotaAttempt,
+    recordUsage,
+    type Waiting,
+} from './quota-failover';
+import { useAgentEvents } from './use-agent-events';
+import { useAgentRunState } from './use-agent-run-state';
 
 export function useAgentTurns({
     root,
@@ -104,6 +33,7 @@ export function useAgentTurns({
     acceptsRemote,
     session,
     onComposerSent,
+    onQuotaFallback,
 }: {
     root: string;
     projects: { root: string; name: string }[];
@@ -125,344 +55,63 @@ export function useAgentTurns({
         notifyChanged: () => void;
     };
     onComposerSent: () => void;
+    onQuotaFallback: (cli: AgentCli) => void;
 }) {
+    const state = useAgentRunState({
+        root,
+        projects,
+        cli,
+        models,
+        modes,
+        agentTeam,
+        extraRoots,
+        worktree,
+        acceptsRemote,
+        session,
+        onComposerSent,
+        onQuotaFallback,
+    });
     const {
         busy,
         setTurns,
-        setContext,
         setSubagents,
         sessions,
-        workspace,
         conversation,
-        notifyChanged,
-    } = session;
-    const runs = useRef(new Map<string, AgentCli>());
-    const sessionBinding: RunSession = {
-        setTurns,
-        setContext,
-        setSubagents,
-        sessions,
-        workspace,
-        conversation,
-    };
-    const latestBinding = useRef(sessionBinding);
-    const runSessions = useRef(new Map<string, RunSession>());
+        runs,
+        sessionBinding,
+        runSessions,
+        drafts,
+        chains,
+        failoverChains,
+        runProfiles,
+        quotaRuns,
+        turnModels,
+        working,
+        queued,
+        waiting,
+        keepQueue,
+        flushQueueRef,
+        startTurnRef,
+        sessionWaiters,
+        counterRef,
+        readChanges,
+        before,
+        persist,
+    } = state;
 
-    useEffect(() => {
-        latestBinding.current = sessionBinding;
-    });
-    const drafts = useRef(new Map<string, Turn>());
-    const chains = useRef(new Map<string, AgentCli[]>());
-    const accountChains = useRef(new Map<string, number[]>());
-    const turnModels = useRef(new Map<string, string | null>());
-    const working = useRef(new Set<string>());
-    const queued = useRef<Waiting[]>([]);
-    const [waiting, setWaiting] = useState<Waiting[]>([]);
-    const keepQueue = (next: Waiting[]) => {
-        queued.current = next;
-        setWaiting(next);
-    };
-    const flushQueue = useRef<(() => void) | null>(null);
-    const sessionWaiters = useRef(new Set<() => void>());
-    const counter = useRef(0);
-    const readChanges = useStableCallback(() => ide.localChanges(root));
-    const before = useRef(new Map<string, Map<string, string>>());
-
-    const persist = useStableCallback(
-        (turn: Turn, bound: RunSession = sessionBinding) => {
-            if (
-                bound.workspace.current !== null &&
-                bound.conversation.current !== null
-            ) {
-                void ide
-                    .chatSaveTurn(
-                        bound.workspace.current,
-                        bound.conversation.current,
-                        {
-                            id: turn.id,
-                            cli: turn.cli,
-                            prompt: turn.prompt,
-                            answer: turn.answer,
-                            error: turn.error,
-                            steps:
-                                turn.steps !== undefined &&
-                                turn.steps.length > 0
-                                    ? JSON.stringify(
-                                          turn.steps,
-                                          (key, value) =>
-                                              key === 'images'
-                                                  ? undefined
-                                                  : value,
-                                      )
-                                    : null,
-                            context:
-                                turn.context === undefined
-                                    ? null
-                                    : JSON.stringify(turn.context),
-                        },
-                    )
-                    .then(() => notifyChanged())
-                    .catch((caught) => console.error(errorText(caught)));
-            } else {
-                console.error(t('use_agent_turns.could_not_save_the'));
-            }
-        },
+    const completedAttempts = useRef(
+        new Map<string, { profile?: number; tried: Set<string> }>(),
     );
-
-    useEffect(() => {
-        const stop = onAgentEvent(({ runId, kind, text: payload }) => {
-            const runCli = runs.current.get(runId);
-
-            if (runCli === undefined) {
-                return;
-            }
-
-            const bound =
-                runSessions.current.get(runId) ?? latestBinding.current;
-            const {
-                setTurns,
-                setContext,
-                setSubagents,
-                sessions,
-                workspace,
-                conversation,
-            } = bound;
-            const update = (id: string, change: (turn: Turn) => Turn) => {
-                const draft = drafts.current.get(id);
-
-                if (draft !== undefined) {
-                    drafts.current.set(id, change(draft));
-                }
-
-                setTurns((current) =>
-                    current.map((turn) =>
-                        turn.id === id ? change(turn) : turn,
-                    ),
-                );
-            };
-
-            switch (kind) {
-                case 'session':
-                    sessions.current[runCli] = payload;
-
-                    for (const resume of sessionWaiters.current) {
-                        resume();
-                    }
-
-                    if (
-                        workspace.current !== null &&
-                        conversation.current !== null
-                    ) {
-                        void ide
-                            .chatSaveSession(
-                                workspace.current,
-                                conversation.current,
-                                runCli,
-                                payload,
-                            )
-                            .catch(() => undefined);
-                    }
-
-                    break;
-                case 'text':
-                    update(runId, (turn) => withText(turn, payload));
-                    break;
-                case 'delta':
-                    update(runId, (turn) => withDelta(turn, payload));
-                    break;
-                case 'tool': {
-                    const call = parsePayload<ToolCallEvent>(payload);
-
-                    if (call !== null) {
-                        update(runId, (turn) => withToolCall(turn, call));
-
-                        if (
-                            call.after !== undefined &&
-                            workspace.current !== null
-                        ) {
-                            noteAgentFileEdit(workspace.current, call.input);
-                        }
-                    }
-
-                    break;
-                }
-                case 'toolresult': {
-                    const result = parsePayload<ToolResultEvent>(payload);
-
-                    if (result !== null) {
-                        update(runId, (turn) => withToolResult(turn, result));
-                    }
-
-                    break;
-                }
-                case 'subtext': {
-                    const spoken = parsePayload<SubtextEvent>(payload);
-
-                    if (spoken !== null) {
-                        update(runId, (turn) => withSubtext(turn, spoken));
-                    }
-
-                    break;
-                }
-                case 'subagent': {
-                    const started = parsePayload<SubagentEvent>(payload);
-
-                    if (started !== null) {
-                        working.current.add(started.id);
-                        flushQueue.current?.();
-                        setSubagents((current) =>
-                            current.some((agent) => agent.id === started.id)
-                                ? current
-                                : [...current, { ...started, done: false }],
-                        );
-                    }
-
-                    break;
-                }
-                case 'subagentdone':
-                    working.current.delete(payload);
-                    update(runId, (turn) => {
-                        if (turn.sub?.[payload] === undefined) {
-                            return turn;
-                        }
-
-                        const rest = { ...turn.sub };
-
-                        delete rest[payload];
-
-                        return { ...turn, sub: rest };
-                    });
-                    setSubagents((current) =>
-                        current.map((agent) =>
-                            agent.id === payload
-                                ? { ...agent, done: true }
-                                : agent,
-                        ),
-                    );
-                    break;
-                case 'permission': {
-                    const asked = parsePayload<PermissionRequest>(payload);
-
-                    if (asked !== null) {
-                        update(runId, (turn) => ({
-                            ...turn,
-                            permissions: [...(turn.permissions ?? []), asked],
-                        }));
-                    }
-
-                    break;
-                }
-                case 'context': {
-                    const usage = parsePayload<ContextUsage>(payload);
-
-                    if (usage !== null) {
-                        setContext(usage);
-                        update(runId, (turn) => ({ ...turn, context: usage }));
-                    }
-
-                    break;
-                }
-                case 'speaker':
-                    if (
-                        payload === 'claude' ||
-                        payload === 'codex' ||
-                        payload === 'ollama' ||
-                        payload === 'antigravity' ||
-                        payload === 'openclaw'
-                    ) {
-                        update(runId, (turn) => withSpeaker(turn, payload));
-                    }
-
-                    break;
-                case 'error':
-                    update(runId, (turn) => ({
-                        ...turn,
-                        error: translateError(payload),
-                    }));
-                    break;
-                case 'background':
-                    break;
-                case 'idle':
-                    if (working.current.size > 0) {
-                        update(runId, (turn) => ({
-                            ...turn,
-                            running: false,
-                            permissions: undefined,
-                        }));
-                        flushQueue.current?.();
-                    }
-
-                    break;
-                // * After `result` the chat is free even if the CLI lingers; the `done` after it is ignored.
-                case 'result':
-                default: {
-                    runs.current.delete(runId);
-                    runSessions.current.delete(runId);
-                    working.current.clear();
-                    setSubagents((current) =>
-                        current.map((agent) => ({ ...agent, done: true })),
-                    );
-                    update(runId, (turn) => ({
-                        ...turn,
-                        running: false,
-                        permissions: undefined,
-                    }));
-
-                    const finished = drafts.current.get(runId);
-                    const baseline = before.current.get(runId);
-
-                    before.current.delete(runId);
-
-                    if (baseline !== undefined) {
-                        void readChanges()
-                            .then((files) => {
-                                const changed = files.filter(
-                                    (file) =>
-                                        baseline.get(file.path) !==
-                                        changeSignature(file),
-                                );
-
-                                if (changed.length > 0) {
-                                    setTurns((current) =>
-                                        current.map((turn) =>
-                                            turn.id === runId
-                                                ? { ...turn, changed }
-                                                : turn,
-                                        ),
-                                    );
-                                }
-                            })
-                            .catch(() => undefined);
-                    }
-
-                    const model = turnModels.current.get(runId) ?? null;
-
-                    turnModels.current.delete(runId);
-
-                    if (finished !== undefined) {
-                        persist(finished, bound);
-                        void recordUsage(finished, model).then((limited) => {
-                            if (!limited) {
-                                flushQueue.current?.();
-                            }
-                        });
-                        drafts.current.delete(runId);
-                    } else {
-                        flushQueue.current?.();
-                    }
-                }
-            }
-        });
-
-        return () => void stop.then((unlisten) => unlisten());
-    }, [persist, readChanges]);
+    const switchingRuns = useRef(new Set<string>());
+    useAgentEvents(state, onQuotaFallback, completedAttempts, switchingRuns);
 
     const startTurn = (
         prompt: string,
         target: AgentCli,
         tried: AgentCli[],
         fromComposer: boolean,
-        triedAccounts: number[] = [],
+        profile?: number,
+        sharedFailoverChain?: Set<string>,
     ) => {
         const overlapping = runs.current.size > 0;
 
@@ -470,7 +119,7 @@ export function useAgentTurns({
             setSubagents([]);
         }
 
-        const id = `run-${Date.now().toString(36)}-${counter.current++}`;
+        const id = `run-${Date.now().toString(36)}-${counterRef.current++}`;
         const turn: Turn = {
             id,
             prompt,
@@ -478,12 +127,16 @@ export function useAgentTurns({
             error: null,
             running: true,
             cli: target,
+            startedAt: Date.now(),
         };
 
         runs.current.set(id, target);
         runSessions.current.set(id, sessionBinding);
         chains.current.set(id, tried);
-        accountChains.current.set(id, triedAccounts);
+        const failoverChain = sharedFailoverChain ?? new Set<string>();
+        if (isFailoverCli(target)) {
+            failoverChains.current.set(id, failoverChain);
+        }
         drafts.current.set(id, turn);
 
         if (fromComposer) {
@@ -515,9 +168,28 @@ export function useAgentTurns({
         );
 
         void sessionKnown
-            .then(() => {
+            .then(async () => {
                 const session = sessions.current[target] ?? null;
                 const model = models[target] || null;
+                let selectedProfile = profile;
+
+                if (selectedProfile === undefined && isFailoverCli(target)) {
+                    const profiles = await ideProfiles.list().catch(() => null);
+                    selectedProfile = profiles?.find(
+                        (candidate) =>
+                            candidate.cli === target && candidate.active,
+                    )?.id;
+                }
+
+                if (selectedProfile !== undefined) {
+                    runProfiles.current.set(id, selectedProfile);
+                }
+
+                if (isFailoverCli(target) && selectedProfile !== undefined) {
+                    failoverChain.add(
+                        attemptKey({ cli: target, profile: selectedProfile }),
+                    );
+                }
 
                 turnModels.current.set(id, model);
 
@@ -539,12 +211,19 @@ export function useAgentTurns({
                     target === 'claude' &&
                         session !== null &&
                         runs.current.size > 1,
+                    selectedProfile,
                 );
             })
             .catch((caught) => {
                 runs.current.delete(id);
                 runSessions.current.delete(id);
                 drafts.current.delete(id);
+                const failedProfile = runProfiles.current.get(id);
+                runProfiles.current.delete(id);
+                const failedModel = turnModels.current.get(id) ?? null;
+                turnModels.current.delete(id);
+                failoverChains.current.delete(id);
+                quotaRuns.current.delete(id);
 
                 const failed = {
                     ...turn,
@@ -556,10 +235,13 @@ export function useAgentTurns({
                     current.map((item) => (item.id === id ? failed : item)),
                 );
                 persist(failed);
-                recordUsage(failed, turnModels.current.get(id) ?? null);
-                turnModels.current.delete(id);
+                void recordUsage(failed, failedModel, failedProfile);
             });
     };
+
+    useEffect(() => {
+        startTurnRef.current = startTurn;
+    });
 
     const choose = useStableCallback((picked: string) => {
         startTurn(picked, cli, [], false);
@@ -598,7 +280,7 @@ export function useAgentTurns({
     };
 
     useEffect(() => {
-        flushQueue.current = flush;
+        flushQueueRef.current = flush;
 
         const stale = (item: Waiting) =>
             item.conversation !== null &&
@@ -668,17 +350,33 @@ export function useAgentTurns({
     );
 
     const switchAccount = useStableCallback((finished: Turn) => {
-        if (busy || finished.cli === 'ollama' || finished.cli === 'openclaw') {
+        if (
+            busy ||
+            switchingRuns.current.has(finished.id) ||
+            !isFailoverCli(finished.cli)
+        ) {
             return;
         }
 
-        const cli = finished.cli;
-
-        const triedAccounts = accountChains.current.get(finished.id) ?? [];
-
-        void nextAccount(finished, triedAccounts)
-            .then(async (account) => {
-                if (account === null) {
+        const previous = completedAttempts.current.get(finished.id);
+        const tried = new Set(
+            previous?.tried ?? failoverChains.current.get(finished.id),
+        );
+        const provider = finished.cli;
+        switchingRuns.current.add(finished.id);
+        void (async () => {
+            const profile =
+                previous?.profile ??
+                (await ideProfiles.list()).find(
+                    (candidate) =>
+                        candidate.cli === provider && candidate.active,
+                )?.id;
+            if (profile !== undefined)
+                tried.add(attemptKey({ cli: provider, profile }));
+            return nextQuotaAttempt(provider, tried);
+        })()
+            .then(async (next) => {
+                if (next === null) {
                     const exhausted = {
                         ...finished,
                         error: `${finished.error ?? ''}\n${t('use_agent_turns.no_other_account_has')}`.trim(),
@@ -693,17 +391,20 @@ export function useAgentTurns({
                     return;
                 }
 
-                await ideProfiles.select(cli, account);
-                delete sessions.current[cli];
+                await ideProfiles.select(next.cli, next.profile);
+                onQuotaFallback(next.cli);
+                delete sessions.current[next.cli];
                 startTurn(
                     finished.prompt,
-                    cli,
-                    chains.current.get(finished.id) ?? [],
+                    next.cli,
+                    [],
                     false,
-                    [...triedAccounts, account],
+                    next.profile,
+                    tried,
                 );
             })
-            .catch((caught) => console.error(errorText(caught)));
+            .catch((caught) => toast.error(errorText(caught)))
+            .finally(() => switchingRuns.current.delete(finished.id));
     });
 
     return {
