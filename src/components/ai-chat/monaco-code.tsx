@@ -416,7 +416,6 @@ export default function MonacoCode({
     const openInlineAsk = (
         instance: editor.ICodeEditor,
         range: Range | null,
-        anchorLine: number,
         selection: { startLine: number; endLine: number; text: string },
         ask: NonNullable<typeof onInlineAsk>,
     ) => {
@@ -585,13 +584,7 @@ export default function MonacoCode({
               };
 
         if (inline !== undefined) {
-            openInlineAsk(
-                instance,
-                whole ? null : range,
-                whole ? range.startLineNumber : selection.endLine,
-                selection,
-                inline,
-            );
+            openInlineAsk(instance, whole ? null : range, selection, inline);
 
             return;
         }

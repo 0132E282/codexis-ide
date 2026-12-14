@@ -446,6 +446,78 @@ test('a terminal tab keeps its shell across tab switches, reorders and closes', 
         .toBe(1);
 });
 
+test('subagent activity stays visible beside the conversation', async ({
+    page,
+}) => {
+    await openApp(page);
+    await openChat(page, 'Chat 1');
+    const composer = page.getByPlaceholder('Nhắn tin cho trợ lý AI');
+    await composer.fill('Kiểm tra dự án');
+    await composer.press('Enter');
+    await expect
+        .poll(async () => (await commandCalls(page, 'agent_send')).length)
+        .toBe(1);
+    const [{ runId }] = await commandCalls(page, 'agent_send');
+    await page.evaluate((run) => {
+        window.__emit('agent-event', {
+            runId: run,
+            kind: 'subagent',
+            text: JSON.stringify({
+                id: 'agent-1',
+                label: 'coder: kiểm tra dự án',
+            }),
+        });
+        window.__emit('agent-event', {
+            runId: run,
+            kind: 'tool',
+            text: JSON.stringify({
+                id: 'tool-1',
+                parent: 'agent-1',
+                name: 'Read',
+                description: 'Đọc README',
+                input: 'README.md',
+            }),
+        });
+    }, runId);
+    const panel = page.getByRole('complementary', {
+        name: 'Sub-agent',
+        exact: true,
+    });
+    await expect(panel).toContainText('coder: kiểm tra dự án');
+    await expect(panel).toContainText('Đọc README');
+    await panel.getByRole('button', { name: /coder: kiểm tra dự án/ }).click();
+    await expect(panel).toContainText('Đọc README');
+    await panel
+        .getByRole('button', { name: 'Quay lại danh sách sub-agent' })
+        .click();
+    await panel.getByRole('button', { name: 'Thu gọn bảng sub-agent' }).click();
+    await expect(panel).toBeHidden();
+    await page.getByRole('button', { name: 'Hiện bảng sub-agent' }).click();
+    await expect(panel).toBeVisible();
+    await page.screenshot({
+        path: '.agents/storage/subagent-activity/desktop-after.png',
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(panel).toBeVisible();
+    const panelBounds = await panel.boundingBox();
+    if (panelBounds === null) throw new Error('Subagent panel has no bounds');
+    expect(panelBounds.x).toBeGreaterThanOrEqual(0);
+    expect(panelBounds.x + panelBounds.width).toBeLessThanOrEqual(390);
+    await page.screenshot({
+        path: '.agents/storage/subagent-activity/mobile-after.png',
+    });
+    await page.evaluate(
+        (run) =>
+            window.__emit('agent-event', {
+                runId: run,
+                kind: 'subagentdone',
+                text: 'agent-1',
+            }),
+        runId,
+    );
+    await expect(panel).toContainText('Xong');
+});
+
 test('a file the agent changes gets an auto tab, and a file tab drags into the right half', async ({
     page,
 }, testInfo) => {

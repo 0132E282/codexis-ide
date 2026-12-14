@@ -25,6 +25,7 @@ import { ResizeHandle } from '@/components/ai-chat/resize-handle';
 import { ProjectRow } from '@/components/shell/chat/project-row';
 import { DEFAULT_MODES } from '@/components/shell/chat/cli-options';
 import { MessageList } from '@/components/shell/chat/message-list';
+import { SubagentActivityPanel } from '@/components/shell/chat/subagent-activity-panel';
 import { useAgentTurns } from '@/components/shell/chat/use-agent-turns';
 import { formatLines } from '@/components/shell/chat/attachment';
 import { useAttachments } from '@/components/shell/chat/use-attachments';
@@ -744,8 +745,12 @@ export function ChatPanel({
                 (headerPortalTarget === undefined
                     ? chatHeader
                     : createPortal(chatHeader, headerPortalTarget))}
-            <div className="flex min-h-0 flex-1 flex-col bg-background">
+            <div className="relative flex min-h-0 flex-1 flex-col bg-background">
                 <ProjectRootContext.Provider value={root}>
+                    <SubagentActivityPanel
+                        subagents={subagents}
+                        turns={turns}
+                    />
                     {isNewEmptyChat ? (
                         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 py-6 sm:px-5">
                             <div className="mx-auto my-auto flex w-full max-w-3xl flex-col items-center justify-center gap-6">

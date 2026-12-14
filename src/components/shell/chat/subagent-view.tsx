@@ -14,10 +14,12 @@ export function SubagentView({
     id,
     turns,
     onBack,
+    backLabel = t('subagent_view.back_to_the_conversation'),
 }: {
     id: string;
     turns: Turn[];
     onBack: () => void;
+    backLabel?: string;
 }) {
     const owner = turns.find((turn) => turn.sub?.[id] !== undefined);
     const isCall = (step: NonNullable<Turn['steps']>[number]) =>
@@ -36,7 +38,7 @@ export function SubagentView({
                 className="flex items-center gap-1.5 text-sm text-muted-foreground transition-colors duration-150 hover:text-foreground motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             >
                 <ArrowLeft aria-hidden="true" className="size-4" />
-                {t('subagent_view.back_to_the_conversation')}
+                {backLabel}
             </button>
             {call?.kind === 'tool' && (
                 <div className="rounded-lg border bg-card px-3 py-2">

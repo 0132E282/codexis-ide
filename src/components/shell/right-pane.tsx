@@ -30,9 +30,6 @@ export const RIGHT_PANELS: RightPanel[] = [
     'data',
 ];
 
-export const isRightPanel = (id: string): id is RightPanel =>
-    RIGHT_PANELS.some((panel) => panel === id);
-
 const ACTION_STYLE = 'text-muted-foreground';
 
 export function RightPane({

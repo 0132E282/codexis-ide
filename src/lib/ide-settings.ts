@@ -1,5 +1,4 @@
 import { invoke } from '@/lib/invoke';
-import { t } from '@/lib/i18n';
 import {
     DEFAULT_MODEL_PRICES,
     sanitizeModelPrices,
@@ -107,15 +106,12 @@ export const DEFAULT_EDITOR_LINE_HEIGHT = 1.6;
 const THEME_ID = /^[0-9a-f]{16}$/;
 
 export const DEFAULT_PLANS_DIR = 'docs/plans';
-export const MAX_STORAGE_WARN_MULTIPLIER = 100;
 
 export const DEFAULT_VIENEU_URL = 'http://127.0.0.1:8000';
 
 export const MIN_VOICE_RATE = 80;
 export const MAX_VOICE_RATE = 125;
 export const MAX_NAME_LENGTH = 60;
-export const MAX_INSTRUCTIONS_LENGTH = 8000;
-export const MAX_MODEL_LENGTH = 100;
 
 export const defaultChatSettings: ChatSettings = {
     avatar: '',
@@ -261,41 +257,3 @@ export const ideSettings = {
     update: async (changes: Partial<ChatSettings>) =>
         ideSettings.save({ ...(await ideSettings.get()), ...changes }),
 };
-
-/** Shrinks a picked image to a small square PNG data URL that fits the saved-size limit. */
-export async function avatarDataUrl(file: File): Promise<string> {
-    if (!file.type.startsWith('image/')) {
-        throw new Error(t('ide_settings.the_file_is_not'));
-    }
-
-    const bitmap = await createImageBitmap(file);
-    const side = 256;
-    const canvas = document.createElement('canvas');
-
-    canvas.width = side;
-    canvas.height = side;
-
-    const context = canvas.getContext('2d');
-
-    if (context === null) {
-        throw new Error(t('ide_settings.could_not_process_the'));
-    }
-
-    // Cover-crop to a square.
-    const crop = Math.min(bitmap.width, bitmap.height);
-
-    context.drawImage(
-        bitmap,
-        (bitmap.width - crop) / 2,
-        (bitmap.height - crop) / 2,
-        crop,
-        crop,
-        0,
-        0,
-        side,
-        side,
-    );
-    bitmap.close();
-
-    return canvas.toDataURL('image/png');
-}

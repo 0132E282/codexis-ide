@@ -570,10 +570,6 @@ export const onBottomState = (
         handler(payload),
     );
 
-/** Listens to the separate bottom-panel window being closed. */
-export const onTerminalWindowClosed = (handler: () => void) =>
-    listen<null>('terminal-window-closed', () => handler());
-
 /** Listens to a separate code window being closed (the handler gets its project folder). */
 export const onCodeWindowClosed = (handler: (root: string) => void) =>
     listen<string>('code-window-closed', ({ payload }) => handler(payload));

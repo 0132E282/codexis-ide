@@ -30,17 +30,10 @@ const nextSessionId = () => `${SESSION_PREFIX}-${sessionCounter++}`;
 
 /** The shells of this window that are open, by the id of the terminal that shows them. */
 const liveShells = new Map<number, string>();
-/** Shells given to another window: they keep running, so closing their terminal here must not end them. */
-const handedOffShells = new Set<string>();
 
 /** The ids of the shells this window has open, to take to a separate window. */
 export function listShellIds(): string[] {
     return [...liveShells.values()];
-}
-
-/** Marks the shells as moved to another window, which now owns them. */
-export function markShellsHandedOff(ids: string[]) {
-    ids.forEach((id) => handedOffShells.add(id));
 }
 
 const MAX_ADOPTED_SHELLS = 16;
@@ -229,9 +222,7 @@ export function ShellTerminal({
                 stops.forEach((stop) => stop());
                 liveShells.delete(terminalId);
 
-                if (!handedOffShells.has(sessionId)) {
-                    void ide.terminalClose(sessionId).catch(() => undefined);
-                }
+                void ide.terminalClose(sessionId).catch(() => undefined);
 
                 instance.dispose();
                 terminal.current = null;

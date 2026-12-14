@@ -17,8 +17,6 @@ export const INLINE_QUESTION_MAX_LENGTH = 20_000;
 export const CHAT_PROMPT_MAX_LENGTH = 200_000;
 /** Longest API key (backend: 500). */
 export const API_KEY_MAX_LENGTH = 500;
-/** Longest custom instructions (backend: 8,000 characters). */
-export const INSTRUCTIONS_MAX_LENGTH = 8000;
 /** Longest environment variable name. */
 export const ENV_KEY_MAX_LENGTH = 255;
 /** Longest environment variable value. */

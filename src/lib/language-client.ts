@@ -109,14 +109,6 @@ export function detachDocument(model: editor.ITextModel) {
     }
 }
 
-export function setEntryFeatures(
-    entry: DocumentEntry,
-    features: ServerFeatures | null,
-) {
-    entry.features = features;
-    featureListeners.forEach((listener) => listener());
-}
-
 /** Called when any entry's features change (a server started or stopped). */
 export function onFeaturesChanged(listener: () => void) {
     featureListeners.add(listener);
@@ -283,7 +275,6 @@ async function applyRename(entry: DocumentEntry, plan: RenamePlan) {
 }
 
 function completionItem(
-    entry: DocumentEntry,
     item: CompletionItem,
     fallback: monaco.IRange,
 ): languages.CompletionItem {
@@ -364,7 +355,7 @@ function registerFor(languageId: string) {
             return {
                 incomplete: result.isIncomplete,
                 suggestions: result.items.map((item) =>
-                    completionItem(entry, item, fallback),
+                    completionItem(item, fallback),
                 ),
             };
         },
