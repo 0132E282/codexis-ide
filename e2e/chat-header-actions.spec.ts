@@ -33,7 +33,8 @@ async function openWorkspace(page: Page) {
             workspace_info: { name: 'Startup', root: '/fixture/startup' },
             projects_list: { projects: [], selected: null },
             window_is_fullscreen: false,
-            workspace_tree: { paths: [], truncated: false },
+            workspace_tree: { paths: ['example.txt'], truncated: false },
+            workspace_read: { content: 'const example = 1;', hash: 'fixture' },
             local_changes: { git: true, files: [] },
             local_branches: {
                 git: true,
@@ -166,4 +167,30 @@ test('the "+" menu opens each panel the old panels menu held', async ({
             page.locator(`[data-testid="right-pane-tab"][data-panel="${id}"]`),
         ).toHaveAttribute('aria-selected', 'true');
     }
+});
+
+test('the file toolbar close button hides the whole files area', async ({
+    page,
+}) => {
+    await openWorkspace(page);
+    await page.getByTestId('titlebar-new-tab').click();
+    await page.getByTestId('titlebar-panel-files').click();
+    const toolbar = page.getByRole('toolbar', { name: 'File tree tools' });
+    await expect(toolbar).toBeVisible();
+    await expect(page.getByText('Open files appear here')).toBeVisible();
+    await toolbar.getByRole('button', { name: 'Hide files' }).click();
+    await expect(toolbar).toBeHidden();
+    await expect(page.getByText('Open files appear here')).toBeHidden();
+    await page.getByTestId('titlebar-new-tab').click();
+    await page.getByTestId('titlebar-panel-files').click();
+    await page.getByText('example.txt', { exact: true }).first().click();
+    const editor = page.getByRole('region', { name: 'File content' });
+    await expect(editor).toBeVisible();
+    await toolbar.getByRole('button', { name: 'Hide files' }).click();
+    await expect(toolbar).toBeHidden();
+    await expect(editor).toBeHidden();
+    await page.getByTestId('titlebar-new-tab').click();
+    await page.getByTestId('titlebar-panel-files').click();
+    await expect(toolbar).toBeVisible();
+    await expect(editor).toBeVisible();
 });

@@ -468,6 +468,9 @@ export function WorkspacePane({
                             widthBudget={workspaceWidth || undefined}
                             treeClosed={treeClosed}
                             onTreeClosedChange={setTreeClosed}
+                            onClosePanel={() =>
+                                onPatch(pane.key, { filesHidden: true })
+                            }
                             chatCollapsed={state.chatCollapsed}
                             active={active}
                             treePlacement={treePlacement}

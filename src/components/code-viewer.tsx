@@ -72,6 +72,7 @@ export function CodeViewer({
     treeClosed,
     widthBudget,
     onTreeClosedChange,
+    onClosePanel,
     alwaysShowEditor = false,
     onAttachFile,
     onMarkedFiles,
@@ -136,6 +137,7 @@ export function CodeViewer({
     /** Whole workspace width when this viewer shares an outer layout with the chat. */
     widthBudget?: number;
     onTreeClosedChange?: (closed: boolean) => void;
+    onClosePanel?: () => void;
     /** The editor column is always there: with no file open it shows an empty state instead of hiding. */
     alwaysShowEditor?: boolean;
     /** Double click on a file of the tree: the chat attaches it (path inside the project). */
@@ -683,6 +685,7 @@ export function CodeViewer({
             placement={treePlacement}
             closed={treeClosed}
             onClosedChange={onTreeClosedChange}
+            onClosePanel={onClosePanel}
             createRequest={createRequest}
             sourceName={sourceName}
             treeWidth={treeWidth}

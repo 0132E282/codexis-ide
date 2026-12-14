@@ -8,7 +8,7 @@ import {
     MessageSquareText,
     X,
 } from 'lucide-react';
-import { useMemo, useState, useSyncExternalStore } from 'react';
+import { useId, useMemo, useState, useSyncExternalStore } from 'react';
 import type { FormEvent } from 'react';
 import { ResizeHandle } from '@/components/ai-chat/resize-handle';
 import { LoadingRows } from '@/components/ai-chat/loading-rows';
@@ -32,6 +32,7 @@ import {
     DialogDescription,
     DialogHeader,
     DialogTitle,
+    DialogTrigger,
 } from '@/components/ui/dialog';
 import { DialogClose } from '@/components/ui/dialog';
 
@@ -170,7 +171,8 @@ function ReviewNoteComposer({
     onSend: (path: string, note: string) => void;
 }) {
     const [note, setNote] = useState('');
-    const inputId = 'changes-review-note';
+    const [isOpen, setIsOpen] = useState(false);
+    const inputId = useId();
 
     const send = (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
@@ -182,46 +184,57 @@ function ReviewNoteComposer({
 
         onSend(path, text);
         setNote('');
+        setIsOpen(false);
     };
 
     return (
-        <form
-            onSubmit={send}
-            className="flex flex-col gap-2 border-b bg-sidebar/20 p-3"
-        >
-            <div className="flex items-start gap-2">
-                <MessageSquareText
-                    aria-hidden="true"
-                    className="mt-0.5 size-4 shrink-0 text-muted-foreground"
-                />
-                <div className="min-w-0">
-                    <label
-                        htmlFor={inputId}
-                        className="text-sm font-medium text-foreground"
-                    >
+        <Dialog open={isOpen} onOpenChange={setIsOpen}>
+            <DialogTrigger asChild>
+                <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={t('changes_panel.review_note_title')}
+                    title={t('changes_panel.review_note_title')}
+                >
+                    <MessageSquareText aria-hidden="true" />
+                </Button>
+            </DialogTrigger>
+            <DialogContent className="sm:max-w-md">
+                <DialogHeader>
+                    <DialogTitle>
+                        {t('changes_panel.review_note_title')}
+                    </DialogTitle>
+                    <DialogDescription className="break-all">
+                        {t('changes_panel.review_note_for_file', { path })}
+                    </DialogDescription>
+                </DialogHeader>
+                <form onSubmit={send} className="flex flex-col gap-3">
+                    <p className="text-xs text-muted-foreground">
+                        {t('changes_panel.review_note_description')}
+                    </p>
+                    <label htmlFor={inputId} className="sr-only">
                         {t('changes_panel.review_note_title')}
                     </label>
-                    <p className="text-xs text-muted-foreground">
-                        {t('changes_panel.review_note_for_file', { path })}
-                    </p>
-                </div>
-            </div>
-            <p className="text-xs text-muted-foreground">
-                {t('changes_panel.review_note_description')}
-            </p>
-            <textarea
-                id={inputId}
-                value={note}
-                onChange={(event) => setNote(event.target.value)}
-                placeholder={t('changes_panel.review_note_placeholder')}
-                className="min-h-20 w-full resize-y rounded-sm border border-input bg-card px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
-            />
-            <div className="flex justify-end">
-                <Button type="submit" size="sm" disabled={note.trim() === ''}>
-                    {t('changes_panel.send_note_to_agent')}
-                </Button>
-            </div>
-        </form>
+                    <textarea
+                        id={inputId}
+                        value={note}
+                        onChange={(event) => setNote(event.target.value)}
+                        placeholder={t('changes_panel.review_note_placeholder')}
+                        className="min-h-28 w-full resize-y rounded-sm border border-input bg-card px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                    />
+                    <div className="flex justify-end">
+                        <Button
+                            type="submit"
+                            size="sm"
+                            disabled={note.trim() === ''}
+                        >
+                            {t('changes_panel.send_note_to_agent')}
+                        </Button>
+                    </div>
+                </form>
+            </DialogContent>
+        </Dialog>
     );
 }
 
@@ -493,6 +506,13 @@ export function ChangesPanel({
                                     <ArrowLeft aria-hidden="true" />
                                     {t('changes_panel.back_to_files')}
                                 </Button>
+                                {onSendReviewNote !== undefined && (
+                                    <ReviewNoteComposer
+                                        key={mobileFile.path}
+                                        path={mobileFile.path}
+                                        onSend={onSendReviewNote}
+                                    />
+                                )}
                                 <FileNavigation
                                     files={filteredFiles ?? []}
                                     selectedPath={mobilePath}
@@ -509,13 +529,6 @@ export function ChangesPanel({
                             mobileListContent()
                         ) : (
                             <div className="min-h-0 overflow-y-auto">
-                                {onSendReviewNote !== undefined && (
-                                    <ReviewNoteComposer
-                                        key={mobileFile.path}
-                                        path={mobileFile.path}
-                                        onSend={onSendReviewNote}
-                                    />
-                                )}
                                 {renderLocalChanges({
                                     ...localChanges,
                                     files: [mobileFile],
@@ -649,6 +662,14 @@ export function ChangesPanel({
                                     onFilterChange={setFilter}
                                 />
                                 <div className="flex items-center justify-end border-y bg-muted/20 px-2 py-1">
+                                    {onSendReviewNote !== undefined &&
+                                        selectedFile !== null && (
+                                            <ReviewNoteComposer
+                                                key={selectedFile.path}
+                                                path={selectedFile.path}
+                                                onSend={onSendReviewNote}
+                                            />
+                                        )}
                                     <FileNavigation
                                         files={filteredFiles ?? []}
                                         selectedPath={
@@ -657,14 +678,6 @@ export function ChangesPanel({
                                         onSelect={setSelectedPath}
                                     />
                                 </div>
-                                {onSendReviewNote !== undefined &&
-                                    selectedFile !== null && (
-                                        <ReviewNoteComposer
-                                            key={selectedFile.path}
-                                            path={selectedFile.path}
-                                            onSend={onSendReviewNote}
-                                        />
-                                    )}
                                 {renderLocalChanges(displayList)}
                             </div>
                         )}

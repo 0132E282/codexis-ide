@@ -66,6 +66,7 @@ export function TreePanel({
     onCollapseAll,
     onReload,
     onCloseSelected,
+    onClosePanel,
     paths,
     error,
     tree,
@@ -115,6 +116,7 @@ export function TreePanel({
     onCollapseAll: () => void;
     onReload: () => void;
     onCloseSelected: () => void;
+    onClosePanel?: () => void;
     /** * The project's paths, null while the tree is loading. */
     paths: string[] | null;
     error: string | null;
@@ -738,29 +740,37 @@ export function TreePanel({
                     variant="ghost"
                     size="icon-sm"
                     aria-label={
-                        selected !== null
-                            ? t('file_tabs.close_name', {
-                                  name:
-                                      selected.split(/[\\/]/).pop() ?? selected,
-                              })
-                            : isLocal && view === 'changes'
-                              ? t('changes_panel.close')
-                              : t('common.close')
+                        onClosePanel !== undefined
+                            ? t('workspace_pane.hide_files')
+                            : selected !== null
+                              ? t('file_tabs.close_name', {
+                                    name:
+                                        selected.split(/[\\/]/).pop() ??
+                                        selected,
+                                })
+                              : isLocal && view === 'changes'
+                                ? t('changes_panel.close')
+                                : t('common.close')
                     }
                     title={
-                        selected !== null
-                            ? t('file_tabs.close_name', {
-                                  name:
-                                      selected.split(/[\\/]/).pop() ?? selected,
-                              })
-                            : isLocal && view === 'changes'
-                              ? t('changes_panel.close')
-                              : t('common.close')
+                        onClosePanel !== undefined
+                            ? t('workspace_pane.hide_files')
+                            : selected !== null
+                              ? t('file_tabs.close_name', {
+                                    name:
+                                        selected.split(/[\\/]/).pop() ??
+                                        selected,
+                                })
+                              : isLocal && view === 'changes'
+                                ? t('changes_panel.close')
+                                : t('common.close')
                     }
                     disabled={
-                        selected === null && (!isLocal || view !== 'changes')
+                        onClosePanel === undefined &&
+                        selected === null &&
+                        (!isLocal || view !== 'changes')
                     }
-                    onClick={onCloseSelected}
+                    onClick={onClosePanel ?? onCloseSelected}
                     className="ml-auto text-muted-foreground"
                 >
                     <X aria-hidden="true" />
