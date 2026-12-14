@@ -6,7 +6,7 @@ import {
     X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { CodeViewer } from '@/components/code-viewer';
 import { ResizeHandle } from '@/components/ai-chat/resize-handle';
 import { LocalBranchPopover } from '@/components/ai-chat/branch-popover';
@@ -27,6 +27,7 @@ import { t } from '@/lib/i18n';
 import { beginSplitDrag } from '@/lib/split-drag';
 import {
     SPLIT_COLUMNS,
+    SPLIT_ROWS,
     evenTracks,
     tilingKey,
     tracksTemplate,
@@ -38,6 +39,8 @@ import { cn } from '@/lib/utils';
 const ignore = () => undefined;
 const CHAT_CELL_MIN_WIDTH = 288;
 const FILES_MIN_WIDTH = 320;
+const CHAT_PANE_MIN_HEIGHT = 160;
+const CHAT_PANE_KEYBOARD_STEP = 16;
 
 const GRID_TREE = { isOpen: false };
 
@@ -50,6 +53,19 @@ const NO_CHANGES: never[] = [];
 
 const folderName = (root: string) =>
     root.split('/').filter(Boolean).pop() ?? root;
+
+function lockPaneResize() {
+    window.getSelection()?.removeAllRanges();
+    document.body.style.userSelect = 'none';
+    document.body.style.setProperty('-webkit-user-select', 'none');
+    document.body.style.cursor = 'row-resize';
+}
+
+function unlockPaneResize() {
+    document.body.style.userSelect = '';
+    document.body.style.removeProperty('-webkit-user-select');
+    document.body.style.cursor = '';
+}
 
 export function ChatGrid({
     members,
@@ -179,6 +195,18 @@ export function ChatGrid({
     });
     const gridArea = useRef<HTMLDivElement>(null);
     const [areaWidth, setAreaWidth] = useState(Infinity);
+    const [areaHeight, setAreaHeight] = useState(() => window.innerHeight);
+    const [paneHeights, setPaneHeights] = useState<Record<number, number>>({});
+    const paneHeightDrag = useRef<{
+        conversation: number;
+        pointerId: number;
+        startY: number;
+        startHeight: number;
+        maxHeight: number;
+        latestHeight: number;
+        panel: HTMLElement;
+        handle: HTMLElement;
+    } | null>(null);
 
     useEffect(() => {
         const element = gridArea.current;
@@ -187,14 +215,103 @@ export function ChatGrid({
             return;
         }
 
-        const observer = new ResizeObserver(() =>
-            setAreaWidth(element.clientWidth),
-        );
+        const observer = new ResizeObserver(() => {
+            setAreaWidth(element.clientWidth);
+            setAreaHeight(element.clientHeight);
+        });
 
         observer.observe(element);
 
         return () => observer.disconnect();
     }, []);
+
+    const finishPaneHeightResize = (pointerId: number) => {
+        const current = paneHeightDrag.current;
+
+        if (current === null || current.pointerId !== pointerId) {
+            return;
+        }
+
+        paneHeightDrag.current = null;
+        current.panel.style.height = `${current.latestHeight}px`;
+        current.panel.style.alignSelf = 'start';
+        setPaneHeights((heights) => ({
+            ...heights,
+            [current.conversation]: current.latestHeight,
+        }));
+        current.handle.removeAttribute('data-dragging');
+        unlockPaneResize();
+
+        if (current.handle.hasPointerCapture(pointerId)) {
+            current.handle.releasePointerCapture(pointerId);
+        }
+
+        current.handle.blur();
+    };
+
+    useEffect(
+        () => () => {
+            const current = paneHeightDrag.current;
+
+            if (current !== null) {
+                paneHeightDrag.current = null;
+                unlockPaneResize();
+            }
+        },
+        [],
+    );
+
+    const beginPaneHeightResize = (
+        event: ReactPointerEvent<HTMLElement>,
+        conversation: number,
+    ) => {
+        const panel = event.currentTarget.parentElement;
+
+        if (event.button !== 0 || panel === null) {
+            return;
+        }
+
+        event.preventDefault();
+        event.stopPropagation();
+        event.currentTarget.setPointerCapture(event.pointerId);
+
+        const startHeight = panel.getBoundingClientRect().height;
+        const maxHeight = Math.max(CHAT_PANE_MIN_HEIGHT, areaHeight);
+
+        paneHeightDrag.current = {
+            conversation,
+            pointerId: event.pointerId,
+            startY: event.clientY,
+            startHeight,
+            maxHeight,
+            latestHeight: startHeight,
+            panel,
+            handle: event.currentTarget,
+        };
+        event.currentTarget.dataset.dragging = 'true';
+        lockPaneResize();
+    };
+
+    const movePaneHeightResize = (event: ReactPointerEvent<HTMLElement>) => {
+        const current = paneHeightDrag.current;
+
+        if (current === null || current.pointerId !== event.pointerId) {
+            return;
+        }
+
+        const next = Math.min(
+            current.maxHeight,
+            Math.max(
+                CHAT_PANE_MIN_HEIGHT,
+                current.startHeight + event.clientY - current.startY,
+            ),
+        );
+
+        current.latestHeight = next;
+        current.panel.style.height = `${next}px`;
+        current.panel.style.alignSelf = 'start';
+        current.handle.setAttribute('aria-valuenow', String(Math.round(next)));
+    };
     const filesColumn = useRef<HTMLDivElement>(null);
     const filesWidth = useResizableWidth(
         'ide.width.grid-files',
@@ -306,6 +423,14 @@ export function ChatGrid({
                                     style={{
                                         gridColumn: `${tile.column + 1} / span ${tile.columnSpan}`,
                                         gridRow: `${tile.row + 1} / span ${tile.rowSpan}`,
+                                        ...(tile.rowSpan !== SPLIT_ROWS ||
+                                        paneHeights[member.conversation] ===
+                                            undefined
+                                            ? {}
+                                            : {
+                                                  height: `${paneHeights[member.conversation]}px`,
+                                                  alignSelf: 'start',
+                                              }),
                                     }}
                                     onPointerDownCapture={() =>
                                         setPickedId(member.conversation)
@@ -318,6 +443,108 @@ export function ChatGrid({
                                             'ring-primary/30',
                                     )}
                                 >
+                                    {members.length > 1 &&
+                                        tile.rowSpan === SPLIT_ROWS && (
+                                            <ResizeHandle
+                                                label={t(
+                                                    'chat_split.resize_rows',
+                                                )}
+                                                horizontal
+                                                role="separator"
+                                                aria-orientation="horizontal"
+                                                aria-valuenow={Math.round(
+                                                    paneHeights[
+                                                        member.conversation
+                                                    ] ?? areaHeight,
+                                                )}
+                                                aria-valuemin={
+                                                    CHAT_PANE_MIN_HEIGHT
+                                                }
+                                                aria-valuemax={Math.round(
+                                                    Math.max(
+                                                        CHAT_PANE_MIN_HEIGHT,
+                                                        areaHeight,
+                                                    ),
+                                                )}
+                                                tabIndex={0}
+                                                className="top-auto bottom-0 z-20 h-2 translate-y-1/2 cursor-row-resize"
+                                                onPointerDown={(event) =>
+                                                    beginPaneHeightResize(
+                                                        event,
+                                                        member.conversation,
+                                                    )
+                                                }
+                                                onPointerMove={
+                                                    movePaneHeightResize
+                                                }
+                                                onPointerUp={(event) =>
+                                                    finishPaneHeightResize(
+                                                        event.pointerId,
+                                                    )
+                                                }
+                                                onPointerCancel={(event) =>
+                                                    finishPaneHeightResize(
+                                                        event.pointerId,
+                                                    )
+                                                }
+                                                onLostPointerCapture={(event) =>
+                                                    finishPaneHeightResize(
+                                                        event.pointerId,
+                                                    )
+                                                }
+                                                onMouseDown={(event) =>
+                                                    event.preventDefault()
+                                                }
+                                                onKeyDown={(event) => {
+                                                    const delta =
+                                                        event.key ===
+                                                        'ArrowDown'
+                                                            ? CHAT_PANE_KEYBOARD_STEP
+                                                            : event.key ===
+                                                                'ArrowUp'
+                                                              ? -CHAT_PANE_KEYBOARD_STEP
+                                                              : 0;
+
+                                                    if (delta === 0) {
+                                                        return;
+                                                    }
+
+                                                    event.preventDefault();
+                                                    const panel =
+                                                        event.currentTarget
+                                                            .parentElement;
+
+                                                    if (panel === null) {
+                                                        return;
+                                                    }
+
+                                                    const next = Math.min(
+                                                        Math.max(
+                                                            CHAT_PANE_MIN_HEIGHT,
+                                                            areaHeight,
+                                                        ),
+                                                        Math.max(
+                                                            CHAT_PANE_MIN_HEIGHT,
+                                                            (paneHeights[
+                                                                member
+                                                                    .conversation
+                                                            ] ??
+                                                                panel.getBoundingClientRect()
+                                                                    .height) +
+                                                                delta,
+                                                        ),
+                                                    );
+
+                                                    setPaneHeights(
+                                                        (heights) => ({
+                                                            ...heights,
+                                                            [member.conversation]:
+                                                                next,
+                                                        }),
+                                                    );
+                                                }}
+                                            />
+                                        )}
                                     <div
                                         onPointerDown={(event) =>
                                             beginSplitDrag(event, {
@@ -622,7 +849,10 @@ export function ChatGrid({
                             fillsColumn
                             hasWindowButtons={false}
                             treeToolbarInfo={
-                                <LocalBranchPopover root={picked.workspace} />
+                                <LocalBranchPopover
+                                    root={picked.workspace}
+                                    iconOnly
+                                />
                             }
                             onEditorVisible={setEditorVisible}
                             onTreeClosedChange={setTreeClosed}

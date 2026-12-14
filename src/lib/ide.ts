@@ -28,6 +28,8 @@ export type AgentCli =
     'claude' | 'codex' | 'ollama' | 'antigravity' | 'openclaw';
 export type CodexReasoningEffort =
     'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
+export type ClaudeReasoningEffort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+export type AgentReasoningEffort = CodexReasoningEffort | ClaudeReasoningEffort;
 export type AgentSelection = { cli: AgentCli; model: string | null };
 /** One step of a turn that is shown live: the AI's words, or a tool call with its result. */
 export type Step =
@@ -324,7 +326,7 @@ export const ide = {
         worktree?: string,
         /** Resumes the session into a new one (Claude's `--fork-session`): for a turn that starts while another still runs on the same session. */
         fork = false,
-        reasoningEffort: CodexReasoningEffort | null = null,
+        reasoningEffort: AgentReasoningEffort | null = null,
     ) =>
         invoke<void>('agent_send', {
             fork,

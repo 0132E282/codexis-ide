@@ -47,10 +47,13 @@ function Heading({ children }: { children: ReactNode }) {
 export function LocalBranchPopover({
     root,
     inRow = false,
+    iconOnly = false,
 }: {
     root: string;
     /** Drawn as the value of a labelled row: name only, no icon. */
     inRow?: boolean;
+    /** Show only the branch icon in compact toolbars. */
+    iconOnly?: boolean;
 }) {
     const { data, failed, mutate } = useLocalBranches(root);
 
@@ -73,12 +76,18 @@ export function LocalBranchPopover({
                                   'branch_popover.project_branches_and_worktrees2',
                               )
                     }
-                    className={inRow ? rowTriggerClass : triggerClass}
+                    className={cn(
+                        inRow
+                            ? rowTriggerClass
+                            : iconOnly
+                              ? 'size-8 shrink-0 p-0 text-muted-foreground'
+                              : triggerClass,
+                    )}
                 >
                     {!inRow && (
                         <GitBranch aria-hidden="true" className="size-5" />
                     )}
-                    <BranchName name={data?.current} />
+                    {!iconOnly && <BranchName name={data?.current} />}
                 </Button>
             </PopoverTrigger>
             <PopoverContent align="end" className="w-80 p-1">

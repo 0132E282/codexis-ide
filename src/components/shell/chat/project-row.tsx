@@ -51,6 +51,7 @@ export function ProjectRow({
     extraRoots,
     onExtraRootsChange,
     compact = false,
+    display = 'both',
     cli,
     mode,
     onModeChange,
@@ -65,6 +66,7 @@ export function ProjectRow({
     extraRoots: string[];
     onExtraRootsChange: (roots: string[]) => void;
     compact?: boolean;
+    display?: 'both' | 'projects' | 'settings';
     cli: AgentCli;
     mode: string;
     onModeChange: (mode: string) => void;
@@ -148,152 +150,171 @@ export function ProjectRow({
 
     return (
         <div
-            className={`${compact ? '@container min-w-0 flex-1 flex-nowrap' : 'mt-1 flex-wrap'} flex items-center px-2 text-sm`}
+            className={
+                display === 'settings'
+                    ? 'flex items-center'
+                    : `${compact ? '@container min-w-0 flex-1 flex-nowrap' : 'mt-1 flex-wrap'} flex items-center px-2 text-sm`
+            }
         >
-            <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                    <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        disabled={busy}
-                        aria-label={t('project_row.choose_working_projects')}
-                        title={t('project_row.projects_the_ai_works')}
-                        className={`min-w-0 max-w-full gap-1.5 text-muted-foreground ${compact ? 'shrink' : ''}`}
-                    >
-                        <Laptop aria-hidden="true" />
-                        <span className="truncate">
-                            {projectName}
-                            {extraRoots.length > 0
-                                ? ` +${extraRoots.length}`
-                                : ''}
-                        </span>
-                        <ChevronDown aria-hidden="true" />
-                    </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent
-                    align="start"
-                    className="w-64"
-                    onCloseAutoFocus={() => setProjectSearch('')}
-                >
-                    <div className="p-1">
-                        <Field
-                            name="project-row-search"
-                            autoComplete="off"
-                            value={projectSearch}
-                            onChange={(event) =>
-                                setProjectSearch(event.target.value)
-                            }
-                            onKeyDown={(event) => event.stopPropagation()}
-                            aria-label={t('common.search_projects')}
-                            placeholder={t('common.search_projects2')}
-                        />
-                    </div>
-                    <DropdownMenuCheckboxItem checked disabled>
-                        {projectName}
-                    </DropdownMenuCheckboxItem>
-                    {otherProjects.length === 0 && (
-                        <DropdownMenuItem disabled>
-                            {t('project_row.no_other_projects_yet')}
-                        </DropdownMenuItem>
-                    )}
-                    {otherProjects
-                        .filter((other) =>
-                            other.name.toLowerCase().includes(projectNeedle),
-                        )
-                        .map((other) => (
-                            <DropdownMenuCheckboxItem
-                                key={other.root}
-                                checked={extraRootSet.has(other.root)}
-                                onSelect={(event) => event.preventDefault()}
-                                onCheckedChange={(on) => {
-                                    onExtraRootsChange(
-                                        on
-                                            ? [...extraRoots, other.root]
-                                            : extraRoots.filter(
-                                                  (root) => root !== other.root,
-                                              ),
-                                    );
-
-                                    if (on && cli === 'claude') {
-                                        onModeChange('bypassPermissions');
-                                    }
-                                }}
-                            >
-                                {other.name}
-                            </DropdownMenuCheckboxItem>
-                        ))}
-                </DropdownMenuContent>
-            </DropdownMenu>
-            <DropdownMenu
-                open={settingsMenuOpen}
-                onOpenChange={setSettingsMenuOpen}
-            >
-                <DropdownMenuTrigger asChild>
-                    <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        disabled={busy}
-                        aria-label={settingsSummary}
-                        title={settingsSummary}
-                        className="ml-1 shrink-0 gap-1.5 text-muted-foreground"
-                    >
-                        <Settings2 aria-hidden="true" />
-                        <span
-                            className={
-                                compact ? 'hidden @[22rem]:inline' : undefined
-                            }
-                        >
-                            {settingsSummary}
-                        </span>
-                        {(worktree || (canUseAgentTeam && agentTeam)) && (
-                            <span
-                                aria-hidden="true"
-                                className="size-1.5 rounded-full bg-primary"
-                            />
-                        )}
-                        <ChevronDown aria-hidden="true" />
-                    </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent
-                    align="start"
-                    className="w-72"
-                    onKeyDown={pickModeByNumber}
-                >
-                    <DropdownMenuCheckboxItem
-                        checked={worktree}
-                        onSelect={(event) => event.preventDefault()}
-                        onCheckedChange={onWorktreeChange}
-                        title={t('project_row.worktree_hint')}
-                    >
-                        <GitBranch aria-hidden="true" />
-                        {t('project_row.worktree')}
-                    </DropdownMenuCheckboxItem>
-                    {canUseAgentTeam && (
-                        <DropdownMenuCheckboxItem
-                            checked={agentTeam}
-                            onSelect={(event) => event.preventDefault()}
-                            onCheckedChange={onAgentTeamChange}
-                            title={t(
-                                'project_row.enable_agent_team_experimental',
+            {display !== 'settings' && (
+                <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            disabled={busy}
+                            aria-label={t(
+                                'project_row.choose_working_projects',
                             )}
+                            title={t('project_row.projects_the_ai_works')}
+                            className={`min-w-0 max-w-full gap-1.5 text-muted-foreground ${compact ? 'shrink' : ''}`}
                         >
-                            <Users aria-hidden="true" />
-                            Agent team
+                            <Laptop aria-hidden="true" />
+                            <span className="truncate">
+                                {projectName}
+                                {extraRoots.length > 0
+                                    ? ` +${extraRoots.length}`
+                                    : ''}
+                            </span>
+                            <ChevronDown aria-hidden="true" />
+                        </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent
+                        align="start"
+                        className="w-64"
+                        onCloseAutoFocus={() => setProjectSearch('')}
+                    >
+                        <div className="p-1">
+                            <Field
+                                name="project-row-search"
+                                autoComplete="off"
+                                value={projectSearch}
+                                onChange={(event) =>
+                                    setProjectSearch(event.target.value)
+                                }
+                                onKeyDown={(event) => event.stopPropagation()}
+                                aria-label={t('common.search_projects')}
+                                placeholder={t('common.search_projects2')}
+                            />
+                        </div>
+                        <DropdownMenuCheckboxItem checked disabled>
+                            {projectName}
                         </DropdownMenuCheckboxItem>
-                    )}
-                    {modes.length > 0 && (
-                        <>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuLabel>
-                                {t('project_row.choose_mode')}
-                            </DropdownMenuLabel>
-                            {modeItems}
-                        </>
-                    )}
-                </DropdownMenuContent>
-            </DropdownMenu>
+                        {otherProjects.length === 0 && (
+                            <DropdownMenuItem disabled>
+                                {t('project_row.no_other_projects_yet')}
+                            </DropdownMenuItem>
+                        )}
+                        {otherProjects
+                            .filter((other) =>
+                                other.name
+                                    .toLowerCase()
+                                    .includes(projectNeedle),
+                            )
+                            .map((other) => (
+                                <DropdownMenuCheckboxItem
+                                    key={other.root}
+                                    checked={extraRootSet.has(other.root)}
+                                    onSelect={(event) => event.preventDefault()}
+                                    onCheckedChange={(on) => {
+                                        onExtraRootsChange(
+                                            on
+                                                ? [...extraRoots, other.root]
+                                                : extraRoots.filter(
+                                                      (root) =>
+                                                          root !== other.root,
+                                                  ),
+                                        );
+
+                                        if (on && cli === 'claude') {
+                                            onModeChange('bypassPermissions');
+                                        }
+                                    }}
+                                >
+                                    {other.name}
+                                </DropdownMenuCheckboxItem>
+                            ))}
+                    </DropdownMenuContent>
+                </DropdownMenu>
+            )}
+            {display !== 'projects' && (
+                <DropdownMenu
+                    open={settingsMenuOpen}
+                    onOpenChange={setSettingsMenuOpen}
+                >
+                    <DropdownMenuTrigger asChild>
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            disabled={busy}
+                            aria-label={settingsSummary}
+                            title={settingsSummary}
+                            className={`ml-1 shrink-0 gap-1.5 text-muted-foreground ${display === 'settings' ? 'max-w-32 gap-1 px-1 text-xs' : ''}`}
+                        >
+                            <Settings2 aria-hidden="true" />
+                            <span
+                                className={
+                                    display === 'settings'
+                                        ? 'max-w-24 truncate'
+                                        : compact
+                                          ? 'hidden @[22rem]:inline'
+                                          : undefined
+                                }
+                            >
+                                {display === 'settings'
+                                    ? modeLabel
+                                    : settingsSummary}
+                            </span>
+                            {(worktree || (canUseAgentTeam && agentTeam)) && (
+                                <span
+                                    aria-hidden="true"
+                                    className="size-1.5 rounded-full bg-primary"
+                                />
+                            )}
+                            <ChevronDown aria-hidden="true" />
+                        </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent
+                        align="start"
+                        className="w-72"
+                        onKeyDown={pickModeByNumber}
+                    >
+                        <DropdownMenuCheckboxItem
+                            checked={worktree}
+                            onSelect={(event) => event.preventDefault()}
+                            onCheckedChange={onWorktreeChange}
+                            title={t('project_row.worktree_hint')}
+                        >
+                            <GitBranch aria-hidden="true" />
+                            {t('project_row.worktree')}
+                        </DropdownMenuCheckboxItem>
+                        {canUseAgentTeam && (
+                            <DropdownMenuCheckboxItem
+                                checked={agentTeam}
+                                onSelect={(event) => event.preventDefault()}
+                                onCheckedChange={onAgentTeamChange}
+                                title={t(
+                                    'project_row.enable_agent_team_experimental',
+                                )}
+                            >
+                                <Users aria-hidden="true" />
+                                Agent team
+                            </DropdownMenuCheckboxItem>
+                        )}
+                        {modes.length > 0 && (
+                            <>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuLabel>
+                                    {t('project_row.choose_mode')}
+                                </DropdownMenuLabel>
+                                {modeItems}
+                            </>
+                        )}
+                    </DropdownMenuContent>
+                </DropdownMenu>
+            )}
             {dialog}
         </div>
     );

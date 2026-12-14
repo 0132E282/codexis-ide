@@ -16,12 +16,17 @@ import {
     ChevronsDownUp,
     FilePlus2,
     List,
+    MoveHorizontal,
+    PanelLeft,
+    PanelRight,
     PanelRightOpen,
+    X,
 } from 'lucide-react';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
+import { ResizeHandle } from '@/components/ai-chat/resize-handle';
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -60,6 +65,7 @@ export function TreePanel({
     onFilterChange,
     onCollapseAll,
     onReload,
+    onCloseSelected,
     paths,
     error,
     tree,
@@ -108,6 +114,7 @@ export function TreePanel({
     onFilterChange: (filter: string) => void;
     onCollapseAll: () => void;
     onReload: () => void;
+    onCloseSelected: () => void;
     /** * The project's paths, null while the tree is loading. */
     paths: string[] | null;
     error: string | null;
@@ -130,6 +137,28 @@ export function TreePanel({
     // * Closing keeps the full column mounted while it slides out (no wait with reduced motion).
     const [previousClosed, setPreviousClosed] = useState(isClosed);
     const [isLeaving, setIsLeaving] = useState(false);
+    const [moveMenuOpen, setMoveMenuOpen] = useState(false);
+    const moveMenuCloseTimer = useRef<number | undefined>(undefined);
+    const moveMenuTrigger = useRef<HTMLButtonElement>(null);
+    const moveMenuContent = useRef<HTMLDivElement>(null);
+
+    const openMoveMenu = () => {
+        window.clearTimeout(moveMenuCloseTimer.current);
+        setMoveMenuOpen(true);
+    };
+    const closeMoveMenuSoon = () => {
+        window.clearTimeout(moveMenuCloseTimer.current);
+        moveMenuCloseTimer.current = window.setTimeout(() => {
+            if (
+                document.activeElement !== moveMenuTrigger.current &&
+                !moveMenuContent.current?.contains(document.activeElement)
+            ) {
+                setMoveMenuOpen(false);
+            }
+        }, 150);
+    };
+
+    useEffect(() => () => window.clearTimeout(moveMenuCloseTimer.current), []);
 
     if (previousClosed !== isClosed) {
         setPreviousClosed(isClosed);
@@ -513,7 +542,7 @@ export function TreePanel({
             style={{ width: treeWidth.width }}
             className={cn(
                 // * Without adjacent content, fill the wider bottom-panel column instead of leaving an empty strip.
-                'relative hidden min-h-0 max-w-full shrink-0 flex-col md:flex',
+                '@container/tree relative hidden min-h-0 max-w-full shrink-0 flex-col md:flex',
                 !hasAdjacentPanel && 'grow',
                 // * It slides in when opened again (it is not mounted while closed), and slides back out for a moment when closing.
                 'duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:animate-none',
@@ -535,11 +564,24 @@ export function TreePanel({
                       : 'ml-auto border-l',
             )}
         >
+            {hasAdjacentPanel &&
+                (placement.placement === 'left' ||
+                    placement.placement === 'right') && (
+                    <ResizeHandle
+                        label={t('tree_panel.resize_file_tree')}
+                        className={
+                            onLeft
+                                ? 'right-0 left-auto w-4 translate-x-0'
+                                : 'w-4 translate-x-0'
+                        }
+                        {...treeWidth.handleProps}
+                    />
+                )}
             <div
                 role="toolbar"
                 aria-label={t('tree_panel.tools')}
                 className={cn(
-                    'flex h-12 shrink-0 items-center gap-0.5 border-b bg-sidebar/50 px-2',
+                    'flex h-9 shrink-0 items-center gap-0.5 border-b bg-sidebar/50 px-2',
                     // * On the left the tree is the leftmost column (the sidebar floats over it), so the window buttons sit over its toolbar: start after them.
                     onLeft && !isFullscreen && 'pl-20',
                 )}
@@ -555,6 +597,19 @@ export function TreePanel({
                 >
                     <ChevronsDownUp aria-hidden="true" />
                 </Button>
+                {isLocal && (
+                    <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={t('common.new_file')}
+                        title={t('common.new_file')}
+                        onClick={() => startCreate('', false)}
+                        className="text-muted-foreground"
+                    >
+                        <FilePlus2 aria-hidden="true" />
+                    </Button>
+                )}
                 {isLocal && (
                     <Button
                         type="button"
@@ -587,6 +642,129 @@ export function TreePanel({
                         {toolbarInfo}
                     </span>
                 )}
+                <DropdownMenu
+                    modal={false}
+                    open={moveMenuOpen}
+                    onOpenChange={(open) => {
+                        window.clearTimeout(moveMenuCloseTimer.current);
+                        setMoveMenuOpen(open);
+                    }}
+                >
+                    <DropdownMenuTrigger asChild>
+                        <Button
+                            ref={moveMenuTrigger}
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            draggable
+                            aria-label={t('tree_panel.move_to_other_side')}
+                            title={t('tree_panel.move_to_other_side')}
+                            onPointerEnter={openMoveMenu}
+                            onPointerLeave={closeMoveMenuSoon}
+                            onBlur={(event) => {
+                                if (
+                                    !(event.relatedTarget instanceof Node) ||
+                                    !moveMenuContent.current?.contains(
+                                        event.relatedTarget,
+                                    )
+                                ) {
+                                    setMoveMenuOpen(false);
+                                }
+                            }}
+                            onDragStart={(event) => {
+                                setMoveMenuOpen(false);
+                                event.dataTransfer.setData(
+                                    'application/x-ide-file-tree-panel',
+                                    'file-tree',
+                                );
+                                event.dataTransfer.effectAllowed = 'move';
+                            }}
+                            className="cursor-grab text-muted-foreground active:cursor-grabbing"
+                        >
+                            <MoveHorizontal aria-hidden="true" />
+                        </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent
+                        ref={moveMenuContent}
+                        align="end"
+                        side="bottom"
+                        onPointerEnter={openMoveMenu}
+                        onPointerLeave={closeMoveMenuSoon}
+                        onBlur={(event) => {
+                            if (
+                                !(event.relatedTarget instanceof Node) ||
+                                (!event.currentTarget.contains(
+                                    event.relatedTarget,
+                                ) &&
+                                    event.relatedTarget !==
+                                        moveMenuTrigger.current)
+                            ) {
+                                setMoveMenuOpen(false);
+                            }
+                        }}
+                    >
+                        <DropdownMenuItem
+                            aria-checked={placement.placement === 'left'}
+                            role="menuitemradio"
+                            onSelect={() => placement.setPlacement('left')}
+                            className="justify-between"
+                        >
+                            <span className="flex items-center gap-2">
+                                <PanelLeft aria-hidden="true" />
+                                {t('panel_menu.left')}
+                            </span>
+                            {placement.placement === 'left' && (
+                                <Check aria-hidden="true" />
+                            )}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                            aria-checked={placement.placement === 'right'}
+                            role="menuitemradio"
+                            onSelect={() => placement.setPlacement('right')}
+                            className="justify-between"
+                        >
+                            <span className="flex items-center gap-2">
+                                <PanelRight aria-hidden="true" />
+                                {t('panel_menu.right')}
+                            </span>
+                            {placement.placement === 'right' && (
+                                <Check aria-hidden="true" />
+                            )}
+                        </DropdownMenuItem>
+                    </DropdownMenuContent>
+                </DropdownMenu>
+                <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={
+                        selected !== null
+                            ? t('file_tabs.close_name', {
+                                  name:
+                                      selected.split(/[\\/]/).pop() ?? selected,
+                              })
+                            : isLocal && view === 'changes'
+                              ? t('changes_panel.close')
+                              : t('common.close')
+                    }
+                    title={
+                        selected !== null
+                            ? t('file_tabs.close_name', {
+                                  name:
+                                      selected.split(/[\\/]/).pop() ?? selected,
+                              })
+                            : isLocal && view === 'changes'
+                              ? t('changes_panel.close')
+                              : t('common.close')
+                    }
+                    disabled={
+                        selected === null && (!isLocal || view !== 'changes')
+                    }
+                    onClick={onCloseSelected}
+                    className="ml-auto text-muted-foreground"
+                >
+                    <X aria-hidden="true" />
+                </Button>
             </div>
             {(repos.length > 1 || headerActions) && (
                 <header className="flex h-12 items-center gap-2 border-b bg-sidebar/30 px-3">

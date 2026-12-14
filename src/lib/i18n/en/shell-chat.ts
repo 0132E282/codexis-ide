@@ -67,6 +67,8 @@ export const shellChatEnglish: Record<string, string> = {
     'chat_panel.starter_next_steps': 'Suggest next steps for {project}',
     'chat_panel.starter_instructions': 'Improve the agent instructions',
     'model_menu.choose_ai_and_model': 'Choose AI and model',
+    'model_menu.agent_team_requires_claude': 'Choose Claude to use Agent team',
+    'model_menu.agent_team_shared': 'Managed by shared chat settings',
     'reasoning_effort.choose': 'Choose thinking effort',
     'reasoning_effort.current': 'Thinking: {level}',
     'reasoning_effort.label': 'Thinking effort',
@@ -75,6 +77,7 @@ export const shellChatEnglish: Record<string, string> = {
     'reasoning_effort.medium': 'Medium',
     'reasoning_effort.high': 'High',
     'reasoning_effort.xhigh': 'Extra high',
+    'reasoning_effort.max': 'Max',
     'project_row.bypass_action': 'Use Bypass permissions',
     'project_row.bypass_description':
         'The AI will run commands and change or delete files without asking you. Use it only when you trust the task and the project.',

@@ -27,6 +27,7 @@ import { ideProfiles } from '@/lib/ide-profiles';
 import { ideUsage } from '@/lib/ide-usage';
 import type {
     AgentCli,
+    ClaudeReasoningEffort,
     ChangedFile,
     CodexReasoningEffort,
     Subagent,
@@ -104,7 +105,8 @@ export function useAgentTurns({
     models,
     modes,
     agentTeam,
-    reasoningEffort,
+    codexReasoningEffort,
+    claudeReasoningEffort,
     extraRoots,
     worktree,
     acceptsRemote,
@@ -117,7 +119,8 @@ export function useAgentTurns({
     models: Partial<Record<AgentCli, string>>;
     modes: Record<AgentCli, string>;
     agentTeam: boolean;
-    reasoningEffort: CodexReasoningEffort;
+    codexReasoningEffort: CodexReasoningEffort;
+    claudeReasoningEffort: ClaudeReasoningEffort;
     extraRoots: string[];
     worktree: boolean;
     acceptsRemote: boolean;
@@ -546,7 +549,11 @@ export function useAgentTurns({
                     target === 'claude' &&
                         session !== null &&
                         runs.current.size > 1,
-                    target === 'codex' ? reasoningEffort : null,
+                    target === 'codex'
+                        ? codexReasoningEffort
+                        : target === 'claude'
+                          ? claudeReasoningEffort
+                          : null,
                 );
             })
             .catch((caught) => {

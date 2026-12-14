@@ -19,12 +19,15 @@ import {
 import { ComposerTools } from '@/components/shell/chat/composer-tools';
 import { Inert } from '@/components/shell/chat/inert-button';
 import { ModelMenu } from '@/components/shell/chat/model-menu';
-import { ReasoningEffortMenu } from '@/components/shell/chat/reasoning-effort-menu';
 import { SuggestionList } from '@/components/shell/chat/suggestion-list';
 import { useCommandSuggestions } from '@/components/shell/chat/use-command-suggestions';
 import { Button } from '@/components/ui/button';
 import { referenceForPaste } from '@/lib/editor-copy';
-import type { AgentCli, CodexReasoningEffort } from '@/lib/ide';
+import type {
+    AgentCli,
+    ClaudeReasoningEffort,
+    CodexReasoningEffort,
+} from '@/lib/ide';
 import type { ToolEntry } from '@/lib/ide-tools';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
@@ -37,6 +40,7 @@ export const Composer = memo(function Composer({
     project,
     onClearProject,
     topControls,
+    toolbarControls,
     focusRequest,
     value,
     onChange,
@@ -47,8 +51,10 @@ export const Composer = memo(function Composer({
     cli,
     model,
     onChoose,
-    reasoningEffort,
-    onReasoningEffortChange,
+    codexReasoningEffort,
+    onCodexReasoningEffortChange,
+    claudeReasoningEffort,
+    onClaudeReasoningEffortChange,
     onAddFiles,
     attachments,
     attachError,
@@ -63,6 +69,7 @@ export const Composer = memo(function Composer({
     project: string | null;
     onClearProject: () => void;
     topControls?: ReactNode;
+    toolbarControls?: ReactNode;
     focusRequest?: number;
     value: string;
     onChange: (value: string) => void;
@@ -73,8 +80,10 @@ export const Composer = memo(function Composer({
     cli: AgentCli;
     model: string | null;
     onChoose: (cli: AgentCli, model: string | null) => void;
-    reasoningEffort: CodexReasoningEffort;
-    onReasoningEffortChange: (effort: CodexReasoningEffort) => void;
+    codexReasoningEffort: CodexReasoningEffort;
+    onCodexReasoningEffortChange: (effort: CodexReasoningEffort) => void;
+    claudeReasoningEffort: ClaudeReasoningEffort;
+    onClaudeReasoningEffortChange: (effort: ClaudeReasoningEffort) => void;
     onAddFiles: () => void;
     attachments: Attachment[];
     attachError: string | null;
@@ -390,20 +399,22 @@ export const Composer = memo(function Composer({
                             <Plus aria-hidden="true" />
                         </Inert>
                     )}
+                    {toolbarControls}
                     <span className="ml-auto flex max-w-full min-w-0 flex-wrap items-center justify-end gap-1">
                         <ModelMenu
                             busy={busy}
                             cli={cli}
                             model={model}
                             onChoose={onChoose}
+                            codexReasoningEffort={codexReasoningEffort}
+                            onCodexReasoningEffortChange={
+                                onCodexReasoningEffortChange
+                            }
+                            claudeReasoningEffort={claudeReasoningEffort}
+                            onClaudeReasoningEffortChange={
+                                onClaudeReasoningEffortChange
+                            }
                         />
-                        {cli === 'codex' && (
-                            <ReasoningEffortMenu
-                                busy={busy}
-                                value={reasoningEffort}
-                                onChange={onReasoningEffortChange}
-                            />
-                        )}
                         <Button
                             type="button"
                             variant="ghost"

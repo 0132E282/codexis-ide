@@ -1,6 +1,6 @@
 import { t } from '@/lib/i18n';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { DragEvent as ReactDragEvent, ReactNode } from 'react';
 import { FilePlus2, FolderOpen, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ResizeHandle } from '@/components/ai-chat/resize-handle';
@@ -40,6 +40,8 @@ import {
 } from '@/components/code-viewer/hooks/use-keyboard-shortcuts';
 import { usePanelWidths } from '@/components/code-viewer/hooks/use-panel-widths';
 import { useStableCallback } from '@/components/code-viewer/hooks/use-stable-callback';
+
+const FILE_TREE_DRAG_TYPE = 'application/x-ide-file-tree-panel';
 
 /** * Code viewer of the selected project: file tree on the right, the open file (editable for local projects) on the left. */
 export function CodeViewer({
@@ -165,7 +167,48 @@ export function CodeViewer({
         () => window.innerWidth,
     );
     const [hasMeasuredWidth, setHasMeasuredWidth] = useState(false);
+    const [treeDropTarget, setTreeDropTarget] = useState<
+        'left' | 'right' | null
+    >(null);
     const sizingWidth = widthBudget ?? availableWidth;
+
+    const getTreeDropTarget = (clientX: number) => {
+        const bounds = layoutRef.current?.getBoundingClientRect();
+
+        return bounds !== undefined && clientX < bounds.left + bounds.width / 2
+            ? 'left'
+            : 'right';
+    };
+    const handleTreeDragOver = (event: ReactDragEvent<HTMLDivElement>) => {
+        if (
+            !Array.from(event.dataTransfer.types).includes(FILE_TREE_DRAG_TYPE)
+        ) {
+            return;
+        }
+
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'move';
+        setTreeDropTarget(getTreeDropTarget(event.clientX));
+    };
+    const handleTreeDrop = (event: ReactDragEvent<HTMLDivElement>) => {
+        if (event.dataTransfer.getData(FILE_TREE_DRAG_TYPE) !== 'file-tree') {
+            return;
+        }
+
+        event.preventDefault();
+        treePlacement.setPlacement(getTreeDropTarget(event.clientX));
+        setTreeDropTarget(null);
+    };
+    const handleTreeDragLeave = (event: ReactDragEvent<HTMLDivElement>) => {
+        if (
+            event.relatedTarget instanceof Node &&
+            event.currentTarget.contains(event.relatedTarget)
+        ) {
+            return;
+        }
+
+        setTreeDropTarget(null);
+    };
     const { fileWidth, changesWidth, treeWidth } = usePanelWidths(
         chatCollapsed,
         sizingWidth,
@@ -658,6 +701,13 @@ export function CodeViewer({
             onFilterChange={setFilter}
             onCollapseAll={collapseAll}
             onReload={reload}
+            onCloseSelected={() => {
+                if (selected !== null) {
+                    void closeTab(selected);
+                } else if (showChanges) {
+                    setView('files');
+                }
+            }}
             paths={paths}
             error={error}
             tree={tree}
@@ -676,7 +726,14 @@ export function CodeViewer({
 
     return (
         <>
-            <div ref={layoutRef} className="flex min-h-0 min-w-0 flex-1">
+            <div
+                ref={layoutRef}
+                className="relative flex min-h-0 min-w-0 flex-1"
+                onDragOver={handleTreeDragOver}
+                onDrop={handleTreeDrop}
+                onDragLeave={handleTreeDragLeave}
+                onDragEnd={() => setTreeDropTarget(null)}
+            >
                 <span ref={viewerMarker} hidden />
                 {confirmDialog}
                 {removeDialog}
@@ -943,6 +1000,28 @@ export function CodeViewer({
                     </section>
                 )}
                 {treePlacement.placement !== 'left' && treePanel}
+                {treeDropTarget !== null && (
+                    <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-1 z-50 flex gap-1"
+                    >
+                        {(['left', 'right'] as const).map((placement) => (
+                            <div
+                                key={placement}
+                                className={cn(
+                                    'flex flex-1 items-center justify-center rounded-lg border-2 border-dashed text-sm font-medium transition-colors',
+                                    treeDropTarget === placement
+                                        ? 'border-primary bg-primary/15 text-primary'
+                                        : 'border-border/70 bg-background/70 text-muted-foreground',
+                                )}
+                            >
+                                {placement === 'left'
+                                    ? t('tree_panel.drop_left')
+                                    : t('tree_panel.drop_right')}
+                            </div>
+                        ))}
+                    </div>
+                )}
             </div>
         </>
     );

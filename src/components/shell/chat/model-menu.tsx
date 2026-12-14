@@ -1,5 +1,5 @@
-import { Check, Search, Star } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Brain, Check, ChevronDown, Search, Star } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CLI_ICONS, CLIS, MODELS } from '@/components/shell/chat/cli-options';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -8,13 +8,27 @@ import {
     PopoverContent,
     PopoverTrigger,
 } from '@/components/ui/popover';
-import { ide, type AgentCli } from '@/lib/ide';
+import {
+    ide,
+    type AgentCli,
+    type ClaudeReasoningEffort,
+    type CodexReasoningEffort,
+    type AgentReasoningEffort,
+} from '@/lib/ide';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
 const FAVORITES_KEY = 'codexis.chat.model-favorites';
+const REASONING_EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh'] as const;
 const CLI_LABELS = new Map(CLIS.map((option) => [option.value, option.label]));
 type ModelChoice = { cli: AgentCli; value: string | null; label: string };
+
+function displayReasoningEffort(effort: AgentReasoningEffort) {
+    if (effort === 'minimal') return 'low';
+    if (effort === 'max') return 'xhigh';
+
+    return effort;
+}
 
 function useModels() {
     const [models, setModels] = useState(MODELS);
@@ -78,17 +92,34 @@ export function ModelMenu({
     cli,
     model,
     onChoose,
+    codexReasoningEffort,
+    onCodexReasoningEffortChange,
+    claudeReasoningEffort,
+    onClaudeReasoningEffortChange,
 }: {
     busy: boolean;
     cli: AgentCli;
     model: string | null;
     onChoose: (cli: AgentCli, model: string | null) => void;
+    codexReasoningEffort: CodexReasoningEffort;
+    onCodexReasoningEffortChange: (effort: CodexReasoningEffort) => void;
+    claudeReasoningEffort: ClaudeReasoningEffort;
+    onClaudeReasoningEffortChange: (effort: ClaudeReasoningEffort) => void;
 }) {
+    const trigger = useRef<HTMLButtonElement>(null);
     const { models, reloadAntigravity } = useModels();
     const [open, setOpen] = useState(false);
     const [activeTab, setActiveTab] = useState<AgentCli | 'favorites'>(cli);
     const [query, setQuery] = useState('');
     const [favorites, setFavorites] = useState<string[]>(readFavorites);
+    const effortCli = activeTab === 'favorites' ? cli : activeTab;
+    const hasReasoningEffort = effortCli === 'claude' || effortCli === 'codex';
+    const reasoningEfforts: readonly AgentReasoningEffort[] =
+        REASONING_EFFORT_LEVELS;
+    const currentReasoningEffort =
+        effortCli === 'claude' ? claudeReasoningEffort : codexReasoningEffort;
+    const reasoningEffort = displayReasoningEffort(currentReasoningEffort);
+    const reasoningEffortIndex = reasoningEfforts.indexOf(reasoningEffort);
     const availableClis = useMemo(
         () => CLIS.filter((option) => models[option.value].length > 0),
         [models],
@@ -164,6 +195,25 @@ export function ModelMenu({
         onChoose(choice.cli, choice.value);
         setOpen(false);
     };
+    const chooseReasoningEffort = (index: number) => {
+        if (effortCli === 'claude') {
+            const effort = REASONING_EFFORT_LEVELS[index];
+
+            if (effort !== undefined) {
+                onClaudeReasoningEffortChange(effort);
+            }
+
+            return;
+        }
+
+        if (effortCli === 'codex') {
+            const effort = REASONING_EFFORT_LEVELS[index];
+
+            if (effort !== undefined) {
+                onCodexReasoningEffortChange(effort);
+            }
+        }
+    };
 
     return (
         <Popover
@@ -180,6 +230,7 @@ export function ModelMenu({
         >
             <PopoverTrigger asChild>
                 <Button
+                    ref={trigger}
                     type="button"
                     variant="ghost"
                     size="sm"
@@ -195,15 +246,28 @@ export function ModelMenu({
                     <span className="truncate">
                         {selected?.label ?? model ?? CLI_LABELS.get(cli)}
                     </span>
+                    {(cli === 'codex' || cli === 'claude') && (
+                        <span
+                            className="flex shrink-0 items-center gap-1 whitespace-nowrap border-l pl-2 text-xs"
+                            title={t('reasoning_effort.label')}
+                        >
+                            <Brain aria-hidden="true" className="size-3.5" />
+                            {t(
+                                `reasoning_effort.${displayReasoningEffort(cli === 'claude' ? claudeReasoningEffort : codexReasoningEffort)}`,
+                            )}
+                        </span>
+                    )}
+                    <ChevronDown aria-hidden="true" />
                 </Button>
             </PopoverTrigger>
             <PopoverContent
+                onEscapeKeyDown={() => trigger.current?.focus()}
                 side="top"
                 align="end"
                 sideOffset={8}
-                className="w-[min(20rem,calc(100vw_-_2rem))] p-1.5"
+                className="w-[min(22rem,calc(100vw_-_2rem))] overflow-hidden p-2"
             >
-                <div className="flex items-center gap-2 rounded-md border px-2">
+                <div className="flex h-9 min-w-0 items-center gap-2 rounded-md border border-border/80 bg-background/50 px-2 transition-shadow focus-within:ring-2 focus-within:ring-ring/40">
                     <Search
                         aria-hidden="true"
                         className="size-4 text-muted-foreground"
@@ -213,13 +277,13 @@ export function ModelMenu({
                         onChange={(event) => setQuery(event.target.value)}
                         placeholder={t('model_menu.search')}
                         aria-label={t('model_menu.search')}
-                        className="h-8 border-0 px-0 shadow-none focus-visible:ring-0"
+                        className="h-8 min-w-0 flex-1 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0"
                     />
                 </div>
                 <div
                     role="tablist"
                     aria-label={t('model_menu.providers')}
-                    className="mt-1.5 flex items-center gap-0.5 border-b pb-1.5"
+                    className="mt-2 flex items-center gap-1 border-b border-border/70 pb-2"
                 >
                     <button
                         type="button"
@@ -229,9 +293,9 @@ export function ModelMenu({
                         title={t('model_menu.favorites')}
                         onClick={() => setActiveTab('favorites')}
                         className={cn(
-                            'inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none',
+                            'inline-flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none',
                             activeTab === 'favorites' &&
-                                'bg-accent text-foreground',
+                                'bg-accent text-accent-foreground',
                         )}
                     >
                         <Star aria-hidden="true" className="size-4" />
@@ -250,8 +314,9 @@ export function ModelMenu({
                                 title={option.label}
                                 onClick={() => setActiveTab(option.value)}
                                 className={cn(
-                                    'inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none',
-                                    active && 'bg-accent text-foreground',
+                                    'inline-flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none',
+                                    active &&
+                                        'bg-accent text-accent-foreground',
                                 )}
                             >
                                 <Icon aria-hidden="true" className="size-4" />
@@ -261,7 +326,7 @@ export function ModelMenu({
                 </div>
                 <div
                     role="tabpanel"
-                    className="mt-1 max-h-48 min-h-10 overflow-y-auto"
+                    className="mt-1.5 max-h-48 min-h-10 overflow-y-auto overscroll-contain"
                 >
                     {visibleChoices.length === 0 ? (
                         <p className="px-2 py-4 text-center text-sm text-muted-foreground">
@@ -285,12 +350,19 @@ export function ModelMenu({
                                 return (
                                     <li
                                         key={modelKey(choice)}
-                                        className="flex items-center rounded-md transition-colors duration-150 hover:bg-accent focus-within:bg-accent motion-reduce:transition-none"
+                                        className={cn(
+                                            'flex items-center rounded-md transition-colors duration-150 hover:bg-accent focus-within:bg-accent motion-reduce:transition-none',
+                                            isSelected && 'bg-accent',
+                                        )}
                                     >
                                         <button
                                             type="button"
                                             onClick={() => choose(choice)}
-                                            className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-l-md px-2 text-left text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                            className={cn(
+                                                'flex h-8 min-w-0 flex-1 items-center gap-2 rounded-l-md px-2 text-left text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                                                isSelected &&
+                                                    'font-medium text-foreground',
+                                            )}
                                         >
                                             {isSelected ? (
                                                 <Check
@@ -323,7 +395,7 @@ export function ModelMenu({
                                             onClick={() =>
                                                 toggleFavorite(choice)
                                             }
-                                            className="mr-1 inline-flex size-7 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors duration-150 hover:text-amber-500 motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                            className="mr-1 inline-flex size-7 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors duration-150 hover:bg-background/70 hover:text-amber-500 motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                                         >
                                             <Star
                                                 aria-hidden="true"
@@ -340,6 +412,53 @@ export function ModelMenu({
                         </ul>
                     )}
                 </div>
+                {hasReasoningEffort && (
+                    <fieldset
+                        disabled={busy}
+                        className="mt-2 border-t border-border/70 pt-2.5"
+                    >
+                        <legend className="px-1 text-xs font-medium text-foreground/80">
+                            {t('reasoning_effort.label')}
+                        </legend>
+                        <div className="px-2 pt-1">
+                            <input
+                                type="range"
+                                min={0}
+                                max={reasoningEfforts.length - 1}
+                                step={1}
+                                value={reasoningEffortIndex}
+                                aria-label={t('reasoning_effort.label')}
+                                aria-valuetext={t(
+                                    `reasoning_effort.${reasoningEffort}`,
+                                )}
+                                onChange={(event) =>
+                                    chooseReasoningEffort(
+                                        Number(event.currentTarget.value),
+                                    )
+                                }
+                                className="h-5 w-full cursor-pointer accent-primary disabled:cursor-not-allowed disabled:opacity-50"
+                            />
+                        </div>
+                        <div className="flex justify-between gap-1 px-0.5 pt-0.5">
+                            {reasoningEfforts.map((effort, index) => (
+                                <button
+                                    key={effort}
+                                    type="button"
+                                    aria-pressed={effort === reasoningEffort}
+                                    onClick={() => chooseReasoningEffort(index)}
+                                    className={cn(
+                                        'min-w-0 flex-1 rounded px-1 py-1 text-center text-[11px] leading-tight whitespace-nowrap transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none',
+                                        effort === reasoningEffort
+                                            ? 'bg-accent font-medium text-accent-foreground'
+                                            : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                                    )}
+                                >
+                                    {t(`reasoning_effort.${effort}`)}
+                                </button>
+                            ))}
+                        </div>
+                    </fieldset>
+                )}
             </PopoverContent>
         </Popover>
     );

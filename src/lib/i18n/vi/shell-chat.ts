@@ -65,6 +65,8 @@ export const shellChatVietnamese: Record<string, string> = {
     'chat_panel.starter_next_steps': 'Gợi ý các bước tiếp theo cho {project}',
     'chat_panel.starter_instructions': 'Cải thiện hướng dẫn cho agent',
     'model_menu.choose_ai_and_model': 'Chọn AI và model',
+    'model_menu.agent_team_requires_claude': 'Chọn Claude để dùng Agent team',
+    'model_menu.agent_team_shared': 'Được quản lý bởi cài đặt chat chung',
     'reasoning_effort.choose': 'Chọn mức suy nghĩ',
     'reasoning_effort.current': 'Suy nghĩ: {level}',
     'reasoning_effort.label': 'Mức suy nghĩ',
@@ -73,6 +75,7 @@ export const shellChatVietnamese: Record<string, string> = {
     'reasoning_effort.medium': 'Trung bình',
     'reasoning_effort.high': 'Cao',
     'reasoning_effort.xhigh': 'Rất cao',
+    'reasoning_effort.max': 'Tối đa',
     'project_row.bypass_action': 'Dùng Bỏ qua quyền',
     'project_row.bypass_description':
         'AI sẽ chạy lệnh và sửa hoặc xoá file mà không hỏi bạn. Chỉ dùng khi bạn tin tưởng việc này và dự án.',

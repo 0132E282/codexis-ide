@@ -71,7 +71,7 @@ pub struct TurnOptions<'a> {
     /// The conversation to continue.
     pub session: Option<&'a str>,
     pub model: Option<&'a str>,
-    /// Codex reasoning effort selected in the chat composer.
+    /// Reasoning effort selected for Codex or Claude Code.
     pub reasoning_effort: Option<&'a str>,
     /// Execution mode of the selected CLI.
     pub mode: Option<&'a str>,
@@ -92,9 +92,10 @@ impl TurnOptions<'_> {
             return Err("agent.model_invalid");
         }
 
-        if self.reasoning_effort.is_some_and(|effort| {
-            cli != CliKind::Codex
-                || !matches!(effort, "minimal" | "low" | "medium" | "high" | "xhigh")
+        if self.reasoning_effort.is_some_and(|effort| match cli {
+            CliKind::Codex => !matches!(effort, "minimal" | "low" | "medium" | "high" | "xhigh"),
+            CliKind::Claude => !matches!(effort, "low" | "medium" | "high" | "xhigh" | "max"),
+            _ => true,
         }) {
             return Err("agent.reasoning_effort_invalid");
         }

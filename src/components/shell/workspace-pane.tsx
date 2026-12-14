@@ -404,7 +404,7 @@ export function WorkspacePane({
 
     const treeToolbarInfo = (
         <>
-            <LocalBranchPopover root={pane.root} />
+            <LocalBranchPopover root={pane.root} iconOnly />
             <span
                 data-testid="tree-project-path"
                 className="min-w-0 truncate text-xs text-muted-foreground"

@@ -113,6 +113,11 @@ impl AgentCli for ClaudeAgent {
             args.push(model.to_string());
         }
 
+        if let Some(effort) = options.reasoning_effort {
+            args.push("--effort".to_string());
+            args.push(effort.to_string());
+        }
+
         // * Access to more project folders, next to the one the CLI runs in.
         for dir in options.add_dirs {
             args.push("--add-dir".to_string());

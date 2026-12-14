@@ -48,6 +48,7 @@ import { pickFiles } from '@/lib/ide';
 import type {
     AgentCli,
     AgentSelection,
+    ClaudeReasoningEffort,
     CodexReasoningEffort,
     Subagent,
 } from '@/lib/ide';
@@ -249,8 +250,10 @@ export function ChatPanel({
     const [models, setModels] = useState<Partial<Record<AgentCli, string>>>({});
     const [ownModes, setModes] = useState(DEFAULT_MODES);
     const [ownAgentTeam, setAgentTeam] = useState(false);
-    const [reasoningEffort, setReasoningEffort] =
+    const [codexReasoningEffort, setCodexReasoningEffort] =
         useState<CodexReasoningEffort>('medium');
+    const [claudeReasoningEffort, setClaudeReasoningEffort] =
+        useState<ClaudeReasoningEffort>('medium');
     const [ownExtraRoots, setExtraRoots] = useState<string[]>([]);
     const modes = sharedOptions?.modes ?? ownModes;
     const mode = modes[cli];
@@ -353,7 +356,8 @@ export function ChatPanel({
         models,
         modes,
         agentTeam,
-        reasoningEffort,
+        codexReasoningEffort,
+        claudeReasoningEffort,
         extraRoots,
         worktree,
         acceptsRemote,
@@ -576,6 +580,45 @@ export function ChatPanel({
         () =>
             sharedOptions === undefined ? (
                 <ProjectRow
+                    display="projects"
+                    busy={busy}
+                    projectName={projectName}
+                    otherProjects={otherProjects}
+                    extraRoots={extraRoots}
+                    onExtraRootsChange={setExtraRoots}
+                    cli={cli}
+                    mode={mode}
+                    onModeChange={(next) =>
+                        setModes((current) => ({ ...current, [cli]: next }))
+                    }
+                    agentTeam={agentTeam}
+                    onAgentTeamChange={setAgentTeam}
+                    worktree={worktree}
+                    onWorktreeChange={(enabled) => {
+                        userSelectedWorktree.current = true;
+                        setWorktree(enabled);
+                    }}
+                />
+            ) : null,
+        [
+            agentTeam,
+            busy,
+            cli,
+            extraRoots,
+            mode,
+            otherProjects,
+            projectName,
+            setExtraRoots,
+            setModes,
+            sharedOptions,
+            worktree,
+        ],
+    );
+    const composerSettings = useMemo(
+        () =>
+            sharedOptions === undefined ? (
+                <ProjectRow
+                    display="settings"
                     busy={busy}
                     projectName={projectName}
                     otherProjects={otherProjects}
@@ -614,6 +657,7 @@ export function ChatPanel({
             project={null}
             onClearProject={clearNoProject}
             topControls={composerControls}
+            toolbarControls={composerSettings}
             focusRequest={focusRequest}
             value={text}
             onChange={setText}
@@ -624,8 +668,10 @@ export function ChatPanel({
             cli={cli}
             model={selectedModel}
             onChoose={chooseModel}
-            reasoningEffort={reasoningEffort}
-            onReasoningEffortChange={setReasoningEffort}
+            codexReasoningEffort={codexReasoningEffort}
+            onCodexReasoningEffortChange={setCodexReasoningEffort}
+            claudeReasoningEffort={claudeReasoningEffort}
+            onClaudeReasoningEffortChange={setClaudeReasoningEffort}
             onAddFiles={addFiles}
             attachments={attachments}
             attachError={attachError}

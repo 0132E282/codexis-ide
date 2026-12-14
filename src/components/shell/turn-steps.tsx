@@ -1,4 +1,22 @@
-import { Asterisk, ChevronRight } from 'lucide-react';
+import {
+    Asterisk,
+    Bot,
+    ChevronRight,
+    FilePlus2,
+    FilePenLine,
+    FileText,
+    FolderOpen,
+    FolderSearch,
+    Globe,
+    ListTodo,
+    MessageCircleQuestion,
+    MessageSquare,
+    NotebookPen,
+    Search,
+    Terminal,
+    Wrench,
+} from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { ChoiceHandlers } from '@/components/ai-chat/choice-card';
@@ -13,12 +31,45 @@ import { t } from '@/lib/i18n';
 
 type ToolStep = Extract<Step, { kind: 'tool' }>;
 
-const DOT_CLASS = {
-    text: 'bg-muted-foreground/60',
-    running: 'animate-pulse bg-amber-400 motion-reduce:animate-none',
-    ok: 'bg-emerald-500',
-    error: 'bg-[#d9573f]',
+const TOOL_STATUS_ICON_CLASS = {
+    running: 'animate-pulse text-amber-400 motion-reduce:animate-none',
+    ok: 'text-emerald-500',
+    error: 'text-[#d9573f]',
 } as const;
+
+const TOOL_ICONS: Record<string, LucideIcon> = {
+    bash: Terminal,
+    terminal: Terminal,
+    shell: Terminal,
+    exec: Terminal,
+    exec_command: Terminal,
+    read: FileText,
+    read_file: FileText,
+    write: FilePlus2,
+    write_file: FilePlus2,
+    edit: FilePenLine,
+    edit_file: FilePenLine,
+    multiedit: FilePenLine,
+    apply_patch: FilePenLine,
+    glob: FolderSearch,
+    find_files: FolderSearch,
+    grep: Search,
+    search: Search,
+    search_files: Search,
+    ls: FolderOpen,
+    list_dir: FolderOpen,
+    websearch: Globe,
+    web_search: Globe,
+    webfetch: Globe,
+    web_fetch: Globe,
+    task: Bot,
+    agent: Bot,
+    todowrite: ListTodo,
+    askuserquestion: MessageCircleQuestion,
+    notebookedit: NotebookPen,
+};
+
+const FILE_TOOL_NAMES = new Set(['read', 'write', 'edit', 'multiedit']);
 
 const SHELL_TOKEN = /("[^"]*"|'[^']*'|\s+|&&|\|\||[|;<>&]+|[^\s|;<>&"']+)/g;
 
@@ -60,7 +111,7 @@ function ShellCommand({ command }: { command: string }) {
 
 function ToolRow({ label, children }: { label: string; children: ReactNode }) {
     return (
-        <div className="flex gap-3 px-3 py-2 [&:not(:first-child)]:border-t">
+        <div className="flex gap-3 px-3 py-1.5 [&:not(:first-child)]:border-t">
             <span className="w-8 shrink-0 pt-0.5 font-mono text-xs text-muted-foreground">
                 {label}
             </span>
@@ -89,18 +140,18 @@ const ToolView = memo(function ToolView({ step }: { step: ToolStep }) {
                 onClick={() => setToggled(!open)}
                 className="flex w-full min-w-0 items-baseline gap-2 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             >
+                <span className="shrink-0 font-semibold">{step.name}</span>
+                <span className="min-w-0 flex-1 truncate text-muted-foreground">
+                    {summary}
+                </span>
                 <ChevronRight
                     aria-hidden="true"
                     className={cn(
-                        'size-3.5 shrink-0 translate-y-0.5 text-muted-foreground transition-transform duration-150 ease-out motion-reduce:transition-none',
+                        'ml-auto size-3.5 shrink-0 translate-y-0.5 text-muted-foreground transition-transform duration-150 ease-out motion-reduce:transition-none',
                         open && 'rotate-90',
                         !hasDetail && 'invisible',
                     )}
                 />
-                <span className="shrink-0 font-semibold">{step.name}</span>
-                <span className="truncate text-muted-foreground">
-                    {summary}
-                </span>
             </button>
             {step.images?.map((source, index) => (
                 <ChatImage key={index} src={source} alt={step.name} />
@@ -148,6 +199,109 @@ function SpeakerLabel({ cli }: { cli: AgentCli }) {
             {CLIS.find((item) => item.value === cli)?.label ?? cli}
         </p>
     );
+}
+
+function StepMarker({ step }: { step: Step }) {
+    const Icon =
+        step.kind === 'speaker'
+            ? CLI_ICONS[step.cli]
+            : step.kind === 'text'
+              ? MessageSquare
+              : (TOOL_ICONS[step.name.toLowerCase()] ?? Wrench);
+    const className =
+        step.kind === 'tool'
+            ? TOOL_STATUS_ICON_CLASS[step.status]
+            : 'text-muted-foreground';
+
+    return (
+        <span
+            aria-hidden="true"
+            className="absolute top-1 -left-6 flex size-4 items-center justify-center rounded-full bg-background ring-4 ring-background"
+        >
+            <Icon aria-hidden="true" className={cn('size-3.5', className)} />
+        </span>
+    );
+}
+
+function activeFilePaths(steps: Step[]): string[] {
+    return [
+        ...new Set(
+            steps.flatMap((step) => {
+                if (
+                    step.kind !== 'tool' ||
+                    step.status !== 'running' ||
+                    !FILE_TOOL_NAMES.has(step.name.toLowerCase())
+                ) {
+                    return [];
+                }
+
+                const path = step.input.trim();
+
+                return path === '' || /[\r\n\0]/.test(path) ? [] : [path];
+            }),
+        ),
+    ];
+}
+
+function shortFilePath(path: string): string {
+    return path.split(/[\\/]/).filter(Boolean).slice(-3).join('/');
+}
+
+function toolActionDetail(step: ToolStep): string {
+    const detail = step.description.trim() || step.input.trim();
+
+    return conciseText(detail, 120);
+}
+
+function conciseText(value: string, maxLength: number): string {
+    const concise = value.replace(/\s+/g, ' ').trim();
+
+    return concise.length > maxLength
+        ? `${concise.slice(0, maxLength - 1)}…`
+        : concise;
+}
+
+function mostRecentFailedTool(steps: Step[]): ToolStep | undefined {
+    for (let index = steps.length - 1; index >= 0; index--) {
+        const step = steps[index];
+
+        if (step.kind === 'tool' && step.status === 'error') {
+            return step;
+        }
+    }
+
+    return undefined;
+}
+
+function mostRecentRepeatedTool(
+    steps: Step[],
+): { step: ToolStep; count: number } | undefined {
+    const counts = new Map<string, number>();
+    const keyFor = (step: ToolStep) => JSON.stringify([step.name, step.input]);
+
+    for (const step of steps) {
+        if (step.kind !== 'tool' || step.input.trim() === '') {
+            continue;
+        }
+
+        const key = keyFor(step);
+
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+
+    for (let index = steps.length - 1; index >= 0; index--) {
+        const step = steps[index];
+
+        if (
+            step.kind === 'tool' &&
+            step.input.trim() !== '' &&
+            (counts.get(keyFor(step)) ?? 0) >= 3
+        ) {
+            return { step, count: counts.get(keyFor(step)) ?? 0 };
+        }
+    }
+
+    return undefined;
 }
 
 const MEMORY_FILE = /\/\.claude\/projects\/[^/]+\/memory\//;
@@ -199,26 +353,24 @@ export const TurnSteps = memo(function TurnSteps({
         [running, changed, steps],
     );
     const timeline = result === null ? steps : steps.slice(0, -1);
+    const workingFiles = running ? activeFilePaths(steps) : [];
+    const runningTools = running
+        ? steps.filter(
+              (step): step is ToolStep =>
+                  step.kind === 'tool' && step.status === 'running',
+          )
+        : [];
+    const recentFailure = running ? mostRecentFailedTool(steps) : undefined;
+    const repeatedTool = running ? mostRecentRepeatedTool(steps) : undefined;
 
     return (
         <div className="min-w-0 space-y-3">
             {timeline.length > 0 && (
-                <ol className="relative min-w-0 space-y-3 pl-6 before:absolute before:top-2 before:bottom-2 before:left-[5px] before:w-px before:bg-border">
+                <ol className="relative min-w-0 space-y-2 pl-6 before:absolute before:top-2 before:bottom-2 before:left-[5px] before:w-px before:bg-border">
                     {timeline.map((step, index) => {
-                        const dot =
-                            step.kind === 'text' || step.kind === 'speaker'
-                                ? 'text'
-                                : step.status;
-
                         return (
                             <li key={index} className="relative min-w-0">
-                                <span
-                                    aria-hidden="true"
-                                    className={cn(
-                                        'absolute top-2 -left-6 size-[11px] rounded-full ring-4 ring-background',
-                                        DOT_CLASS[dot],
-                                    )}
-                                />
+                                <StepMarker step={step} />
                                 {step.kind === 'speaker' ? (
                                     <SpeakerLabel cli={step.cli} />
                                 ) : step.kind === 'text' ? (
@@ -247,16 +399,110 @@ export const TurnSteps = memo(function TurnSteps({
                         running && (
                             <li
                                 role="status"
-                                className="flex items-center gap-2 text-[#d97757]"
+                                className="flex min-w-0 flex-col gap-1 text-[#d97757]"
                             >
-                                <Asterisk
-                                    aria-hidden="true"
-                                    className="size-4 animate-spin motion-reduce:animate-none"
-                                />
-                                {t('turn_steps.working')}
+                                <span className="flex items-center gap-2">
+                                    <Asterisk
+                                        aria-hidden="true"
+                                        className="size-4 animate-spin motion-reduce:animate-none"
+                                    />
+                                    {t('turn_steps.working')}
+                                </span>
+                                {runningTools.length > 0 && (
+                                    <span className="flex min-w-0 flex-wrap gap-1 pl-6">
+                                        {runningTools
+                                            .slice(0, 3)
+                                            .map((step) => {
+                                                const detail =
+                                                    toolActionDetail(step);
+
+                                                return (
+                                                    <code
+                                                        key={step.id}
+                                                        title={
+                                                            detail || step.name
+                                                        }
+                                                        className="max-w-full truncate rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground"
+                                                    >
+                                                        {step.name}
+                                                        {detail !== '' &&
+                                                            ` · ${detail}`}
+                                                    </code>
+                                                );
+                                            })}
+                                        {runningTools.length > 3 && (
+                                            <span className="self-center text-xs text-muted-foreground">
+                                                +{runningTools.length - 3}
+                                            </span>
+                                        )}
+                                    </span>
+                                )}
+                                {workingFiles.length > 0 && (
+                                    <span className="flex min-w-0 flex-wrap gap-1 pl-6">
+                                        {workingFiles
+                                            .slice(0, 3)
+                                            .map((path) => (
+                                                <code
+                                                    key={path}
+                                                    title={path}
+                                                    className="max-w-full truncate rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground"
+                                                >
+                                                    {shortFilePath(path)}
+                                                </code>
+                                            ))}
+                                        {workingFiles.length > 3 && (
+                                            <span className="self-center text-xs text-muted-foreground">
+                                                +{workingFiles.length - 3}
+                                            </span>
+                                        )}
+                                    </span>
+                                )}
                             </li>
                         )
                     )}
+                    {running &&
+                        (recentFailure !== undefined || repeatedTool) && (
+                            <li
+                                role="status"
+                                className="flex min-w-0 flex-col gap-1 text-xs"
+                            >
+                                {recentFailure !== undefined && (
+                                    <span className="min-w-0 text-destructive">
+                                        {t('turn_steps.recent_tool_failure', {
+                                            tool: recentFailure.name,
+                                        })}
+                                        {recentFailure.output?.trim() !== '' &&
+                                            recentFailure.output !== null && (
+                                                <span className="text-muted-foreground">
+                                                    {' · '}
+                                                    {conciseText(
+                                                        recentFailure.output,
+                                                        160,
+                                                    )}
+                                                </span>
+                                            )}
+                                    </span>
+                                )}
+                                {repeatedTool !== undefined && (
+                                    <span className="min-w-0 text-amber-500">
+                                        {t('turn_steps.repeated_tool_call', {
+                                            count: repeatedTool.count,
+                                            tool: repeatedTool.step.name,
+                                        })}
+                                        {repeatedTool.step.input.trim() !==
+                                            '' && (
+                                            <span className="text-muted-foreground">
+                                                {' · '}
+                                                {conciseText(
+                                                    repeatedTool.step.input,
+                                                    120,
+                                                )}
+                                            </span>
+                                        )}
+                                    </span>
+                                )}
+                            </li>
+                        )}
                 </ol>
             )}
             {result !== null && (

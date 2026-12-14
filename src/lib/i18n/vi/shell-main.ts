@@ -531,6 +531,11 @@ export const shellMainVietnamese: Record<string, string> = {
         'Chưa có dự án nào. Chọn "Thêm mới dự án" để bắt đầu.',
     'sidebar.number_of_conversations': 'Số cuộc trò chuyện',
     'tree_panel.open_window': 'Tách cửa sổ',
+    'tree_panel.drag_to_move': 'Kéo để đổi bên cây tệp',
+    'tree_panel.move_to_other_side':
+        'Kéo hoặc bấm để chuyển cây tệp sang bên kia',
+    'tree_panel.drop_left': 'Thả để đặt cây tệp bên trái',
+    'tree_panel.drop_right': 'Thả để đặt cây tệp bên phải',
     'sidebar.project_running': 'Đang chạy',
     'sidebar.remove_from_list_the': 'Xóa khỏi danh sách (không xóa thư mục)',
     'sidebar.remove_project_name_from': 'Xóa dự án {name} khỏi danh sách',
@@ -569,6 +574,9 @@ export const shellMainVietnamese: Record<string, string> = {
     'turn_steps.edited_count_files': 'Đã sửa {count} tệp',
     'turn_steps.working': 'Đang làm việc…',
     'turn_steps.waiting_subagents': 'Đang chờ subagent ({count})…',
+    'turn_steps.recent_tool_failure': 'Lần gọi công cụ lỗi gần nhất: {tool}',
+    'turn_steps.repeated_tool_call':
+        'Lặp lại lời gọi công cụ ({count} lần): {tool}',
     'usage_page.ai_statistics': 'Thống kê AI',
     'usage_page.loading': 'Đang tải…',
     'usage_page.reading_usage': 'Đang đọc /usage…',
