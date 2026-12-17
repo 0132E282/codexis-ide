@@ -11,7 +11,7 @@ import { useRunningRoots } from '@/components/shell/chat/use-chat-session';
 import { SidebarConversationItem } from '@/components/shell/sidebar-conversation-item';
 import { Button } from '@/components/ui/button';
 import Field from '@/components/form/field';
-import type { ChatConversation, Project } from '@/lib/ide';
+import type { ChatConversation, Project, Subagent } from '@/lib/ide';
 import { beginSplitDrag } from '@/lib/split-drag';
 import { cn } from '@/lib/utils';
 import { t } from '@/lib/i18n';
@@ -45,6 +45,8 @@ export function Sidebar({
     onDeleteConversation,
     activeRoot,
     onOpenInSplit,
+    subagents = [],
+    onOpenSubagent,
     onNewChat,
     toggle,
     hasWindowButtons = true,
@@ -65,6 +67,8 @@ export function Sidebar({
     onDeleteConversation: (id: number) => void;
     activeRoot: string | null;
     onOpenInSplit: (root: string, conversation: number, title: string) => void;
+    subagents?: Subagent[];
+    onOpenSubagent: (id: string) => void;
     onNewChat: () => void;
     toggle?: ReactNode;
     hasWindowButtons?: boolean;
@@ -300,6 +304,15 @@ export function Sidebar({
                                                         }
                                                         onOpenInSplit={
                                                             onOpenInSplit
+                                                        }
+                                                        subagents={
+                                                            conversation.id ===
+                                                            currentConversation
+                                                                ? subagents
+                                                                : undefined
+                                                        }
+                                                        onOpenSubagent={
+                                                            onOpenSubagent
                                                         }
                                                     />
                                                 ),
