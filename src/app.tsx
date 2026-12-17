@@ -1209,8 +1209,9 @@ export default function App() {
 
         void chatsOfSource(source, panes)
             .then((chats) =>
-                applyDropPlan(planItems(panes, chats, 0, 0, true), 'new'),
+                withSavedNewChat(planItems(panes, chats, 0, 0, true)),
             )
+            .then((plan) => applyDropPlan(plan, 'new'))
             .catch((caught) => toast.error(errorText(caught)));
     };
     const tabOfGroupMember = (member: GridMember): WorkbenchTab => {

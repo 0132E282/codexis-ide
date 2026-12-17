@@ -430,8 +430,8 @@ impl Terminals {
             .collect();
 
         for id in ids {
-            if let Some(mut session) = sessions.remove(&id) {
-                let _ = session.child.kill();
+            if let Some(session) = sessions.remove(&id) {
+                session.end();
             }
         }
 
@@ -450,12 +450,58 @@ impl Terminals {
             .map_err(|_| TerminalError::Poisoned)?
             .remove(id);
 
-        if let Some(mut session) = removed {
-            let _ = session.child.kill();
+        if let Some(session) = removed {
+            session.end();
         }
 
         Ok(())
     }
+
+    /// Ends every shell and what runs in it: the app is quitting.
+    pub fn close_all(&self) {
+        let Ok(mut sessions) = self.sessions.lock() else {
+            return;
+        };
+
+        for (_, session) in sessions.drain() {
+            session.end();
+        }
+    }
+}
+
+impl Session {
+    /// Kills what the shell is running in the foreground, then the shell itself, so no process outlives its terminal.
+    fn end(mut self) {
+        #[cfg(unix)]
+        {
+            if let Some(leader) = self.master.process_group_leader() {
+                kill_group(leader);
+            }
+
+            if let Some(shell) = self.child.process_id() {
+                kill_group(shell as i32);
+            }
+        }
+
+        let _ = self.child.kill();
+    }
+}
+
+/// Kills a whole process group. Best effort: the group may be gone already.
+#[cfg(unix)]
+fn kill_group(leader: i32) {
+    use std::process::{Command, Stdio};
+
+    if leader <= 1 {
+        return;
+    }
+
+    let _ = Command::new("/bin/kill")
+        .args(["-KILL", "--", &format!("-{leader}")])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
 }
 
 #[cfg(test)]

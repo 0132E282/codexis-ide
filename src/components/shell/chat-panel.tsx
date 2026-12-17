@@ -46,6 +46,7 @@ import { useResizableWidth } from '@/hooks/use-resizable-width';
 import { markChatActive } from '@/hooks/use-voice-preferences';
 import { findChoices } from '@/lib/choices-parser';
 import { pickFiles } from '@/lib/ide';
+import { loadChatExtraRoots, saveChatExtraRoots } from '@/lib/chat-extra-roots';
 import type {
     AgentCli,
     AgentSelection,
@@ -255,7 +256,17 @@ export function ChatPanel({
         useState<CodexReasoningEffort>('medium');
     const [claudeReasoningEffort, setClaudeReasoningEffort] =
         useState<ClaudeReasoningEffort>('medium');
-    const [ownExtraRoots, setExtraRoots] = useState<string[]>([]);
+    const [ownExtraRoots, setOwnExtraRoots] = useState<string[]>([]);
+    const ownExtraRootsRef = useRef<string[]>([]);
+    const rootsConversation = useRef<number | undefined>(undefined);
+    const setExtraRoots = useStableCallback((next: string[]) => {
+        ownExtraRootsRef.current = next;
+        setOwnExtraRoots(next);
+
+        if (rootsConversation.current !== undefined) {
+            saveChatExtraRoots(root, rootsConversation.current, next);
+        }
+    });
     const modes = sharedOptions?.modes ?? ownModes;
     const mode = modes[cli];
     const agentTeam = sharedOptions?.agentTeam ?? ownAgentTeam;
@@ -296,6 +307,20 @@ export function ChatPanel({
         openConversation,
         onConversation: (id) => {
             conversationId.current = id ?? undefined;
+            rootsConversation.current = id ?? undefined;
+
+            if (id === null) {
+                setExtraRoots([]);
+            } else {
+                const saved = loadChatExtraRoots(root, id);
+
+                if (saved !== null) {
+                    setExtraRoots(saved);
+                } else {
+                    saveChatExtraRoots(root, id, ownExtraRootsRef.current);
+                }
+            }
+
             onConversation?.(id);
         },
         onChanged,

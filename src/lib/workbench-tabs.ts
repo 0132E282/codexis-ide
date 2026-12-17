@@ -120,21 +120,11 @@ function readSaved(): Record<string, ProjectTabs> {
                         {
                             ...emptyProject(),
                             order: (saved.order ?? []).filter(
-                                (key) => typeof key === 'string',
+                                (key) =>
+                                    typeof key === 'string' &&
+                                    !key.startsWith('chat:'),
                             ),
-                            chats: (saved.chats ?? [])
-                                .filter((chat) =>
-                                    Number.isInteger(chat.conversation),
-                                )
-                                .map((chat) => ({
-                                    kind: 'chat' as const,
-                                    key: chatTabKey(chat.conversation),
-                                    root,
-                                    conversation: chat.conversation,
-                                    title: String(chat.title ?? ''),
-                                    cli: chat.cli ?? null,
-                                    model: chat.model ?? null,
-                                })),
+                            chats: [],
                             terminals: terminals.map((number) => ({
                                 kind: 'terminal' as const,
                                 key: terminalTabKey(number),

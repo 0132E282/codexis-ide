@@ -254,6 +254,7 @@ pub fn run() {
         .run(|app, event| {
             // * No turn may outlive the app: its CLI (and the background tasks it holds) is stopped.
             if matches!(event, tauri::RunEvent::Exit) {
+                app.state::<terminal::Terminals>().close_all();
                 app.state::<commands::agent::TurnRegistry>().stop_all();
                 app.state::<language_server::LanguageServers>().stop_all();
                 app.state::<commands::background::BackgroundStore>()

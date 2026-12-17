@@ -238,9 +238,11 @@ export function splitChatOfTab(
     title: string,
 ): SplitChat | null {
     if (tab.kind === 'chat') {
-        return tab.conversation === null
-            ? null
-            : { workspace: tab.root, conversation: tab.conversation, title };
+        return {
+            workspace: tab.root,
+            conversation: tab.conversation ?? 0,
+            title,
+        };
     }
 
     return {
