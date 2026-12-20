@@ -19,6 +19,8 @@ export const codeViewerVietnamese: Record<string, string> = {
     'changes_panel.next_file': 'Tệp thay đổi tiếp',
     'changes_panel.file_of_count': '{current}/{count}',
     'changes_panel.no_matching_files': 'Không có tệp nào khớp bộ lọc.',
+    'changes_panel.deleted_cannot_open':
+        'Tệp đã xóa; xem thay đổi để xem nội dung trước đó.',
     'changes_panel.open_mobile': 'Mở thay đổi',
     'changes_panel.back_to_files': 'Quay lại danh sách tệp đã đổi',
     'changes_panel.close': 'Đóng thay đổi',
@@ -88,6 +90,8 @@ export const codeViewerVietnamese: Record<string, string> = {
     'tree_items.expand': 'Mở rộng',
     'tree_panel.choose_aproject_to': 'Chọn dự án để xem tệp',
     'tree_panel.file_tree': 'Cây thư mục',
+    'tree_panel.views': 'Chế độ xem tệp',
+    'tree_panel.tree_tab': 'Cây tệp',
     'tree_panel.file_tree_name': 'Cây thư mục {name}',
     'tree_panel.filter_files': 'Lọc tệp',
     'tree_panel.filter_files2': 'Lọc tệp...',

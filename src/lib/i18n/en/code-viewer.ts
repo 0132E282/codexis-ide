@@ -20,6 +20,8 @@ export const codeViewerEnglish: Record<string, string> = {
     'changes_panel.next_file': 'Next changed file',
     'changes_panel.file_of_count': '{current} of {count}',
     'changes_panel.no_matching_files': 'No changed files match this filter.',
+    'changes_panel.deleted_cannot_open':
+        'This file was deleted; view its changes to see the previous content.',
     'changes_panel.open_mobile': 'Open changes',
     'changes_panel.back_to_files': 'Back to changed files',
     'changes_panel.close': 'Close changes',
@@ -90,6 +92,8 @@ export const codeViewerEnglish: Record<string, string> = {
     'tree_items.expand': 'Expand',
     'tree_panel.choose_aproject_to': 'Choose a project to view files',
     'tree_panel.file_tree': 'File tree',
+    'tree_panel.views': 'File views',
+    'tree_panel.tree_tab': 'Tree',
     'tree_panel.file_tree_name': 'File tree {name}',
     'tree_panel.filter_files': 'Filter files',
     'tree_panel.filter_files2': 'Filter files...',

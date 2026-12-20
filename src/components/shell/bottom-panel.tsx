@@ -49,6 +49,7 @@ export function BottomPanel({
     runningPrompts,
     terminalCommand,
     onDetach,
+    terminalOnly = false,
 }: {
     tab: BottomTab;
     root: string | undefined;
@@ -66,6 +67,7 @@ export function BottomPanel({
     runningPrompts: string[];
     terminalCommand?: TerminalCommand | null;
     onDetach?: () => void;
+    terminalOnly?: boolean;
 }) {
     const { confirm, dialog } = useConfirm();
     const [doneCommand, setDoneCommand] = useState<TerminalCommand | null>(
@@ -140,23 +142,27 @@ export function BottomPanel({
                     aria-label={t('bottom_panel.label')}
                     className="flex h-full min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none] @md:gap-1 [&::-webkit-scrollbar]:hidden"
                 >
-                    {tabs.map((item) => (
-                        <button
-                            key={item.id}
-                            type="button"
-                            role="tab"
-                            aria-selected={tab === item.id}
-                            onClick={() => onTabChange(item.id)}
-                            className={cn(
-                                'flex h-full min-w-0 shrink items-center truncate border-b-2 px-1.5 text-muted-foreground transition-colors duration-150 @md:px-2 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none',
-                                tab === item.id
-                                    ? 'border-primary font-medium text-foreground'
-                                    : 'border-transparent',
-                            )}
-                        >
-                            {item.label}
-                        </button>
-                    ))}
+                    {tabs
+                        .filter(
+                            (item) => !terminalOnly || item.id === 'terminal',
+                        )
+                        .map((item) => (
+                            <button
+                                key={item.id}
+                                type="button"
+                                role="tab"
+                                aria-selected={tab === item.id}
+                                onClick={() => onTabChange(item.id)}
+                                className={cn(
+                                    'flex h-full min-w-0 shrink items-center truncate border-b-2 px-1.5 text-muted-foreground transition-colors duration-150 @md:px-2 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none',
+                                    tab === item.id
+                                        ? 'border-primary font-medium text-foreground'
+                                        : 'border-transparent',
+                                )}
+                            >
+                                {item.label}
+                            </button>
+                        ))}
                 </div>
                 <span className="flex shrink-0 items-center gap-1">
                     {tab === 'terminal' ? (

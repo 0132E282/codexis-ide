@@ -1,11 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react';
 import {
-    AlignLeft,
-    Check,
     CircleAlert,
     ChevronDown,
-    Columns2,
     FileCode2,
     GitPullRequest,
     LoaderCircle,
@@ -28,15 +25,11 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
-import {
-    DropdownMenu,
-    DropdownMenuContent,
-    DropdownMenuItem,
-    DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ideSessionRail } from '@/lib/ide-session-rail';
+import { ide } from '@/lib/ide';
+import { onAiChatCacheInvalidated } from '@/lib/ai-chat-cache';
 import { useResizableWidth } from '@/hooks/use-resizable-width';
 import type {
     RailGithubPullRequest,
@@ -82,8 +75,8 @@ const MAX_CACHED_PULL_REQUEST_REPOSITORIES = 5;
 const PULL_REQUESTS_LIST_WIDTH_KEY = 'codexis.pull-requests.list-width';
 const CHANGED_FILES_WIDTH_KEY = 'codexis.pull-requests.changed-files-width';
 
-function maxPullRequestsListWidth() {
-    return Math.min(520, window.innerWidth * 0.45);
+function maxPullRequestsListWidth(availableWidth: number) {
+    return Math.min(360, Math.max(280, availableWidth - 320));
 }
 
 function maxChangedFilesWidth() {
@@ -605,6 +598,14 @@ export function PullRequestsScreen({
         useState(0);
     const [search, setSearch] = useState('');
     const [filter, setFilter] = useState<PullRequestFilter>('not_merged');
+    const [branchFilter, setBranchFilter] = useState<{
+        root: string;
+        branch: string;
+    } | null>(null);
+    const [currentBranchInfo, setCurrentBranchInfo] = useState<{
+        root: string;
+        branch: string | null;
+    } | null>(null);
     const [activeTab, setActiveTab] = useState<PullRequestTab>('changes');
     const [fileSearch, setFileSearch] = useState('');
     const [diffMode, setDiffMode] = useState<PullRequestDiffMode>('unified');
@@ -626,11 +627,19 @@ export function PullRequestsScreen({
     const [inlineCommentError, setInlineCommentError] = useState<string | null>(
         null,
     );
+    const pullRequestsRegionRef = useRef<HTMLElement>(null);
+    const maxListWidth = useCallback(
+        () =>
+            maxPullRequestsListWidth(
+                pullRequestsRegionRef.current?.clientWidth ?? window.innerWidth,
+            ),
+        [],
+    );
     const pullRequestsListWidth = useResizableWidth(
         PULL_REQUESTS_LIST_WIDTH_KEY,
         300,
         280,
-        maxPullRequestsListWidth,
+        maxListWidth,
         'x',
         'trailing',
     );
@@ -710,6 +719,67 @@ export function PullRequestsScreen({
         (root ? (pullRequestCache.get(root) ?? null) : null);
     const loading = root !== null && freshResult === null;
     const pullRequests = result?.pullRequests ?? EMPTY_PULL_REQUESTS;
+    useEffect(() => {
+        if (root === null) return;
+        let active = true;
+        let generation = 0;
+        const refreshCurrentBranch = () => {
+            const own = ++generation;
+            void ide.gitBranchesInfo(root).then(
+                (info) => {
+                    if (active && own === generation) {
+                        setCurrentBranchInfo({
+                            root,
+                            branch: info?.current ?? null,
+                        });
+                    }
+                },
+                () => {
+                    if (active && own === generation) {
+                        setCurrentBranchInfo({ root, branch: null });
+                    }
+                },
+            );
+        };
+        refreshCurrentBranch();
+        const unsubscribe = onAiChatCacheInvalidated((prefix) => {
+            if (`branches:local:${root}`.startsWith(prefix))
+                refreshCurrentBranch();
+        });
+        return () => {
+            active = false;
+            unsubscribe();
+        };
+    }, [root, refreshSequence]);
+    const currentBranch =
+        currentBranchInfo?.root === root ? currentBranchInfo.branch : null;
+    const sourceBranches = useMemo(() => {
+        const sorted = [
+            ...new Set(
+                pullRequests
+                    .map((pullRequest) => pullRequest.headRefName)
+                    .filter(Boolean),
+            ),
+        ].sort();
+        if (currentBranch && sorted.includes(currentBranch)) {
+            return [
+                currentBranch,
+                ...sorted.filter((branch) => branch !== currentBranch),
+            ];
+        }
+        return sorted;
+    }, [pullRequests, currentBranch]);
+    const currentBranchWithoutPullRequest =
+        result?.status === 'ok' &&
+        currentBranch !== null &&
+        !sourceBranches.includes(currentBranch);
+    const selectedBranch =
+        branchFilter?.root === root &&
+        (sourceBranches.includes(branchFilter.branch) ||
+            (currentBranchWithoutPullRequest &&
+                branchFilter.branch === currentBranch))
+            ? branchFilter.branch
+            : '';
     const filteredPullRequests = useMemo(() => {
         const query = search.trim().toLowerCase();
         return pullRequests.filter((pullRequest) => {
@@ -721,9 +791,13 @@ export function PullRequestsScreen({
                 `${pullRequest.title} ${pullRequest.number} ${pullRequest.author} ${pullRequest.headRefName} ${pullRequest.baseRefName}`
                     .toLowerCase()
                     .includes(query);
-            return matchesFilter && matchesSearch;
+            return (
+                matchesFilter &&
+                matchesSearch &&
+                (!selectedBranch || pullRequest.headRefName === selectedBranch)
+            );
         });
-    }, [filter, pullRequests, search]);
+    }, [filter, pullRequests, search, selectedBranch]);
     const selectedPullRequest = pullRequests.find(
         (pullRequest) =>
             selected !== null &&
@@ -886,8 +960,12 @@ export function PullRequestsScreen({
               result.status !== 'conflict'
             ? githubStatusError(result.status, 'github_pr.failed')
             : filteredPullRequests.length === 0
-              ? search.trim()
-                  ? t('github_pr.no_search_results')
+              ? search.trim() || selectedBranch
+                  ? t(
+                        selectedBranch && !search.trim()
+                            ? 'github_pr.no_branch_results'
+                            : 'github_pr.no_search_results',
+                    )
                   : t('github_pr.empty')
               : null;
     const filesErrorMessage = requestErrorMessage(
@@ -1077,6 +1155,8 @@ export function PullRequestsScreen({
                     isOpen={selectedState === 'open'}
                     isMerged={isSelectedMerged}
                     showReviewDecisionButtons={!isSelectedMerged}
+                    diffMode={activeTab === 'changes' ? diffMode : undefined}
+                    onDiffModeChange={setDiffMode}
                     patch={reviewPatch}
                     canRunAiReview={canRunAiReview}
                     onReviewSubmitted={() =>
@@ -1094,6 +1174,7 @@ export function PullRequestsScreen({
 
     return (
         <section
+            ref={pullRequestsRegionRef}
             aria-label={t('github_pr.title')}
             className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background"
         >
@@ -1111,8 +1192,11 @@ export function PullRequestsScreen({
                     {...pullRequestsListWidth.handleProps}
                 />
                 <div className="border-b border-border px-4 pt-3">
-                    <div className="flex items-center justify-between pb-2">
-                        <h1 className="text-base font-semibold">
+                    <div className="flex min-w-0 items-center gap-2 pb-2">
+                        <h1
+                            className="min-w-0 shrink-0 truncate text-base font-semibold max-[700px]:shrink"
+                            title={t('github_pr.title')}
+                        >
                             {t('github_pr.title')}
                         </h1>
                         <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -1124,6 +1208,47 @@ export function PullRequestsScreen({
                             )}
                             {result?.allCount ?? 0}
                         </span>
+                        <select
+                            aria-label={t('github_pr.filter_source_branch')}
+                            title={
+                                selectedBranch ||
+                                t('github_pr.all_source_branches')
+                            }
+                            value={selectedBranch}
+                            disabled={
+                                sourceBranches.length === 0 &&
+                                !currentBranchWithoutPullRequest
+                            }
+                            onChange={(event) =>
+                                setBranchFilter(
+                                    root && event.target.value
+                                        ? { root, branch: event.target.value }
+                                        : null,
+                                )
+                            }
+                            className="ml-auto h-8 w-36 min-w-16 shrink overflow-hidden rounded-md border border-input bg-background px-2 text-ellipsis whitespace-nowrap text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                        >
+                            <option value="">
+                                {t('github_pr.all_source_branches')}
+                            </option>
+                            {currentBranchWithoutPullRequest &&
+                                currentBranch !== null && (
+                                    <option value={currentBranch}>
+                                        {t('github_pr.current_branch_no_pr', {
+                                            branch: currentBranch,
+                                        })}
+                                    </option>
+                                )}
+                            {sourceBranches.map((branch) => (
+                                <option key={branch} value={branch}>
+                                    {branch === currentBranch
+                                        ? t('github_pr.current_branch', {
+                                              branch,
+                                          })
+                                        : branch}
+                                </option>
+                            ))}
+                        </select>
                     </div>
                     {result?.repo && (
                         <a
@@ -1487,9 +1612,6 @@ export function PullRequestsScreen({
                                 aria-labelledby="github-pr-tab-changes"
                                 className={`flex min-h-0 flex-1 flex-col overflow-hidden ${FADE_IN}`}
                             >
-                                <div className="shrink-0 px-4 pt-3 sm:px-5">
-                                    {pullRequestActionBar}
-                                </div>
                                 <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-border px-4 py-2.5 text-xs sm:px-5">
                                     <span className="flex items-center gap-2 font-medium">
                                         <FileCode2
@@ -1506,51 +1628,9 @@ export function PullRequestsScreen({
                                     <span className="font-mono text-rose-400">
                                         −{deletions}
                                     </span>
-                                    <DropdownMenu>
-                                        <DropdownMenuTrigger asChild>
-                                            <Button
-                                                type="button"
-                                                variant="outline"
-                                                size="xs"
-                                                className="ml-auto"
-                                            >
-                                                {t('github_pr.diff_layout')}
-                                                <ChevronDown aria-hidden="true" />
-                                            </Button>
-                                        </DropdownMenuTrigger>
-                                        <DropdownMenuContent align="end">
-                                            <DropdownMenuItem
-                                                onSelect={() =>
-                                                    setDiffMode('unified')
-                                                }
-                                            >
-                                                <AlignLeft aria-hidden="true" />
-                                                {t(
-                                                    'github_pr.diff_view_unified',
-                                                )}
-                                                {diffMode === 'unified' && (
-                                                    <Check
-                                                        aria-hidden="true"
-                                                        className="ml-auto"
-                                                    />
-                                                )}
-                                            </DropdownMenuItem>
-                                            <DropdownMenuItem
-                                                onSelect={() =>
-                                                    setDiffMode('split')
-                                                }
-                                            >
-                                                <Columns2 aria-hidden="true" />
-                                                {t('github_pr.diff_view_split')}
-                                                {diffMode === 'split' && (
-                                                    <Check
-                                                        aria-hidden="true"
-                                                        className="ml-auto"
-                                                    />
-                                                )}
-                                            </DropdownMenuItem>
-                                        </DropdownMenuContent>
-                                    </DropdownMenu>
+                                    <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
+                                        {pullRequestActionBar}
+                                    </div>
                                 </div>
                                 <div
                                     style={
@@ -2004,7 +2084,7 @@ export function PullRequestsScreen({
                                 href={result.repo.url}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="mt-3 text-sm text-primary hover:underline"
+                                className="mt-3 text-sm text-muted-foreground hover:text-foreground hover:underline"
                             >
                                 {result.repo.owner}/{result.repo.name}
                             </a>

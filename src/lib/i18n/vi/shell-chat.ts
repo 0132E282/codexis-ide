@@ -114,6 +114,7 @@ export const shellChatVietnamese: Record<string, string> = {
     'panel_menu.move': 'Di chuyển',
     'panel_menu.left': 'Trái',
     'panel_menu.right': 'Phải',
+    'panel_menu.separate_window': 'Tách ra thành cửa sổ riêng',
     'panel_menu.top': 'Trên',
     'panel_menu.bottom': 'Dưới',
     'panel_menu.float': 'Nổi trên vùng làm việc',

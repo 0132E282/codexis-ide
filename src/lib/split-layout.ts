@@ -427,6 +427,25 @@ export function planDrop(
     };
 }
 
+/** An item dropped into an existing group must not evict one of its panes. */
+export function planGroupDrop(
+    panes: GridMember[],
+    chat: SplitChat,
+    x: number,
+    y: number,
+    append = false,
+): DropPlan {
+    const plan = planDrop(panes, chat, x, y, append);
+    if (
+        panes.length >= 1 &&
+        plan.kind === 'replace' &&
+        !panes.some((pane) => pane.conversation === chat.conversation)
+    ) {
+        return planDrop(panes, chat, x, y, true);
+    }
+    return plan;
+}
+
 /** The i18n key naming a tile: a half, a third, a quarter or the whole screen. */
 export function tileLabelKey(target: GridTile): string {
     if (target.columnSpan === SPLIT_COLUMNS && target.rowSpan === SPLIT_ROWS) {

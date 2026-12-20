@@ -3,6 +3,11 @@ use super::state::AppState;
 use crate::language_server::LanguageServers;
 use crate::projects::{NewProject, Project};
 use crate::terminal::Terminals;
+use crate::{
+    auth::{AuthTool, GithubAuth},
+    cli::{self, CliKind},
+    profiles::ProfileStore,
+};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::path::PathBuf;
@@ -23,6 +28,57 @@ pub fn projects_list(state: State<AppState>) -> ProjectsReply {
 #[tauri::command]
 pub fn projects_add(state: State<AppState>, project: NewProject) -> Result<Project, String> {
     state.add_project(project)
+}
+
+#[tauri::command]
+pub async fn projects_github_repositories(
+    profiles: State<'_, ProfileStore>,
+) -> Result<Vec<crate::github_repositories::GithubRepository>, String> {
+    let environment = profiles.active_environment(CliKind::Github.name());
+    super::blocking("projects.github_list_failed", move || {
+        let program = cli::locate(CliKind::Github.program()).ok_or("projects.github_no_cli")?;
+        if !GithubAuth.status(&environment).logged_in { return Err("projects.github_signed_out".into()); }
+        let output = cli::command(&program, &environment)
+            .args(["api", "--hostname", "github.com", "--paginate", "--slurp", "user/repos?per_page=100&affiliation=owner,collaborator,organization_member&sort=updated"])
+            .output().map_err(|_| "projects.github_list_failed")?;
+        if !output.status.success() { return Err("projects.github_list_failed".into()); }
+        crate::github_repositories::parse_repositories(&output.stdout)
+    }).await
+}
+
+/// Clone a GitHub repository using the active gh profile as a scoped Git credential helper.
+#[tauri::command]
+pub async fn projects_clone_github_repository(
+    profiles: State<'_, ProfileStore>,
+    full_name: String,
+    parent: String,
+    folder: String,
+) -> Result<String, String> {
+    let environment = profiles.active_environment(CliKind::Github.name());
+    super::blocking("projects.clone_failed", move || {
+        let program = cli::locate(CliKind::Github.program()).ok_or("projects.github_no_cli")?;
+        crate::clone_repository::clone_github_repository(
+            &full_name,
+            &parent,
+            &folder,
+            &program,
+            &environment,
+        )
+    })
+    .await
+}
+
+/// Clones into a new directory under the folder chosen by the user.
+#[tauri::command]
+pub async fn projects_clone_repository(
+    url: String,
+    parent: String,
+    folder: String,
+) -> Result<String, String> {
+    super::blocking("projects.clone_failed", move || {
+        crate::clone_repository::clone_repository(&url, &parent, &folder)
+    })
+    .await
 }
 
 /// Removes a project from the list and stops the language servers started for it (in the background: they get a moment to shut down).

@@ -1,8 +1,6 @@
-import { Terminal } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { FolderGit2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { CodeViewer } from '@/components/code-viewer';
-import { BottomPanel } from '@/components/shell/bottom-panel';
-import { useBackgroundTasks } from '@/components/shell/chat/use-background-tasks';
 import { Button } from '@/components/ui/button';
 import { usePanelPlacement } from '@/hooks/use-panel-placement';
 import { ide } from '@/lib/ide';
@@ -13,14 +11,7 @@ const noop = () => undefined;
 function CodeWindowBody({ root }: { root: string }) {
     const repo = `local:${root}`;
     const treePlacement = usePanelPlacement('code-window-tree-left', 'left');
-    const background = useBackgroundTasks(root);
-    const [terminalOpen, setTerminalOpen] = useState(true);
     const [treeClosed, setTreeClosed] = useState(false);
-    const [openRequest, setOpenRequest] = useState<{
-        repo: string;
-        path: string;
-        id: number;
-    } | null>(null);
 
     return (
         <div className="flex h-full flex-col">
@@ -29,6 +20,8 @@ function CodeWindowBody({ root }: { root: string }) {
                     alwaysShowEditor
                     hasWindowButtons={false}
                     chatCollapsed
+                    fillsColumn
+                    detachedWindow
                     treeClosed={treeClosed}
                     onTreeClosedChange={setTreeClosed}
                     treePlacement={treePlacement}
@@ -37,49 +30,8 @@ function CodeWindowBody({ root }: { root: string }) {
                     onViewRepo={noop}
                     changes={[]}
                     assistant={{ name: 'Codexis' }}
-                    openRequest={openRequest}
-                    tabsEnd={
-                        <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            aria-label={t('background_tasks.category_terminal')}
-                            title={t('background_tasks.category_terminal')}
-                            aria-pressed={terminalOpen}
-                            onClick={() => setTerminalOpen((open) => !open)}
-                            className="text-muted-foreground"
-                        >
-                            <Terminal aria-hidden="true" className="size-4" />
-                        </Button>
-                    }
                 />
             </div>
-            {terminalOpen && (
-                <div className="h-2/5 min-h-40 shrink-0 animate-in border-t duration-200 ease-out fade-in slide-in-from-bottom-2 motion-reduce:animate-none">
-                    <BottomPanel
-                        tab="terminal"
-                        root={root}
-                        background={background}
-                        placement="bottom"
-                        dockedPlacement="bottom"
-                        historyPath={null}
-                        onPlacementChange={noop}
-                        onClearHistoryPath={noop}
-                        onTabChange={noop}
-                        onClose={() => setTerminalOpen(false)}
-                        onOpenSubagent={noop}
-                        onOpenFile={(path) =>
-                            setOpenRequest((current) => ({
-                                repo,
-                                path,
-                                id: (current?.id ?? 0) + 1,
-                            }))
-                        }
-                        onSendPrompt={noop}
-                        runningPrompts={[]}
-                    />
-                </div>
-            )}
         </div>
     );
 }
@@ -87,6 +39,7 @@ function CodeWindowBody({ root }: { root: string }) {
 export function CodeWindow() {
     const [roots, setRoots] = useState<string[] | null | undefined>(undefined);
     const [current, setCurrent] = useState(0);
+    const projectTabs = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
         void ide
@@ -102,11 +55,42 @@ export function CodeWindow() {
     }
 
     return (
-        <div className="flex h-screen flex-col">
-            {roots.length > 1 && (
+        <div className="flex h-screen min-h-0 flex-col bg-background text-foreground">
+            <div className="flex h-11 shrink-0 items-center gap-2 border-b bg-sidebar/60 px-3">
+                <FolderGit2
+                    aria-hidden="true"
+                    className="size-4 shrink-0 text-muted-foreground"
+                />
                 <div
+                    ref={projectTabs}
                     role="tablist"
-                    className="flex shrink-0 gap-1 overflow-x-auto border-b px-2 py-1"
+                    aria-label={t('common.projects')}
+                    className="flex h-full min-w-0 flex-1 items-center gap-1 overflow-x-auto"
+                    onKeyDown={(event) => {
+                        if (
+                            ![
+                                'ArrowLeft',
+                                'ArrowRight',
+                                'Home',
+                                'End',
+                            ].includes(event.key)
+                        )
+                            return;
+                        event.preventDefault();
+                        const next =
+                            event.key === 'Home'
+                                ? 0
+                                : event.key === 'End'
+                                  ? roots.length - 1
+                                  : (current +
+                                        (event.key === 'ArrowRight' ? 1 : -1) +
+                                        roots.length) %
+                                    roots.length;
+                        setCurrent(next);
+                        projectTabs.current
+                            ?.querySelectorAll<HTMLElement>('[role="tab"]')
+                            [next]?.focus();
+                    }}
                 >
                     {roots.map((root, index) => (
                         <Button
@@ -116,19 +100,22 @@ export function CodeWindow() {
                             variant="ghost"
                             size="sm"
                             aria-selected={index === current}
+                            tabIndex={index === current ? 0 : -1}
                             title={root}
                             onClick={() => setCurrent(index)}
                             className={
                                 index === current
-                                    ? 'bg-accent text-foreground'
-                                    : 'text-muted-foreground'
+                                    ? 'h-8 max-w-52 shrink-0 bg-accent text-foreground'
+                                    : 'h-8 max-w-52 shrink-0 text-muted-foreground'
                             }
                         >
-                            {root.split('/').pop() || root}
+                            <span className="truncate">
+                                {root.split('/').pop() || root}
+                            </span>
                         </Button>
                     ))}
                 </div>
-            )}
+            </div>
             <div className="min-h-0 flex-1">
                 {roots.map((root, index) => (
                     <div

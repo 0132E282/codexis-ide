@@ -415,8 +415,8 @@ test('center swap, a fifth chat, Option/Alt and reordering by the pane header', 
     ).toBeVisible();
     await expect(splitPanes(page)).toHaveCount(4);
 
-    // * A fifth chat dropped on a pane (even on its edge) takes that pane's place.
-    const replace = await dragOver(
+    // * A fifth chat dropped on a pane is refused too: no existing pane is evicted.
+    const fullWithoutModifier = await dragOver(
         page,
         sidebarChat(page, 'Chat 5'),
         paneOf(page, 4),
@@ -424,23 +424,25 @@ test('center swap, a fifth chat, Option/Alt and reordering by the pane header', 
         0.4,
     );
 
-    await expect(previewLabel(page)).toHaveText('Thay thế');
-    await shot('preview-replace');
-    await drop(page, replace);
+    await expect(previewLabel(page)).toHaveText(
+        'Màn hình chia có tối đa 4 khung chat',
+    );
+    await shot('preview-full-without-modifier');
+    await drop(page, fullWithoutModifier);
     await expect
         .poll(() => layoutOf(page))
         .toEqual({
             1: '0,0,3,1',
             2: '3,0,3,1',
             3: '0,1,3,1',
-            5: '3,1,3,1',
+            4: '3,1,3,1',
         });
 
     // * The header of a pane dropped on the center of another: they swap places.
     const swap = await dragOver(
         page,
         paneOf(page, 1).getByTestId('chat-split-pane-header'),
-        paneOf(page, 5),
+        paneOf(page, 4),
         0.5,
         0.6,
     );
@@ -451,13 +453,13 @@ test('center swap, a fifth chat, Option/Alt and reordering by the pane header', 
     await expect
         .poll(() => layoutOf(page))
         .toEqual({
-            5: '0,0,3,1',
+            4: '0,0,3,1',
             2: '3,0,3,1',
             3: '0,1,3,1',
             1: '3,1,3,1',
         });
 
-    // * Moving a pane to an edge uses the same zones: chat 1 to the left edge of chat 5.
+    // * Moving a pane to an edge uses the same zones.
     await dragAndDrop(
         page,
         paneOf(page, 1).getByTestId('chat-split-pane-header'),
@@ -467,7 +469,7 @@ test('center swap, a fifth chat, Option/Alt and reordering by the pane header', 
     );
     await expect
         .poll(async () => Object.keys(await layoutOf(page)).sort())
-        .toEqual(['1', '2', '3', '5']);
+        .toEqual(['1', '2', '3', '4']);
     await shot('layout-after-reorder');
 
     // * Closing panes one by one: the last one left is the normal single chat.
@@ -512,7 +514,8 @@ test('top and left halves, the menu item, a project drop and a restart', async (
         .toEqual({ 2: '0,0,6,1', 1: '0,1,6,1' });
     await shot('layout-2-rows');
 
-    // * Leaving the split by a click opens the chat on its own; the left edge then makes the left half.
+    // * Open a standalone tab, then build a second group without replacing the first.
+    await page.keyboard.press('ControlOrMeta+t');
     await openChat(page, 'Chat 3');
     await expect(page.getByTestId('chat-split')).toBeHidden();
     await dragAndDrop(

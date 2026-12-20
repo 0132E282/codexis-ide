@@ -51,6 +51,7 @@ export function Sidebar({
     toggle,
     hasWindowButtons = true,
     compactTitlebar = false,
+    hideConversations = false,
 }: {
     projects: Project[];
     activeId: string | null;
@@ -73,6 +74,7 @@ export function Sidebar({
     toggle?: ReactNode;
     hasWindowButtons?: boolean;
     compactTitlebar?: boolean;
+    hideConversations?: boolean;
 }) {
     const [query, setQuery] = useState('');
     const [foldedId, setFoldedId] = useState<string | null | undefined>(
@@ -178,7 +180,11 @@ export function Sidebar({
                                 <button
                                     type="button"
                                     aria-current={active ? 'true' : undefined}
-                                    aria-expanded={active ? !folded : undefined}
+                                    aria-expanded={
+                                        active && !hideConversations
+                                            ? !folded
+                                            : undefined
+                                    }
                                     onPointerDown={(event) => {
                                         if (projectRoot !== undefined) {
                                             beginSplitDrag(event, {
@@ -189,13 +195,15 @@ export function Sidebar({
                                         }
                                     }}
                                     onClick={() => {
-                                        if (active) {
+                                        if (active && !hideConversations) {
                                             setFoldedId(
                                                 folded ? undefined : row.id,
                                             );
 
                                             return;
                                         }
+
+                                        if (active) return;
 
                                         setFoldedId(undefined);
 
@@ -228,14 +236,16 @@ export function Sidebar({
                                     >
                                         {row.name}
                                     </span>
-                                    <span
-                                        title={t(
-                                            'sidebar.number_of_conversations',
-                                        )}
-                                        className="mr-6 shrink-0 text-xs text-muted-foreground tabular-nums"
-                                    >
-                                        {active ? conversations.length : ''}
-                                    </span>
+                                    {!hideConversations && (
+                                        <span
+                                            title={t(
+                                                'sidebar.number_of_conversations',
+                                            )}
+                                            className="mr-6 shrink-0 text-xs text-muted-foreground tabular-nums"
+                                        >
+                                            {active ? conversations.length : ''}
+                                        </span>
+                                    )}
                                 </button>
                                 {row.folders?.some((folder) =>
                                     runningRoots.has(folder),
@@ -269,7 +279,7 @@ export function Sidebar({
                                     </Button>
                                 )}
                             </div>
-                            {active && !folded && (
+                            {active && !folded && !hideConversations && (
                                 <div className="min-w-0 animate-in duration-150 ease-out fade-in slide-in-from-top-1 motion-reduce:animate-none">
                                     <div className="ml-4 border-l border-sidebar-border py-0.5 pl-2">
                                         <button

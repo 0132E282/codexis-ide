@@ -1,31 +1,14 @@
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { useEffect, useState } from 'react';
 import { BottomPanel } from '@/components/shell/bottom-panel';
-import type { BottomTab } from '@/components/shell/bottom-panel';
 import { useBackgroundTasks } from '@/components/shell/chat/use-background-tasks';
 import { emitBottomAction, ide, onBottomState } from '@/lib/ide';
-
-const TABS: BottomTab[] = [
-    'background',
-    'terminal',
-    'history',
-    'pull_requests',
-    'plans',
-    'data',
-];
 
 const closeWindow = () => void getCurrentWindow().close();
 
 const noop = () => undefined;
 
-function initialTab(): BottomTab {
-    const asked = new URLSearchParams(window.location.search).get('tab');
-
-    return TABS.find((tab) => tab === asked) ?? 'terminal';
-}
-
 function BottomWindowBody({ root }: { root: string | undefined }) {
-    const [tab, setTab] = useState<BottomTab>(initialTab);
     const [runningPrompts, setRunningPrompts] = useState<string[]>([]);
     const background = useBackgroundTasks(root);
 
@@ -43,7 +26,8 @@ function BottomWindowBody({ root }: { root: string | undefined }) {
     return (
         <div className="h-screen">
             <BottomPanel
-                tab={tab}
+                tab="terminal"
+                terminalOnly
                 root={root}
                 background={background}
                 placement="bottom"
@@ -51,7 +35,7 @@ function BottomWindowBody({ root }: { root: string | undefined }) {
                 historyPath={null}
                 onPlacementChange={noop}
                 onClearHistoryPath={noop}
-                onTabChange={setTab}
+                onTabChange={noop}
                 onClose={closeWindow}
                 onOpenSubagent={(id) =>
                     void emitBottomAction({ kind: 'open-subagent', id })

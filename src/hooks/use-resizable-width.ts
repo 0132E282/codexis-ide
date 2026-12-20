@@ -158,10 +158,8 @@ export function useResizableWidth(
 
         const element = liveElement?.current;
 
-        // * A live drag keeps the size it shows here, so a release before the next frame still keeps the last move.
-        if (element !== null && element !== undefined) {
-            latest.current = next;
-        }
+        // * Keep the last pointer position even when release precedes the next frame.
+        latest.current = next;
 
         cancelAnimationFrame(frame.current ?? 0);
         frame.current = requestAnimationFrame(() => {
@@ -187,15 +185,15 @@ export function useResizableWidth(
         setDragging(false);
         unlockPage();
 
-        // * A live drag only touched the element: a frame still pending is applied now, and the last size becomes the state.
+        // * Apply the last move even when a frame has not run yet.
         const element = liveElement?.current;
+        cancelAnimationFrame(frame.current ?? 0);
+        frame.current = undefined;
 
         if (element !== null && element !== undefined) {
-            cancelAnimationFrame(frame.current ?? 0);
-            frame.current = undefined;
             showLiveSize(element, current.handle, axis, latest.current);
-            setWidth(latest.current);
         }
+        setWidth(latest.current);
 
         if (event.currentTarget.hasPointerCapture(event.pointerId)) {
             event.currentTarget.releasePointerCapture(event.pointerId);

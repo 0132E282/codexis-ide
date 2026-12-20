@@ -11,6 +11,7 @@ import type { InlineAnswer } from '@/components/ai-chat/inline-ask';
 import { LocalBranchPopover } from '@/components/ai-chat/branch-popover';
 import { ChatHeaderActions } from '@/components/shell/chat-header-actions';
 import { ChatPanel } from '@/components/shell/chat-panel';
+import { OPEN_PROJECT_WINDOW_EVENT } from '@/lib/project-window';
 import { useStableCallback } from '@/components/shell/chat/use-stable-callback';
 import { useSideChat } from '@/components/shell/chat/use-side-chat';
 import { DockLayout } from '@/components/shell/dock-layout';
@@ -470,6 +471,11 @@ export function WorkspacePane({
                             onTreeClosedChange={setTreeClosed}
                             onClosePanel={() =>
                                 onPatch(pane.key, { filesHidden: true })
+                            }
+                            onOpenSeparateWindow={() =>
+                                window.dispatchEvent(
+                                    new Event(OPEN_PROJECT_WINDOW_EVENT),
+                                )
                             }
                             chatCollapsed={state.chatCollapsed}
                             active={active}

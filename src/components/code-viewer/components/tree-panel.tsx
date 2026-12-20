@@ -11,11 +11,11 @@ import { ide } from '@/lib/ide';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import {
+    AppWindow,
     Check,
     ChevronDown,
     ChevronsDownUp,
     FilePlus2,
-    List,
     MoveHorizontal,
     PanelLeft,
     PanelRight,
@@ -40,6 +40,7 @@ import type { FileActions } from '@/components/ai-chat/file-context-menu';
 import type { usePanelPlacement } from '@/hooks/use-panel-placement';
 import type { useResizableWidth } from '@/hooks/use-resizable-width';
 import type { AiChatProposal } from '@/types';
+import type { LocalChangeList } from '@/components/ai-chat/local-changes';
 import { TreeItems } from '@/components/code-viewer/components/tree-items';
 import type { TreeNode } from '@/components/code-viewer/types/tree';
 
@@ -61,12 +62,14 @@ export function TreePanel({
     view,
     onViewChange,
     changedFileCount,
+    localChanges,
     filter,
     onFilterChange,
     onCollapseAll,
     onReload,
     onCloseSelected,
     onClosePanel,
+    onOpenSeparateWindow,
     paths,
     error,
     tree,
@@ -84,10 +87,12 @@ export function TreePanel({
     onClosedChange,
     createRequest,
     toolbarInfo,
+    showNarrow = false,
 }: {
     /** The host holds the closed state and draws the button that opens the tree again (the chat grid puts it in its header): closed, the tree draws nothing. */
     /** Drawn after the tree's tools in its toolbar (the project's branch and folder); it gives way first when the toolbar is narrow. */
     toolbarInfo?: ReactNode;
+    showNarrow?: boolean;
     /** The account menu button, drawn right of the filter; none, no button. */
     closed?: boolean;
     onClosedChange?: (closed: boolean) => void;
@@ -111,12 +116,14 @@ export function TreePanel({
     onViewChange: (view: 'files' | 'changes') => void;
     /** * How many files git sees as changed (local projects). */
     changedFileCount: number;
+    localChanges: LocalChangeList;
     filter: string;
     onFilterChange: (filter: string) => void;
     onCollapseAll: () => void;
     onReload: () => void;
     onCloseSelected: () => void;
     onClosePanel?: () => void;
+    onOpenSeparateWindow?: () => void;
     /** * The project's paths, null while the tree is loading. */
     paths: string[] | null;
     error: string | null;
@@ -140,6 +147,7 @@ export function TreePanel({
     const [previousClosed, setPreviousClosed] = useState(isClosed);
     const [isLeaving, setIsLeaving] = useState(false);
     const [moveMenuOpen, setMoveMenuOpen] = useState(false);
+    const [changesFilter, setChangesFilter] = useState('');
     const moveMenuCloseTimer = useRef<number | undefined>(undefined);
     const moveMenuTrigger = useRef<HTMLButtonElement>(null);
     const moveMenuContent = useRef<HTMLDivElement>(null);
@@ -507,6 +515,11 @@ export function TreePanel({
                 : (folder) => void pasteEntry(folder),
         canPaste: copiedPath !== null,
     };
+    const matchingChanges = localChanges.files?.filter((file) =>
+        file.path
+            .toLocaleLowerCase()
+            .includes(changesFilter.trim().toLocaleLowerCase()),
+    );
 
     if (isClosed && !isLeaving && closed !== undefined) {
         return null;
@@ -544,7 +557,8 @@ export function TreePanel({
             style={{ width: treeWidth.width }}
             className={cn(
                 // * Without adjacent content, fill the wider bottom-panel column instead of leaving an empty strip.
-                '@container/tree relative hidden min-h-0 max-w-full shrink-0 flex-col md:flex',
+                '@container/tree relative min-h-0 min-w-0 max-w-full shrink-0 flex-col',
+                showNarrow ? 'flex' : 'hidden md:flex',
                 !hasAdjacentPanel && 'grow',
                 // * It slides in when opened again (it is not mounted while closed), and slides back out for a moment when closing.
                 'duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:animate-none',
@@ -599,46 +613,6 @@ export function TreePanel({
                 >
                     <ChevronsDownUp aria-hidden="true" />
                 </Button>
-                {isLocal && (
-                    <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label={t('common.new_file')}
-                        title={t('common.new_file')}
-                        onClick={() => startCreate('', false)}
-                        className="text-muted-foreground"
-                    >
-                        <FilePlus2 aria-hidden="true" />
-                    </Button>
-                )}
-                {isLocal && (
-                    <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        aria-label={t('tree_panel.toggle_view')}
-                        title={t('tree_panel.toggle_view')}
-                        aria-pressed={view === 'changes'}
-                        onClick={() =>
-                            onViewChange(view === 'files' ? 'changes' : 'files')
-                        }
-                        // * `sm` (not `icon-sm`): the button grows to fit the count, so the number is not squeezed against the icon.
-                        className={cn(
-                            'min-w-8 gap-1 px-2',
-                            view === 'changes'
-                                ? 'bg-accent text-accent-foreground'
-                                : 'text-muted-foreground',
-                        )}
-                    >
-                        <List aria-hidden="true" className="size-4" />
-                        {changedFileCount > 0 && (
-                            <span className="text-xs leading-none tabular-nums">
-                                {changedFileCount}
-                            </span>
-                        )}
-                    </Button>
-                )}
                 {toolbarInfo !== undefined && (
                     <span className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden pl-1">
                         {toolbarInfo}
@@ -690,6 +664,31 @@ export function TreePanel({
                         ref={moveMenuContent}
                         align="end"
                         side="bottom"
+                        className="min-w-0 p-1"
+                        onKeyDown={(event) => {
+                            if (
+                                event.key !== 'ArrowLeft' &&
+                                event.key !== 'ArrowRight'
+                            ) {
+                                return;
+                            }
+                            const items = Array.from(
+                                event.currentTarget.querySelectorAll<HTMLElement>(
+                                    '[role="menuitemradio"], [role="menuitem"]',
+                                ),
+                            );
+                            const current = items.indexOf(
+                                document.activeElement as HTMLElement,
+                            );
+                            if (current === -1 || items.length === 0) {
+                                return;
+                            }
+                            event.preventDefault();
+                            const offset = event.key === 'ArrowRight' ? 1 : -1;
+                            items[
+                                (current + offset + items.length) % items.length
+                            ]?.focus();
+                        }}
                         onPointerEnter={openMoveMenu}
                         onPointerLeave={closeMoveMenuSoon}
                         onBlur={(event) => {
@@ -705,34 +704,46 @@ export function TreePanel({
                             }
                         }}
                     >
-                        <DropdownMenuItem
-                            aria-checked={placement.placement === 'left'}
-                            role="menuitemradio"
-                            onSelect={() => placement.setPlacement('left')}
-                            className="justify-between"
-                        >
-                            <span className="flex items-center gap-2">
+                        <div className="flex items-center gap-1">
+                            <DropdownMenuItem
+                                aria-checked={placement.placement === 'left'}
+                                aria-label={t('panel_menu.left')}
+                                title={t('panel_menu.left')}
+                                role="menuitemradio"
+                                onSelect={() => placement.setPlacement('left')}
+                                className={cn(
+                                    'size-8 justify-center p-0',
+                                    placement.placement === 'left' &&
+                                        'bg-accent text-accent-foreground ring-1 ring-inset ring-primary/40',
+                                )}
+                            >
                                 <PanelLeft aria-hidden="true" />
-                                {t('panel_menu.left')}
-                            </span>
-                            {placement.placement === 'left' && (
-                                <Check aria-hidden="true" />
-                            )}
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                            aria-checked={placement.placement === 'right'}
-                            role="menuitemradio"
-                            onSelect={() => placement.setPlacement('right')}
-                            className="justify-between"
-                        >
-                            <span className="flex items-center gap-2">
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                                aria-checked={placement.placement === 'right'}
+                                aria-label={t('panel_menu.right')}
+                                title={t('panel_menu.right')}
+                                role="menuitemradio"
+                                onSelect={() => placement.setPlacement('right')}
+                                className={cn(
+                                    'size-8 justify-center p-0',
+                                    placement.placement === 'right' &&
+                                        'bg-accent text-accent-foreground ring-1 ring-inset ring-primary/40',
+                                )}
+                            >
                                 <PanelRight aria-hidden="true" />
-                                {t('panel_menu.right')}
-                            </span>
-                            {placement.placement === 'right' && (
-                                <Check aria-hidden="true" />
+                            </DropdownMenuItem>
+                            {onOpenSeparateWindow !== undefined && (
+                                <DropdownMenuItem
+                                    onSelect={onOpenSeparateWindow}
+                                    aria-label={t('panel_menu.separate_window')}
+                                    title={t('panel_menu.separate_window')}
+                                    className="size-8 justify-center p-0"
+                                >
+                                    <AppWindow aria-hidden="true" />
+                                </DropdownMenuItem>
                             )}
-                        </DropdownMenuItem>
+                        </div>
                     </DropdownMenuContent>
                 </DropdownMenu>
                 <Button
@@ -776,6 +787,56 @@ export function TreePanel({
                     <X aria-hidden="true" />
                 </Button>
             </div>
+            {isLocal && (
+                <div
+                    role="tablist"
+                    aria-label={t('tree_panel.views')}
+                    className="flex min-w-0 items-center overflow-x-auto border-b bg-sidebar/30 px-2"
+                >
+                    {(['files', 'changes'] as const).map((tab) => (
+                        <button
+                            key={tab}
+                            type="button"
+                            role="tab"
+                            aria-selected={view === tab}
+                            tabIndex={view === tab ? 0 : -1}
+                            onClick={() => onViewChange(tab)}
+                            onKeyDown={(event) => {
+                                if (
+                                    event.key === 'ArrowLeft' ||
+                                    event.key === 'ArrowRight'
+                                ) {
+                                    event.preventDefault();
+                                    const next =
+                                        tab === 'files' ? 'changes' : 'files';
+                                    onViewChange(next);
+                                    (
+                                        event.currentTarget.parentElement?.querySelector(
+                                            `[data-tree-view="${next}"]`,
+                                        ) as HTMLButtonElement | null
+                                    )?.focus();
+                                }
+                            }}
+                            data-tree-view={tab}
+                            className={cn(
+                                'shrink-0 rounded-sm px-2 py-1.5 text-xs whitespace-nowrap focus-visible:ring-2 focus-visible:ring-ring',
+                                view === tab
+                                    ? 'bg-accent text-foreground'
+                                    : 'text-muted-foreground',
+                            )}
+                        >
+                            {t(
+                                tab === 'files'
+                                    ? 'tree_panel.tree_tab'
+                                    : 'common.changes',
+                            )}
+                            {tab === 'changes' && changedFileCount > 0
+                                ? ` (${changedFileCount})`
+                                : ''}
+                        </button>
+                    ))}
+                </div>
+            )}
             {(repos.length > 1 || headerActions) && (
                 <header className="flex h-12 items-center gap-2 border-b bg-sidebar/30 px-3">
                     {repos.length > 1 ? (
@@ -827,108 +888,180 @@ export function TreePanel({
                     </span>
                 </header>
             )}
-            <nav
-                aria-label={t('tree_panel.file_tree')}
-                className="flex min-h-0 flex-1 flex-col gap-2 p-2"
-            >
-                <div className="flex items-center gap-1">
+            {view === 'changes' && isLocal ? (
+                <nav
+                    aria-label={t('common.changes')}
+                    className="flex min-h-0 flex-1 flex-col gap-2 p-2"
+                >
                     <Input
-                        ref={filterInput}
-                        value={filter}
-                        onChange={(event) => onFilterChange(event.target.value)}
-                        aria-label={t('tree_panel.filter_files')}
-                        placeholder={t('tree_panel.filter_files2')}
+                        value={changesFilter}
+                        onChange={(event) =>
+                            setChangesFilter(event.target.value)
+                        }
+                        aria-label={t('changes_panel.search_files')}
+                        placeholder={t('changes_panel.search_files')}
                         className="h-8"
                     />
-                </div>
-                <div
-                    ref={rows}
-                    tabIndex={-1}
-                    onKeyDown={handleTreeKeyDown}
-                    className="flex min-h-0 flex-1 flex-col overflow-y-auto outline-none [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-muted-foreground/30 [&::-webkit-scrollbar-track]:bg-transparent [&_li[data-drop-target]>button]:bg-accent [&_li[data-drop-target]>button]:ring-1 [&_li[data-drop-target]>button]:ring-ring"
-                >
-                    {paths === null ? (
-                        <LoadingRows rows={10} className="px-2" />
-                    ) : error !== null ? (
+                    {localChanges.error !== null ? (
                         <p
                             role="alert"
                             className="px-2 text-sm text-destructive"
                         >
-                            {error}
+                            {localChanges.error}
                         </p>
-                    ) : tree.length === 0 && creating === null ? (
-                        <div className="mx-1 flex flex-col items-center gap-2 rounded-md border border-dashed bg-sidebar/20 px-3 py-5 text-center">
-                            <FilePlus2
-                                aria-hidden="true"
-                                className="size-5 text-muted-foreground/70"
-                            />
-                            <p className="text-xs text-muted-foreground">
-                                {t('tree_panel.no_files')}
-                            </p>
-                            {isLocal && filter.trim() === '' && (
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="xs"
-                                    onClick={() => startCreate('', false)}
-                                >
-                                    {t('common.new_file')}
-                                </Button>
-                            )}
-                        </div>
+                    ) : localChanges.files === null ? (
+                        <LoadingRows rows={10} className="px-2" />
+                    ) : !localChanges.git ? (
+                        <p className="px-2 text-xs text-muted-foreground">
+                            {t('local_changes.this_folder_is_not')}
+                        </p>
+                    ) : localChanges.files.length === 0 ? (
+                        <p className="px-2 text-xs text-muted-foreground">
+                            {t('local_changes.no_changes_since_the')}
+                        </p>
+                    ) : matchingChanges?.length === 0 ? (
+                        <p className="px-2 text-xs text-muted-foreground">
+                            {t('changes_panel.no_matching_files')}
+                        </p>
                     ) : (
-                        <TreeItems
-                            nodes={tree}
-                            depth={0}
-                            openDirs={openDirs}
-                            onToggle={onToggle}
-                            selected={selected}
-                            onSelect={onSelect}
-                            marked={marked}
-                            onAttach={onAttach}
-                            onMark={onMark}
-                            changed={changed}
-                            changedDirs={changedDirs}
-                            actions={treeActions}
-                            createIn={
-                                creating === null ? null : creating.folder
+                        <ul className="min-h-0 flex-1 overflow-y-auto">
+                            {matchingChanges?.map((file) => (
+                                <li key={file.path}>
+                                    <button
+                                        type="button"
+                                        disabled={file.status === 'D'}
+                                        title={
+                                            file.status === 'D'
+                                                ? t(
+                                                      'changes_panel.deleted_cannot_open',
+                                                  )
+                                                : file.path
+                                        }
+                                        onClick={() => onSelect(file.path)}
+                                        className="flex w-full items-center gap-2 rounded-sm px-2 py-1 text-left text-xs hover:bg-accent disabled:cursor-not-allowed disabled:opacity-60"
+                                    >
+                                        <FileIcon
+                                            name={file.path}
+                                            dir={false}
+                                        />
+                                        <span className="min-w-0 flex-1 truncate">
+                                            {file.path}
+                                        </span>
+                                        <span className="text-muted-foreground">
+                                            {file.status}
+                                        </span>
+                                    </button>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                </nav>
+            ) : (
+                <nav
+                    aria-label={t('tree_panel.file_tree')}
+                    className="flex min-h-0 flex-1 flex-col gap-2 p-2"
+                >
+                    <div className="flex items-center gap-1">
+                        <Input
+                            ref={filterInput}
+                            value={filter}
+                            onChange={(event) =>
+                                onFilterChange(event.target.value)
                             }
-                            renderCreateRow={createRow}
+                            aria-label={t('tree_panel.filter_files')}
+                            placeholder={t('tree_panel.filter_files2')}
+                            className="h-8"
                         />
-                    )}
-                    {/* * The empty area below the rows: a right-click there creates at the project root. */}
-                    {isLocal && (
-                        <ContextMenu>
-                            <ContextMenuTrigger asChild>
-                                <div className="min-h-12 flex-1" />
-                            </ContextMenuTrigger>
-                            <ContextMenuContent
-                                className="w-56"
-                                onCloseAutoFocus={(event) =>
-                                    event.preventDefault()
-                                }
+                    </div>
+                    <div
+                        ref={rows}
+                        tabIndex={-1}
+                        onKeyDown={handleTreeKeyDown}
+                        className="flex min-h-0 flex-1 flex-col overflow-y-auto outline-none [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-muted-foreground/30 [&::-webkit-scrollbar-track]:bg-transparent [&_li[data-drop-target]>button]:bg-accent [&_li[data-drop-target]>button]:ring-1 [&_li[data-drop-target]>button]:ring-ring"
+                    >
+                        {paths === null ? (
+                            <LoadingRows rows={10} className="px-2" />
+                        ) : error !== null ? (
+                            <p
+                                role="alert"
+                                className="px-2 text-sm text-destructive"
                             >
-                                <ContextMenuItem
-                                    onSelect={() => startCreate('', false)}
+                                {error}
+                            </p>
+                        ) : tree.length === 0 && creating === null ? (
+                            <div className="mx-1 flex flex-col items-center gap-2 rounded-md border border-dashed bg-sidebar/20 px-3 py-5 text-center">
+                                <FilePlus2
+                                    aria-hidden="true"
+                                    className="size-5 text-muted-foreground/70"
+                                />
+                                <p className="text-xs text-muted-foreground">
+                                    {t('tree_panel.no_files')}
+                                </p>
+                                {isLocal && filter.trim() === '' && (
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="xs"
+                                        onClick={() => startCreate('', false)}
+                                    >
+                                        {t('common.new_file')}
+                                    </Button>
+                                )}
+                            </div>
+                        ) : (
+                            <TreeItems
+                                nodes={tree}
+                                depth={0}
+                                openDirs={openDirs}
+                                onToggle={onToggle}
+                                selected={selected}
+                                onSelect={onSelect}
+                                marked={marked}
+                                onAttach={onAttach}
+                                onMark={onMark}
+                                changed={changed}
+                                changedDirs={changedDirs}
+                                actions={treeActions}
+                                createIn={
+                                    creating === null ? null : creating.folder
+                                }
+                                renderCreateRow={createRow}
+                            />
+                        )}
+                        {/* * The empty area below the rows: a right-click there creates at the project root. */}
+                        {isLocal && (
+                            <ContextMenu>
+                                <ContextMenuTrigger asChild>
+                                    <div className="min-h-12 flex-1" />
+                                </ContextMenuTrigger>
+                                <ContextMenuContent
+                                    className="w-56"
+                                    onCloseAutoFocus={(event) =>
+                                        event.preventDefault()
+                                    }
                                 >
-                                    {t('common.new_file')}
-                                </ContextMenuItem>
-                                <ContextMenuItem
-                                    onSelect={() => startCreate('', true)}
-                                >
-                                    {t('common.new_folder')}
-                                </ContextMenuItem>
-                                <ContextMenuItem
-                                    disabled={copiedPath === null}
-                                    onSelect={() => void pasteEntry('')}
-                                >
-                                    {t('file_context_menu.paste')}
-                                </ContextMenuItem>
-                            </ContextMenuContent>
-                        </ContextMenu>
-                    )}
-                </div>
-            </nav>
+                                    <ContextMenuItem
+                                        onSelect={() => startCreate('', false)}
+                                    >
+                                        {t('common.new_file')}
+                                    </ContextMenuItem>
+                                    <ContextMenuItem
+                                        onSelect={() => startCreate('', true)}
+                                    >
+                                        {t('common.new_folder')}
+                                    </ContextMenuItem>
+                                    <ContextMenuItem
+                                        disabled={copiedPath === null}
+                                        onSelect={() => void pasteEntry('')}
+                                    >
+                                        {t('file_context_menu.paste')}
+                                    </ContextMenuItem>
+                                </ContextMenuContent>
+                            </ContextMenu>
+                        )}
+                    </div>
+                </nav>
+            )}
         </aside>
     );
 }

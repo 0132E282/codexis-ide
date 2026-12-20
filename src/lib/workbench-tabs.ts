@@ -387,6 +387,10 @@ const lastSelections = new Map<
     { cli: AgentCli; model: string | null }
 >();
 
+export function getChatSelection(root: string, conversation: number | null) {
+    return lastSelections.get(`${root}\n${chatTabKey(conversation)}`);
+}
+
 /** The composer of a chat picked another AI or model: its tab's label follows. */
 export function setChatSelection(
     root: string,

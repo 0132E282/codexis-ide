@@ -56,6 +56,11 @@ export const shellMainEnglish: Record<string, string> = {
     'github_pr.resize_pull_requests': 'Resize pull requests list',
     'github_pr.diff_preview': 'Pull request diff preview',
     'github_pr.diff_layout': 'Layout',
+    'github_pr.filter_source_branch': 'Filter by source branch',
+    'github_pr.all_source_branches': 'All source branches',
+    'github_pr.current_branch': '(current) {branch}',
+    'github_pr.current_branch_no_pr': '{branch} (current, no PR in list)',
+    'github_pr.no_branch_results': 'No pull requests match this source branch.',
     'github_pr.diff_view_split': 'Split',
     'github_pr.diff_view_unified': 'Unified',
     'github_pr.diff_unavailable':
@@ -72,6 +77,7 @@ export const shellMainEnglish: Record<string, string> = {
     'github_pr.comments': 'Comments',
     'github_pr.comments_empty': 'No comments yet.',
     'github_pr.review_action': 'Review',
+    'github_pr.actions': 'Actions',
     'github_pr.more_actions': 'More actions',
     'github_pr.ai_review': 'AI review',
     'github_pr.ai_review_running': 'Reviewing the pull request…',
@@ -487,9 +493,36 @@ export const shellMainEnglish: Record<string, string> = {
     'new_project_dialog.environment_variables': 'Environment variables',
     'new_project_dialog.folders': 'Folders',
     'new_project_dialog.my_app': 'My app',
+    'errors.projects.clone_invalid_url':
+        'Invalid Git URL. Use HTTPS, HTTP or SSH.',
+    'errors.projects.clone_invalid_folder': 'Invalid destination folder.',
+    'errors.projects.clone_destination_exists':
+        'The destination folder already exists.',
+    'errors.projects.clone_failed':
+        'Could not clone the repository. Check the URL, access and destination; a partial folder may remain.',
+    'new_project_dialog.github_filter': 'Filter repositories',
+    'new_project_dialog.github_refresh': 'Refresh repositories',
+    'new_project_dialog.github_repositories': 'GitHub repositories',
+    'new_project_dialog.github_empty': 'No matching repositories.',
+    'new_project_dialog.github_private': 'Private',
+    'errors.projects.github_no_cli':
+        'GitHub CLI is not installed. Install gh to list repositories.',
+    'errors.projects.github_signed_out':
+        'You are not signed in to GitHub. Sign in from account settings.',
+    'errors.projects.github_list_failed':
+        'Could not load GitHub repositories. Try refreshing.',
+    'new_project_dialog.git_url': 'Git repository URL',
+    'new_project_dialog.clone_title': 'Clone a repository',
+    'new_project_dialog.clone_action': 'Clone',
+    'new_project_dialog.git_local_path': 'Local path',
+    'new_project_dialog.git_cloning': 'Cloning…',
+    'new_project_dialog.git_folder': 'New folder name',
+    'new_project_dialog.git_choose_folder': 'Choose parent folder',
+    'new_project_dialog.git_no_folder': 'No folder selected',
+    'new_project_dialog.git_cloned_retry':
+        'Cloned to {path}. Try adding the project again.',
     'new_project_dialog.new_environment': 'New environment',
     'new_project_dialog.none': 'None',
-    'new_project_dialog.not_supported_in_this': 'Not supported in this IDE.',
     'new_project_dialog.optional': '(optional)',
     'new_project_dialog.remove_folder_name': 'Remove folder {name}',
     'new_project_dialog.value': 'value',
@@ -850,7 +883,13 @@ export const shellMainEnglish: Record<string, string> = {
     'right_pane.close_tab': 'Close {title}',
     'titlebar_tabs.group_count': 'Group · {count} panes',
     'titlebar_tabs.group_title': 'Split screen · {count} panes',
-    'titlebar_tabs.close_group': 'End the split screen',
+    'titlebar_tabs.close_group': 'Close group',
+    'titlebar_tabs.close_group_confirm_title': 'Close group?',
+    'titlebar_tabs.close_group_confirm_description':
+        'The group tabs will close and its {count} terminal sessions will stop. Chat history will be kept.',
+    'titlebar_tabs.close_group_confirm_action': 'Close group',
+    'titlebar_tabs.close_group_file_blocked':
+        'Cannot close while the group contains a file. Save your changes; closing a file in a group is not yet supported.',
     'titlebar_tabs.group_members': 'Panes of the group',
     'titlebar_tabs.ungroup': 'Remove {title} from the group',
 };

@@ -78,6 +78,9 @@ export function beginSplitDrag(
     const pointerId = event.pointerId;
     const start = { x: event.clientX, y: event.clientY };
     let ghost: HTMLDivElement | null = null;
+    let previousUserSelect = '';
+    let previousWebkitUserSelect = '';
+    let isCancelled = false;
     let last = { x: start.x, y: start.y, altKey: event.altKey };
 
     const show = () => {
@@ -88,7 +91,7 @@ export function beginSplitDrag(
         publish({ source, ...last, isDropped: false });
     };
     const onMove = (move: PointerEvent) => {
-        if (move.pointerId !== pointerId) {
+        if (move.pointerId !== pointerId || isCancelled) {
             return;
         }
 
@@ -102,7 +105,13 @@ export function beginSplitDrag(
             }
 
             ghost = createGhost(source);
+            previousUserSelect = document.body.style.userSelect;
+            previousWebkitUserSelect = document.body.style.getPropertyValue(
+                '-webkit-user-select',
+            );
+            window.getSelection()?.removeAllRanges();
             document.body.style.userSelect = 'none';
+            document.body.style.setProperty('-webkit-user-select', 'none');
             // * Captured, the pointer keeps reporting over the editor, frames and the terminal, which would swallow it otherwise.
             element.setPointerCapture(pointerId);
         }
@@ -110,7 +119,7 @@ export function beginSplitDrag(
         show();
     };
     const onModifier = (key: KeyboardEvent) => {
-        if (ghost !== null && key.key === 'Alt') {
+        if (ghost !== null && !isCancelled && key.key === 'Alt') {
             last = { ...last, altKey: key.type === 'keydown' };
             show();
         }
@@ -121,8 +130,18 @@ export function beginSplitDrag(
         window.removeEventListener('pointercancel', onCancel);
         window.removeEventListener('keydown', onKey);
         window.removeEventListener('keyup', onModifier);
-        ghost?.remove();
-        document.body.style.userSelect = '';
+        if (ghost !== null) {
+            ghost.remove();
+            document.body.style.userSelect = previousUserSelect;
+            if (previousWebkitUserSelect) {
+                document.body.style.setProperty(
+                    '-webkit-user-select',
+                    previousWebkitUserSelect,
+                );
+            } else {
+                document.body.style.removeProperty('-webkit-user-select');
+            }
+        }
 
         if (element.hasPointerCapture(pointerId)) {
             element.releasePointerCapture(pointerId);
@@ -155,6 +174,7 @@ export function beginSplitDrag(
             () => window.removeEventListener('click', swallow, true),
             0,
         );
+        if (isCancelled) return;
         last = { x: up.clientX, y: up.clientY, altKey: up.altKey };
         publish({ source, ...last, isDropped: true });
         publish(null);
@@ -170,7 +190,9 @@ export function beginSplitDrag(
     };
     const onKey = (key: KeyboardEvent) => {
         if (key.key === 'Escape' && ghost !== null) {
-            onCancel();
+            isCancelled = true;
+            ghost.style.display = 'none';
+            publish(null);
 
             return;
         }

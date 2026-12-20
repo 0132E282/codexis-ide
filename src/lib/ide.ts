@@ -22,6 +22,7 @@ export type Project = {
     env: EnvVar[];
 };
 export type NewProject = Omit<Project, 'id'>;
+export type GithubRepository = { fullName: string; isPrivate: boolean };
 /** A workspace: its folder name and the full path that addresses it in the other commands. */
 export type ProjectInfo = { name: string; root: string };
 export type AgentCli =
@@ -275,6 +276,16 @@ export const ide = {
         invoke<{ projects: Project[]; selected: string | null }>(
             'projects_list',
         ),
+    githubRepositories: () =>
+        invoke<GithubRepository[]>('projects_github_repositories'),
+    cloneGithubRepository: (fullName: string, parent: string, folder: string) =>
+        invoke<string>('projects_clone_github_repository', {
+            fullName,
+            parent,
+            folder,
+        }),
+    cloneRepository: (url: string, parent: string, folder: string) =>
+        invoke<string>('projects_clone_repository', { url, parent, folder }),
     addProject: (project: NewProject) =>
         invoke<Project>('projects_add', { project }),
     removeProject: (id: string) => invoke<void>('projects_remove', { id }),

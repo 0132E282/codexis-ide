@@ -7,7 +7,7 @@ import type { SplitDragSource } from '@/lib/split-drag';
 import {
     SPLIT_COLUMNS,
     SPLIT_ROWS,
-    planDrop,
+    planGroupDrop,
     shareToGrid,
     tileLabelKey,
     tilingKey,
@@ -156,7 +156,7 @@ export function SplitDropTarget({
                     return;
                 }
 
-                const plan = planDrop(
+                const plan = planGroupDrop(
                     latest.current.panes,
                     chatOf(drag.source),
                     point.x,

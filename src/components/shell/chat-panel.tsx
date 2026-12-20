@@ -5,6 +5,7 @@ import {
     useContext,
     useEffect,
     useId,
+    useLayoutEffect,
     useMemo,
     useRef,
     useState,
@@ -58,6 +59,7 @@ import { ideSettings, SETTINGS_SAVED_EVENT } from '@/lib/ide-settings';
 import { t } from '@/lib/i18n';
 
 const CHAT_MAX_WIDTH = 560;
+const conversationScrollPositions = new Map<string, number>();
 const IS_MAC =
     typeof navigator !== 'undefined' &&
     /Mac|iPhone|iPad/.test(navigator.userAgent);
@@ -101,6 +103,7 @@ export function ChatPanel({
     onSubagents,
     onContext,
     onOpenTerminal,
+    onReplaceChat,
     onOpenChanges,
     onRunningPrompts,
     collapsed,
@@ -149,6 +152,7 @@ export function ChatPanel({
     sharedOptions?: SharedChatOptions;
     onSelectionChange?: (selection: AgentSelection) => void;
     onOpenTerminal?: () => void;
+    onReplaceChat?: () => void;
     onOpenChanges?: () => void;
 }) {
     const [text, setText] = useState('');
@@ -397,7 +401,10 @@ export function ChatPanel({
     const runCommand = useStableCallback((command: BuiltinCommand) => {
         switch (command) {
             case 'clear':
-                if (session.startNewChat()) {
+                if (onReplaceChat !== undefined) {
+                    onReplaceChat();
+                    resetToDefaults();
+                } else if (session.startNewChat()) {
                     resetToDefaults();
                 }
 
@@ -425,15 +432,28 @@ export function ChatPanel({
 
     const followEnd = useRef(true);
     const turnCount = useRef(0);
+    const scrollKey = `${root}\u0000${openConversation?.id ?? session.conversation.current ?? 'current'}`;
+    const hasMessages = turns.length > 0;
 
-    useEffect(() => {
+    useLayoutEffect(() => {
         const list = bottom.current?.closest<HTMLElement>('[data-chat-scroll]');
 
         if (!list) {
             return;
         }
 
+        const saved = conversationScrollPositions.get(scrollKey);
+        if (saved !== undefined) {
+            list.scrollTop = saved;
+            followEnd.current = false;
+            turnCount.current = turns.length;
+        } else {
+            followEnd.current = true;
+            turnCount.current = 0;
+        }
+
         const onScroll = () => {
+            conversationScrollPositions.set(scrollKey, list.scrollTop);
             followEnd.current =
                 list.scrollHeight - list.scrollTop - list.clientHeight < 80;
         };
@@ -441,11 +461,14 @@ export function ChatPanel({
         list.addEventListener('scroll', onScroll, { passive: true });
 
         return () => list.removeEventListener('scroll', onScroll);
-    }, []);
+        // * Reattach only for a different conversation or when its message list appears.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [scrollKey, hasMessages]);
 
     useEffect(() => {
         const list = bottom.current?.closest<HTMLElement>('[data-chat-scroll]');
         const added = turns.length > turnCount.current;
+        const hadTurns = turnCount.current > 0;
 
         turnCount.current = turns.length;
 
@@ -458,7 +481,7 @@ export function ChatPanel({
         const frame = requestAnimationFrame(() =>
             list.scrollTo({
                 top: list.scrollHeight,
-                behavior: added ? 'smooth' : 'auto',
+                behavior: added && hadTurns ? 'smooth' : 'auto',
             }),
         );
 

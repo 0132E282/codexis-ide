@@ -56,6 +56,13 @@ export const shellMainVietnamese: Record<string, string> = {
     'github_pr.resize_pull_requests': 'Đổi độ rộng danh sách pull request',
     'github_pr.diff_preview': 'Bản xem trước diff của pull request',
     'github_pr.diff_layout': 'Bố cục',
+    'github_pr.filter_source_branch': 'Lọc theo nhánh nguồn',
+    'github_pr.all_source_branches': 'Tất cả nhánh nguồn',
+    'github_pr.current_branch': '(hiện tại) {branch}',
+    'github_pr.current_branch_no_pr':
+        '{branch} (hiện tại, không có PR trong danh sách)',
+    'github_pr.no_branch_results':
+        'Không có pull request phù hợp với nhánh nguồn này.',
     'github_pr.diff_view_split': 'Chia đôi',
     'github_pr.diff_view_unified': 'Hợp nhất',
     'github_pr.diff_unavailable':
@@ -72,6 +79,7 @@ export const shellMainVietnamese: Record<string, string> = {
     'github_pr.comments': 'Bình luận',
     'github_pr.comments_empty': 'Chưa có bình luận nào.',
     'github_pr.review_action': 'Đánh giá',
+    'github_pr.actions': 'Thao tác',
     'github_pr.more_actions': 'Thao tác khác',
     'github_pr.ai_review': 'AI đánh giá',
     'github_pr.ai_review_running': 'Đang đánh giá pull request…',
@@ -484,9 +492,35 @@ export const shellMainVietnamese: Record<string, string> = {
     'new_project_dialog.environment_variables': 'Biến môi trường',
     'new_project_dialog.folders': 'Thư mục',
     'new_project_dialog.my_app': 'Ứng dụng của tôi',
+    'errors.projects.clone_invalid_url':
+        'URL Git không hợp lệ. Dùng HTTPS, HTTP hoặc SSH.',
+    'errors.projects.clone_invalid_folder': 'Thư mục đích không hợp lệ.',
+    'errors.projects.clone_destination_exists': 'Thư mục đích đã tồn tại.',
+    'errors.projects.clone_failed':
+        'Không thể sao chép kho Git. Kiểm tra URL, quyền truy cập và thư mục đích; thư mục sao chép dở có thể còn lại.',
+    'new_project_dialog.github_filter': 'Lọc repository',
+    'new_project_dialog.github_refresh': 'Làm mới repository',
+    'new_project_dialog.github_repositories': 'Repository GitHub',
+    'new_project_dialog.github_empty': 'Không có repository phù hợp.',
+    'new_project_dialog.github_private': 'Riêng tư',
+    'errors.projects.github_no_cli':
+        'Chưa cài GitHub CLI. Hãy cài gh để xem repository.',
+    'errors.projects.github_signed_out':
+        'Chưa đăng nhập GitHub. Hãy đăng nhập trong phần tài khoản.',
+    'errors.projects.github_list_failed':
+        'Không thể tải repository GitHub. Hãy thử làm mới.',
+    'new_project_dialog.git_url': 'URL kho Git',
+    'new_project_dialog.clone_title': 'Sao chép repository',
+    'new_project_dialog.clone_action': 'Sao chép',
+    'new_project_dialog.git_local_path': 'Đường dẫn local',
+    'new_project_dialog.git_cloning': 'Đang sao chép…',
+    'new_project_dialog.git_folder': 'Tên thư mục mới',
+    'new_project_dialog.git_choose_folder': 'Chọn thư mục chứa',
+    'new_project_dialog.git_no_folder': 'Chưa chọn thư mục',
+    'new_project_dialog.git_cloned_retry':
+        'Đã sao chép vào {path}. Hãy thử tạo lại dự án.',
     'new_project_dialog.new_environment': 'Môi trường mới',
     'new_project_dialog.none': 'Không có',
-    'new_project_dialog.not_supported_in_this': 'Chưa hỗ trợ trong IDE này.',
     'new_project_dialog.optional': '(tùy chọn)',
     'new_project_dialog.remove_folder_name': 'Bỏ thư mục {name}',
     'new_project_dialog.value': 'giá trị',
@@ -845,7 +879,13 @@ export const shellMainVietnamese: Record<string, string> = {
     'right_pane.close_tab': 'Đóng {title}',
     'titlebar_tabs.group_count': 'Nhóm · {count} khung',
     'titlebar_tabs.group_title': 'Màn hình chia · {count} khung',
-    'titlebar_tabs.close_group': 'Bỏ chia màn hình',
+    'titlebar_tabs.close_group': 'Đóng nhóm',
+    'titlebar_tabs.close_group_confirm_title': 'Đóng nhóm?',
+    'titlebar_tabs.close_group_confirm_description':
+        'Các tab trong nhóm sẽ đóng. {count} terminal trong nhóm sẽ dừng; lịch sử chat được giữ lại.',
+    'titlebar_tabs.close_group_confirm_action': 'Đóng nhóm',
+    'titlebar_tabs.close_group_file_blocked':
+        'Không thể đóng khi nhóm chứa tệp. Hãy lưu bản sửa; hiện chưa hỗ trợ đóng tệp trong nhóm.',
     'titlebar_tabs.group_members': 'Các khung trong nhóm',
     'titlebar_tabs.ungroup': 'Bỏ {title} khỏi nhóm',
 };

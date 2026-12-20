@@ -116,6 +116,7 @@ export const shellChatEnglish: Record<string, string> = {
     'panel_menu.move': 'Move',
     'panel_menu.left': 'Left',
     'panel_menu.right': 'Right',
+    'panel_menu.separate_window': 'Detach into a separate window',
     'panel_menu.top': 'Top',
     'panel_menu.bottom': 'Bottom',
     'panel_menu.float': 'Float over the work area',

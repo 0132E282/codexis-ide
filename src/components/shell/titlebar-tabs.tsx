@@ -16,6 +16,7 @@ import {
     type LucideIcon,
 } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type {
     KeyboardEvent as ReactKeyboardEvent,
     PointerEvent as ReactPointerEvent,
@@ -32,7 +33,8 @@ import {
     DropdownMenuShortcut,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import type { AgentCli, GridTile } from '@/lib/ide';
+import { ide, type AgentCli, type GridTile } from '@/lib/ide';
+import { ideSettings } from '@/lib/ide-settings';
 import { t } from '@/lib/i18n';
 import {
     beginSplitDrag,
@@ -43,7 +45,13 @@ import type { SplitDragSource } from '@/lib/split-drag';
 import { tileLabelKey } from '@/lib/split-layout';
 import type { SplitChat } from '@/lib/split-layout';
 import { cn } from '@/lib/utils';
-import { paneIdOfTab } from '@/lib/workbench-tabs';
+import {
+    chatTabKey,
+    getChatSelection,
+    getProjectTabs,
+    listTabs,
+    paneIdOfTab,
+} from '@/lib/workbench-tabs';
 import type { GitMark, WorkbenchTab } from '@/lib/workbench-tabs';
 
 const IS_MAC =
@@ -309,6 +317,7 @@ function GroupTab({
     onActivate,
     onUngroup,
     onDrop,
+    passive = false,
 }: {
     group: TabGroup;
     labels: ReturnType<typeof labelTabs>;
@@ -327,6 +336,7 @@ function GroupTab({
     onActivate: (tab: WorkbenchTab) => void;
     onUngroup: (tab: WorkbenchTab) => void;
     onDrop: (source: SplitDragSource) => void;
+    passive?: boolean;
 }) {
     const nodeRef = useRef<HTMLDivElement | null>(null);
     const [isOverGroup, setIsOverGroup] = useState(false);
@@ -338,23 +348,22 @@ function GroupTab({
         latestDrop.current = onDrop;
     });
 
-    useEffect(
-        () =>
-            subscribeSplitDrag(() => {
-                const drag = getSplitDrag();
-                const over =
-                    drag !== null &&
-                    drag.source.kind !== 'project' &&
-                    isInside(nodeRef.current, drag.x, drag.y);
+    useEffect(() => {
+        if (passive) return;
+        return subscribeSplitDrag(() => {
+            const drag = getSplitDrag();
+            const over =
+                drag !== null &&
+                drag.source.kind !== 'project' &&
+                isInside(nodeRef.current, drag.x, drag.y);
 
-                setIsOverGroup(over && !drag.isDropped);
+            setIsOverGroup(over && !drag.isDropped);
 
-                if (over && drag.isDropped) {
-                    latestDrop.current(drag.source);
-                }
-            }),
-        [],
-    );
+            if (over && drag.isDropped) {
+                latestDrop.current(drag.source);
+            }
+        });
+    }, [passive]);
 
     const groupNames = memberTabs.map((tab) => labels.get(tab.key)?.name ?? '');
     const memberClis = new Set(
@@ -390,9 +399,9 @@ function GroupTab({
                 nodeRef.current = node;
                 registerNode(node);
             }}
-            role="tab"
-            data-tab-key={groupKey}
-            data-testid="titlebar-group-tab"
+            role={passive ? undefined : 'tab'}
+            data-tab-key={passive ? undefined : groupKey}
+            data-testid={passive ? undefined : 'titlebar-group-tab'}
             data-count={group.members.length}
             aria-selected={group.isShown}
             aria-label={`${t('titlebar_tabs.group_title', { count: memberTabs.length })}: ${groupLabel}`}
@@ -545,7 +554,10 @@ export function TitlebarTabs({
     onOpenGroup: (index: number) => void;
     onCloseGroup: (index: number) => void;
     onDropOnGroup: (index: number, source: SplitDragSource) => void;
-    onDropOnStrip: (source: SplitDragSource) => void;
+    onDropOnStrip: (
+        source: SplitDragSource,
+        projectChat?: Promise<SplitChat | null>,
+    ) => void;
     onDropOnTab: (source: SplitDragSource, target: SplitChat) => void;
     onUngroup: (tab: WorkbenchTab) => void;
 }) {
@@ -558,6 +570,26 @@ export function TitlebarTabs({
         key: string | null;
     } | null>(null);
     const [groupOntoKey, setGroupOntoKey] = useState<string | null>(null);
+    const [panePreviewSource, setPanePreviewSource] =
+        useState<SplitChat | null>(null);
+    const [previewIsProject, setPreviewIsProject] = useState(false);
+    const [projectPreviewLoading, setProjectPreviewLoading] = useState<{
+        left: number;
+        top: number;
+        width: number;
+        height: number;
+    } | null>(null);
+    const [projectPreviewSelection, setProjectPreviewSelection] = useState<{
+        cli: AgentCli;
+        model: string | null;
+    } | null>(null);
+    const [panePreviewBounds, setPanePreviewBounds] = useState<{
+        left: number;
+        top: number;
+        width: number;
+        height: number;
+    } | null>(null);
+    const measurementRef = useRef<HTMLDivElement>(null);
     const memberTabs = groups.flatMap((group) =>
         group.members.map((member) => member.tab),
     );
@@ -571,12 +603,116 @@ export function TitlebarTabs({
         [...pickedKeys].filter((key) => allTabKeySet.has(key)),
     );
     const groupNodes = useRef(new Map<number, HTMLDivElement>());
+    const groupsRef = useRef(groups);
     const isOverGroupNode = (x: number, y: number) =>
         [...groupNodes.current.values()].some((node) => isInside(node, x, y));
     const latestDropOnStrip = useRef(onDropOnStrip);
+    const projectLookups = useRef(
+        new WeakMap<
+            Extract<SplitDragSource, { kind: 'project' }>,
+            {
+                ready: boolean;
+                chat: SplitChat | null;
+                promise: Promise<SplitChat | null>;
+                preview: Promise<void>;
+                failed: boolean;
+                notified: boolean;
+                selection: { cli: AgentCli; model: string | null } | null;
+            }
+        >(),
+    );
+    const getProjectLookup = (
+        source: Extract<SplitDragSource, { kind: 'project' }>,
+    ) => {
+        const cached = projectLookups.current.get(source);
+        if (cached !== undefined) return cached;
+        const entry: {
+            ready: boolean;
+            chat: SplitChat | null;
+            promise: Promise<SplitChat | null>;
+            preview: Promise<void>;
+            failed: boolean;
+            notified: boolean;
+            selection: { cli: AgentCli; model: string | null } | null;
+        } = {
+            ready: false,
+            chat: null,
+            promise: Promise.resolve(null),
+            preview: Promise.resolve(),
+            failed: false,
+            notified: false,
+            selection: null,
+        };
+        entry.promise = ide.chatList(source.root).then((conversations) => {
+            const latest = conversations[0];
+            entry.chat =
+                latest === undefined
+                    ? null
+                    : {
+                          workspace: source.root,
+                          conversation: latest.id,
+                          title: latest.title,
+                      };
+            return entry.chat;
+        });
+        entry.preview = entry.promise
+            .then(async (chat) => {
+                const saved = getChatSelection(
+                    source.root,
+                    chat?.conversation ?? null,
+                );
+                const registered = listTabs(
+                    getProjectTabs(source.root),
+                    source.root,
+                ).find(
+                    (tab) =>
+                        tab.kind === 'chat' &&
+                        tab.conversation === (chat?.conversation ?? null),
+                );
+                if (saved !== undefined) {
+                    entry.selection = saved;
+                    entry.ready = true;
+                    return;
+                }
+                if (registered?.kind === 'chat' && registered.cli !== null) {
+                    entry.selection = {
+                        cli: registered.cli,
+                        model: registered.model,
+                    };
+                    entry.ready = true;
+                    return;
+                }
+                const [settings, history] = await Promise.allSettled([
+                    ideSettings.get(),
+                    chat === null
+                        ? Promise.resolve(null)
+                        : ide.chatLoad(chat.conversation, source.root),
+                ]);
+                const lastCli =
+                    history.status === 'fulfilled'
+                        ? history.value?.turns.at(-1)?.cli
+                        : undefined;
+                const defaultCli =
+                    settings.status === 'fulfilled'
+                        ? settings.value.defaultCli || 'claude'
+                        : 'claude';
+                entry.selection = {
+                    cli: lastCli ?? defaultCli,
+                    model: null,
+                };
+                entry.ready = true;
+            })
+            .catch((error: unknown) => {
+                entry.failed = true;
+                throw error;
+            });
+        projectLookups.current.set(source, entry);
+        return entry;
+    };
 
     useEffect(() => {
         latestDropOnStrip.current = onDropOnStrip;
+        groupsRef.current = groups;
     });
 
     useEffect(
@@ -584,29 +720,181 @@ export function TitlebarTabs({
             subscribeSplitDrag(() => {
                 const drag = getSplitDrag();
 
-                if (
-                    drag === null ||
-                    !drag.isDropped ||
-                    drag.source.kind === 'project'
-                ) {
+                if (drag === null || !drag.isDropped) {
                     return;
                 }
 
                 const strip = scroller.current?.getBoundingClientRect();
+                const emptyTitlebar = document
+                    .querySelector<HTMLElement>(
+                        '[data-testid="titlebar-drop-space"]',
+                    )
+                    ?.getBoundingClientRect();
 
                 if (
-                    strip !== undefined &&
-                    drag.x >= strip.left &&
-                    drag.x <= strip.right &&
-                    drag.y >= strip.top &&
-                    drag.y <= strip.bottom &&
-                    !isOverGroupNode(drag.x, drag.y)
+                    ((strip !== undefined &&
+                        drag.x >= strip.left &&
+                        drag.x <= strip.right &&
+                        drag.y >= strip.top &&
+                        drag.y <= strip.bottom) ||
+                        (emptyTitlebar !== undefined &&
+                            drag.x >= emptyTitlebar.left &&
+                            drag.x <= emptyTitlebar.right &&
+                            drag.y >= emptyTitlebar.top &&
+                            drag.y <= emptyTitlebar.bottom)) &&
+                    (drag.source.kind === 'project' ||
+                        !isOverGroupNode(drag.x, drag.y))
                 ) {
-                    latestDropOnStrip.current(drag.source);
+                    latestDropOnStrip.current(
+                        drag.source,
+                        drag.source.kind === 'project'
+                            ? getProjectLookup(drag.source).promise
+                            : undefined,
+                    );
                 }
             }),
         [],
     );
+
+    useEffect(() => {
+        let frame: number | undefined;
+        const updatePreview = () => {
+            frame = undefined;
+            const drag = getSplitDrag();
+            if (
+                drag === null ||
+                drag.isDropped ||
+                drag.source.kind === 'tabs'
+            ) {
+                setPanePreviewSource(null);
+                setProjectPreviewLoading(null);
+                return;
+            }
+            const strip = scroller.current?.getBoundingClientRect();
+            const space = document
+                .querySelector<HTMLElement>(
+                    '[data-testid="titlebar-drop-space"]',
+                )
+                ?.getBoundingClientRect();
+            const contains = (bounds: DOMRect | undefined) =>
+                bounds !== undefined &&
+                drag.x >= bounds.left &&
+                drag.x <= bounds.right &&
+                drag.y >= bounds.top &&
+                drag.y <= bounds.bottom;
+            const target = contains(strip)
+                ? strip
+                : contains(space)
+                  ? space
+                  : undefined;
+            const isProject = drag.source.kind === 'project';
+            if (
+                target === undefined ||
+                (!isProject && isOverGroupNode(drag.x, drag.y))
+            ) {
+                setPanePreviewSource(null);
+                setProjectPreviewLoading(null);
+                return;
+            }
+            let source: SplitChat;
+            if (drag.source.kind === 'project') {
+                const lookup = getProjectLookup(drag.source);
+                if (!lookup.ready) {
+                    setPanePreviewSource(null);
+                    if (lookup.failed) setProjectPreviewLoading(null);
+                    else {
+                        const width = Math.min(144, target.width);
+                        setProjectPreviewLoading({
+                            left: Math.max(
+                                target.left,
+                                Math.min(
+                                    drag.x - width / 2,
+                                    target.right - width,
+                                ),
+                            ),
+                            top: target.top,
+                            width,
+                            height: target.height,
+                        });
+                    }
+                    return;
+                }
+                setProjectPreviewSelection(lookup.selection);
+                source = lookup.chat ?? {
+                    workspace: drag.source.root,
+                    conversation: 0,
+                    title: '',
+                };
+            } else {
+                source = drag.source.chat;
+                const isGrouped = groupsRef.current.some((group) =>
+                    group.members.some(
+                        ({ tab }) =>
+                            tab.root === source.workspace &&
+                            (tab.kind === 'chat'
+                                ? tab.conversation === source.conversation
+                                : paneIdOfTab(tab.root, tab.key) ===
+                                  source.conversation),
+                    ),
+                );
+                if (!isGrouped) {
+                    setPanePreviewSource(null);
+                    setProjectPreviewLoading(null);
+                    return;
+                }
+            }
+            setProjectPreviewLoading(null);
+            setPreviewIsProject(isProject);
+            setPanePreviewSource((current) =>
+                current?.workspace === source.workspace &&
+                current.conversation === source.conversation &&
+                current.title === source.title
+                    ? current
+                    : source,
+            );
+        };
+        const unsubscribe = subscribeSplitDrag(() => {
+            const drag = getSplitDrag();
+            if (
+                drag !== null &&
+                !drag.isDropped &&
+                drag.source.kind === 'project' &&
+                (isInside(scroller.current, drag.x, drag.y) ||
+                    isInside(
+                        document.querySelector(
+                            '[data-testid="titlebar-drop-space"]',
+                        ),
+                        drag.x,
+                        drag.y,
+                    ))
+            ) {
+                const source = drag.source;
+                const lookup = getProjectLookup(source);
+                if (!lookup.notified) {
+                    lookup.notified = true;
+                    const refresh = () => {
+                        if (
+                            getSplitDrag()?.source === source &&
+                            frame === undefined
+                        )
+                            frame = requestAnimationFrame(updatePreview);
+                    };
+                    void lookup.preview.then(refresh, refresh);
+                }
+            }
+            if (drag === null || drag.isDropped) {
+                if (frame !== undefined) cancelAnimationFrame(frame);
+                frame = undefined;
+                setPanePreviewSource(null);
+                setProjectPreviewLoading(null);
+            } else if (frame === undefined)
+                frame = requestAnimationFrame(updatePreview);
+        });
+        return () => {
+            if (frame !== undefined) cancelAnimationFrame(frame);
+            unsubscribe();
+        };
+    }, []);
 
     useLayoutEffect(() => {
         const element = scroller.current;
@@ -885,8 +1173,12 @@ export function TitlebarTabs({
         }
     };
 
-    const renderTab = (tab: WorkbenchTab) => {
-        const label = labels.get(tab.key);
+    const renderTab = (
+        tab: WorkbenchTab,
+        previewLabels = labels,
+        measuring = false,
+    ) => {
+        const label = previewLabels.get(tab.key);
         const isActive =
             tab.key === activeKey &&
             tab.root === root &&
@@ -898,10 +1190,11 @@ export function TitlebarTabs({
         return (
             <div
                 key={`${tab.root}\n${tab.key}`}
-                role="tab"
-                data-tab-key={tab.key}
+                role={measuring ? undefined : 'tab'}
+                data-tab-key={measuring ? undefined : tab.key}
+                data-preview-tab-key={measuring ? tab.key : undefined}
                 data-kind={tab.kind}
-                data-testid="titlebar-tab"
+                data-testid={measuring ? undefined : 'titlebar-tab'}
                 aria-selected={isActive}
                 aria-label={name}
                 tabIndex={tab.key === tabStop ? 0 : -1}
@@ -1013,6 +1306,160 @@ export function TitlebarTabs({
             : undefined) ??
         groupKeys[0] ??
         tabs[0]?.key;
+    const isPreviewMember = (tab: WorkbenchTab) =>
+        panePreviewSource !== null &&
+        tab.root === panePreviewSource.workspace &&
+        (tab.kind === 'chat'
+            ? tab.conversation === panePreviewSource.conversation ||
+              (previewIsProject &&
+                  panePreviewSource.conversation === 0 &&
+                  tab.conversation === null)
+            : paneIdOfTab(tab.root, tab.key) ===
+              panePreviewSource.conversation);
+    const projectedGroups =
+        panePreviewSource === null
+            ? []
+            : groups
+                  .map((group) => ({
+                      ...group,
+                      members: group.members.filter(
+                          (member) => !isPreviewMember(member.tab),
+                      ),
+                      isShown: false,
+                  }))
+                  .filter((group) => group.members.length >= 2);
+    const sourceTab = memberTabs.find(isPreviewMember);
+    const previewRoot =
+        panePreviewSource === null
+            ? null
+            : panePreviewSource.conversation >= 0 ||
+                sourceTab?.kind === 'terminal'
+              ? panePreviewSource.workspace
+              : root;
+    const projectedGroupedKeys = new Set(
+        projectedGroups.flatMap((group) =>
+            group.members.map(
+                (member) => `${member.tab.root}\n${member.tab.key}`,
+            ),
+        ),
+    );
+    const projectedTabs =
+        previewRoot === null
+            ? []
+            : listTabs(getProjectTabs(previewRoot), previewRoot).filter(
+                  (tab) => !projectedGroupedKeys.has(`${tab.root}\n${tab.key}`),
+              );
+    if (
+        previewIsProject &&
+        panePreviewSource !== null &&
+        previewRoot !== null &&
+        !projectedTabs.some(isPreviewMember)
+    ) {
+        const fresh = projectedTabs.findIndex(
+            (tab) => tab.kind === 'chat' && tab.conversation === null,
+        );
+        const existing = fresh >= 0 ? projectedTabs[fresh] : undefined;
+        const conversation =
+            panePreviewSource.conversation === 0
+                ? null
+                : panePreviewSource.conversation;
+        const provisional: WorkbenchTab = {
+            kind: 'chat',
+            key: chatTabKey(conversation),
+            root: previewRoot,
+            conversation,
+            title: panePreviewSource.title,
+            cli:
+                existing?.kind === 'chat'
+                    ? (existing.cli ?? projectPreviewSelection?.cli ?? null)
+                    : (projectPreviewSelection?.cli ?? null),
+            model:
+                existing?.kind === 'chat'
+                    ? existing.model
+                    : (projectPreviewSelection?.model ?? null),
+        };
+        if (fresh >= 0) projectedTabs[fresh] = provisional;
+        else projectedTabs.push(provisional);
+    }
+    const projectedTarget = projectedTabs.find(isPreviewMember);
+    const projectedLabels = labelTabs(
+        [
+            ...projectedGroups.flatMap((group) =>
+                group.members.map((member) => member.tab),
+            ),
+            ...projectedTabs,
+        ],
+        projectNameOf,
+    );
+    useLayoutEffect(() => {
+        const measure = measurementRef.current;
+        const strip = scroller.current;
+        if (
+            panePreviewSource === null ||
+            projectedTarget === undefined ||
+            measure === null ||
+            strip === null
+        ) {
+            setPanePreviewBounds(null);
+            return;
+        }
+        const target = measure.querySelector<HTMLElement>(
+            `[data-preview-tab-key="${CSS.escape(projectedTarget.key)}"]`,
+        );
+        const space = document.querySelector<HTMLElement>(
+            '[data-testid="titlebar-drop-space"]',
+        );
+        if (target === null || space === null) {
+            setPanePreviewBounds(null);
+            return;
+        }
+        const updateBounds = () => {
+            const measureBounds = measure.getBoundingClientRect();
+            const targetBounds = target.getBoundingClientRect();
+            const stripBounds = strip.getBoundingClientRect();
+            const total = measure.scrollWidth;
+            const viewport = Math.min(
+                total,
+                stripBounds.width +
+                    Math.max(0, space.getBoundingClientRect().width - 16),
+            );
+            const targetStart = targetBounds.left - measureBounds.left;
+            let scroll = Math.min(
+                strip.scrollLeft,
+                Math.max(0, total - viewport),
+            );
+            if (targetStart < scroll) scroll = targetStart;
+            if (targetStart + targetBounds.width > scroll + viewport)
+                scroll = targetStart + targetBounds.width - viewport;
+            const next = {
+                left: stripBounds.left + targetStart - scroll,
+                top: stripBounds.top,
+                width: targetBounds.width,
+                height: stripBounds.height,
+            };
+            setPanePreviewBounds((current) =>
+                current &&
+                Object.keys(next).every(
+                    (key) =>
+                        current[key as keyof typeof next] ===
+                        next[key as keyof typeof next],
+                )
+                    ? current
+                    : next,
+            );
+        };
+        updateBounds();
+        strip.addEventListener('scroll', updateBounds, { passive: true });
+        window.addEventListener('resize', updateBounds);
+        const observer = new ResizeObserver(updateBounds);
+        observer.observe(strip);
+        observer.observe(space);
+        return () => {
+            strip.removeEventListener('scroll', updateBounds);
+            window.removeEventListener('resize', updateBounds);
+            observer.disconnect();
+        };
+    }, [panePreviewSource, projectedTarget, groups, tabs]);
     const hiddenKeySet = new Set(hiddenKeys);
     const needsProject = hasProject
         ? undefined
@@ -1023,6 +1470,67 @@ export function TitlebarTabs({
             data-testid="titlebar-tabs"
             className="flex h-full min-w-0 shrink items-stretch"
         >
+            {projectPreviewLoading !== null &&
+                createPortal(
+                    <div
+                        data-testid="titlebar-project-preview-loading"
+                        aria-hidden="true"
+                        className="pointer-events-none fixed z-[999] flex items-center justify-center rounded-md border border-dashed border-primary bg-sidebar px-2 text-xs text-muted-foreground opacity-90"
+                        style={projectPreviewLoading}
+                    >
+                        {t('common.loading')}
+                    </div>,
+                    document.body,
+                )}
+            {panePreviewSource !== null && projectedTarget !== undefined && (
+                <div
+                    ref={measurementRef}
+                    aria-hidden="true"
+                    inert
+                    className="pointer-events-none invisible fixed top-0 left-0 flex h-12 w-max items-stretch"
+                >
+                    {projectedGroups.map((group) => (
+                        <GroupTab
+                            key={group.index}
+                            passive
+                            group={group}
+                            labels={projectedLabels}
+                            projectNameOf={projectNameOf}
+                            groupKey={`preview-${group.index}`}
+                            isTabStop={false}
+                            registerNode={() => undefined}
+                            onFocusKey={() => undefined}
+                            onTabKeyDown={() => undefined}
+                            onOpen={() => undefined}
+                            onClose={() => undefined}
+                            onActivate={() => undefined}
+                            onUngroup={() => undefined}
+                            onDrop={() => undefined}
+                        />
+                    ))}
+                    {projectedTabs.map((tab) =>
+                        renderTab(tab, projectedLabels, true),
+                    )}
+                </div>
+            )}
+            {panePreviewSource !== null &&
+                panePreviewBounds !== null &&
+                projectedTarget !== undefined &&
+                createPortal(
+                    <div
+                        data-testid="titlebar-pane-drop-preview"
+                        aria-hidden="true"
+                        className="pointer-events-none fixed z-[999] flex min-w-0 items-center gap-1.5 overflow-hidden rounded-md border-2 border-dashed border-primary bg-sidebar px-3 text-xs font-medium text-foreground opacity-90 shadow-lg"
+                        style={panePreviewBounds}
+                    >
+                        <TabIcon tab={projectedTarget} />
+                        <span className="min-w-0 truncate">
+                            {projectedLabels.get(projectedTarget.key)?.name ??
+                                panePreviewSource.title}
+                        </span>
+                    </div>,
+                    document.body,
+                )}
             <div
                 className={cn(
                     'relative flex min-w-0 shrink',
@@ -1072,7 +1580,7 @@ export function TitlebarTabs({
                             }
                         />
                     ))}
-                    {tabs.map(renderTab)}
+                    {tabs.map((tab) => renderTab(tab))}
                     {dropBefore !== null && dropBefore.key === null && (
                         <span
                             aria-hidden="true"

@@ -7,6 +7,7 @@ pub mod auth;
 pub mod background;
 pub mod chats;
 pub mod cli;
+mod clone_repository;
 pub mod commands;
 pub mod context;
 pub mod credentials;
@@ -15,6 +16,7 @@ pub mod db;
 pub mod formatter;
 pub mod git;
 pub mod git_history;
+mod github_repositories;
 pub mod language_server;
 pub mod language_server_catalog;
 pub mod language_server_config;
@@ -92,6 +94,9 @@ pub fn run() {
             commands::files::workspace_info,
             commands::projects::projects_list,
             commands::projects::projects_add,
+            commands::projects::projects_clone_repository,
+            commands::projects::projects_clone_github_repository,
+            commands::projects::projects_github_repositories,
             commands::projects::projects_remove,
             commands::projects::projects_select,
             commands::projects::project_code_window_open,

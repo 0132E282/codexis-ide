@@ -73,6 +73,8 @@ export function CodeViewer({
     widthBudget,
     onTreeClosedChange,
     onClosePanel,
+    onOpenSeparateWindow,
+    detachedWindow = false,
     alwaysShowEditor = false,
     onAttachFile,
     onMarkedFiles,
@@ -138,6 +140,9 @@ export function CodeViewer({
     widthBudget?: number;
     onTreeClosedChange?: (closed: boolean) => void;
     onClosePanel?: () => void;
+    onOpenSeparateWindow?: () => void;
+    /** The detached code window keeps tree and editor visible at narrow widths. */
+    detachedWindow?: boolean;
     /** The editor column is always there: with no file open it shows an empty state instead of hiding. */
     alwaysShowEditor?: boolean;
     /** Double click on a file of the tree: the chat attaches it (path inside the project). */
@@ -212,7 +217,7 @@ export function CodeViewer({
         setTreeDropTarget(null);
     };
     const { fileWidth, changesWidth, treeWidth } = usePanelWidths(
-        chatCollapsed,
+        chatCollapsed || fillsColumn,
         sizingWidth,
         hasMeasuredWidth,
         treePlacement.placement === 'left' ? 'trailing' : 'leading',
@@ -303,6 +308,8 @@ export function CodeViewer({
         isPreviewTabEnabled: editorOptions.previewTabs,
         isAutoSaveEnabled: editorOptions.autoSave,
     });
+    // Opening a file changes the editor surface without changing its navigation tab.
+    const [treeView, setTreeView] = useState<'files' | 'changes'>('files');
 
     useEffect(() => {
         onFilesReport?.(tabs, previewTab);
@@ -374,6 +381,9 @@ export function CodeViewer({
         }
 
         setView('files');
+        // * A reveal request must expose its target in the tree.
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        setTreeView('files');
         // * The tree opens the parents of a path: a child of the folder opens the folder itself too.
         revealPath(`${revealRequest.path}/-`);
 
@@ -483,6 +493,7 @@ export function CodeViewer({
 
         if (localRoot !== null) {
             setView('changes');
+            setTreeView('changes');
         }
     }
 
@@ -492,6 +503,7 @@ export function CodeViewer({
     } | null>(null);
     const requestCreate = (isFolder: boolean) => {
         setView('files');
+        setTreeView('files');
         setCreateRequest({ isFolder });
     };
 
@@ -686,20 +698,28 @@ export function CodeViewer({
             closed={treeClosed}
             onClosedChange={onTreeClosedChange}
             onClosePanel={onClosePanel}
+            onOpenSeparateWindow={onOpenSeparateWindow}
             createRequest={createRequest}
             sourceName={sourceName}
             treeWidth={treeWidth}
             hasWindowButtons={hasWindowButtons}
-            hasAdjacentPanel={editorVisible}
+            hasAdjacentPanel={editorVisible || (showEmpty && fillsColumn)}
+            showNarrow={detachedWindow}
             repo={repo}
             repos={repos}
             onViewRepo={onViewRepo}
             headerActions={headerActions}
             toolbarInfo={treeToolbarInfo}
             isLocal={localRoot !== null}
-            view={view}
-            onViewChange={setView}
+            view={treeView}
+            onViewChange={(next) => {
+                setTreeView(next);
+                if (next === 'files') {
+                    setView('files');
+                }
+            }}
             changedFileCount={(localChanges.files ?? []).length}
+            localChanges={localChanges}
             filter={filter}
             onFilterChange={setFilter}
             onCollapseAll={collapseAll}
@@ -784,7 +804,8 @@ export function CodeViewer({
                             isFilling ? undefined : { width: fileWidth.width }
                         }
                         className={cn(
-                            '@container relative hidden min-h-0 max-w-full min-w-0 flex-col overflow-hidden lg:flex [&>*]:@max-[10rem]:hidden',
+                            '@container relative min-h-0 max-w-full min-w-0 flex-col overflow-hidden [&>*]:@max-[10rem]:hidden',
+                            detachedWindow ? 'flex' : 'hidden lg:flex',
                             // * With its own width it still gives way when the room is smaller (a group of chats, a wide column): it would spill over the chat otherwise.
                             isFilling ? 'flex-1' : 'shrink',
                             treePlacement.placement !== 'left' && 'border-l',
@@ -941,21 +962,27 @@ export function CodeViewer({
                 {showEmpty && (
                     <section
                         aria-label={t('code_viewer.file_content')}
-                        style={{ width: fileWidth.width }}
+                        style={
+                            fillsColumn ? undefined : { width: fileWidth.width }
+                        }
                         className={cn(
-                            'relative hidden min-h-0 max-w-full shrink-0 flex-col overflow-hidden lg:flex',
+                            'relative min-h-0 min-w-0 max-w-full flex-col overflow-hidden',
+                            detachedWindow ? 'flex' : 'hidden lg:flex',
+                            fillsColumn ? 'flex-1' : 'shrink-0',
                             treePlacement.placement !== 'left' && 'border-l',
                         )}
                     >
-                        <ResizeHandle
-                            label={t('code_viewer.resize_file_panel')}
-                            className={
-                                treePlacement.placement === 'left'
-                                    ? 'right-0 left-auto w-4 translate-x-0'
-                                    : 'w-4 translate-x-0'
-                            }
-                            {...fileWidth.handleProps}
-                        />
+                        {!fillsColumn && (
+                            <ResizeHandle
+                                label={t('code_viewer.resize_file_panel')}
+                                className={
+                                    treePlacement.placement === 'left'
+                                        ? 'right-0 left-auto w-4 translate-x-0'
+                                        : 'w-4 translate-x-0'
+                                }
+                                {...fileWidth.handleProps}
+                            />
+                        )}
                         {(tabsStart !== undefined || tabsEnd !== undefined) && (
                             <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b px-2">
                                 <div className="flex items-center">

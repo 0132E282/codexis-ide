@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import {
+    AlignLeft,
     Bot,
     Check,
     ChevronDown,
+    Columns2,
     GitMerge,
     LoaderCircle,
     MessageSquarePlus,
@@ -28,6 +30,8 @@ import {
     DropdownMenuContent,
     DropdownMenuItem,
     DropdownMenuLabel,
+    DropdownMenuRadioGroup,
+    DropdownMenuRadioItem,
     DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
@@ -92,12 +96,45 @@ function actionError(status: string): string {
     return t('github_pr.action_failed');
 }
 
+function LayoutOptions({
+    mode,
+    onChange,
+}: {
+    mode: 'unified' | 'split';
+    onChange: (mode: 'unified' | 'split') => void;
+}) {
+    return (
+        <>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel>{t('github_pr.diff_layout')}</DropdownMenuLabel>
+            <DropdownMenuRadioGroup
+                value={mode}
+                onValueChange={(value) => {
+                    if (value === 'unified' || value === 'split')
+                        onChange(value);
+                }}
+            >
+                <DropdownMenuRadioItem value="unified">
+                    <AlignLeft aria-hidden="true" />
+                    {t('github_pr.diff_view_unified')}
+                </DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="split">
+                    <Columns2 aria-hidden="true" />
+                    {t('github_pr.diff_view_split')}
+                </DropdownMenuRadioItem>
+            </DropdownMenuRadioGroup>
+        </>
+    );
+}
+
 export function PullRequestActions({
     root,
     number,
     isOpen,
     isMerged,
     showReviewDecisionButtons,
+    diffMode,
+    onDiffModeChange,
     patch,
     canRunAiReview,
     onReviewSubmitted,
@@ -109,6 +146,8 @@ export function PullRequestActions({
     isOpen: boolean;
     isMerged: boolean;
     showReviewDecisionButtons: boolean;
+    diffMode?: 'unified' | 'split';
+    onDiffModeChange: (mode: 'unified' | 'split') => void;
     patch: string;
     canRunAiReview: boolean;
     onReviewSubmitted: () => void;
@@ -271,23 +310,45 @@ export function PullRequestActions({
     if (isMerged) {
         return (
             <div className="flex w-full min-w-0 flex-col items-start gap-2">
-                <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={revertPending}
-                    onClick={() => {
-                        clearMessages();
-                        setRevertOpen(true);
-                    }}
-                >
-                    {revertPending ? (
-                        <Spinner />
-                    ) : (
-                        <RotateCcw aria-hidden="true" />
+                <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={revertPending}
+                        onClick={() => {
+                            clearMessages();
+                            setRevertOpen(true);
+                        }}
+                    >
+                        {revertPending ? (
+                            <Spinner />
+                        ) : (
+                            <RotateCcw aria-hidden="true" />
+                        )}
+                        {t('github_pr.revert_action')}
+                    </Button>
+                    {diffMode !== undefined && (
+                        <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                >
+                                    {t('github_pr.actions')}
+                                    <ChevronDown aria-hidden="true" />
+                                </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end">
+                                <LayoutOptions
+                                    mode={diffMode}
+                                    onChange={onDiffModeChange}
+                                />
+                            </DropdownMenuContent>
+                        </DropdownMenu>
                     )}
-                    {t('github_pr.revert_action')}
-                </Button>
+                </div>
                 {errorMessage && (
                     <p
                         role="alert"
@@ -370,16 +431,25 @@ export function PullRequestActions({
                                 variant="outline"
                                 size="sm"
                                 disabled={
-                                    aiPending || reviewPending || mergePending
+                                    diffMode === undefined &&
+                                    (aiPending || reviewPending || mergePending)
                                 }
-                                aria-label={t('github_pr.more_actions')}
+                                aria-label={t(
+                                    diffMode === undefined
+                                        ? 'github_pr.more_actions'
+                                        : 'github_pr.actions',
+                                )}
                             >
                                 {aiPending ? (
                                     <Spinner />
                                 ) : (
                                     <MoreHorizontal aria-hidden="true" />
                                 )}
-                                {t('github_pr.more_actions')}
+                                {t(
+                                    diffMode === undefined
+                                        ? 'github_pr.more_actions'
+                                        : 'github_pr.actions',
+                                )}
                                 <ChevronDown
                                     aria-hidden="true"
                                     className="size-3.5"
@@ -388,7 +458,12 @@ export function PullRequestActions({
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="w-56">
                             <DropdownMenuItem
-                                disabled={!canRunAiReview || aiPending}
+                                disabled={
+                                    !canRunAiReview ||
+                                    aiPending ||
+                                    reviewPending ||
+                                    mergePending
+                                }
                                 onSelect={() => void generateAiReview()}
                             >
                                 <Bot aria-hidden="true" />
@@ -399,6 +474,9 @@ export function PullRequestActions({
                                 {t('github_pr.submit_review')}
                             </DropdownMenuLabel>
                             <DropdownMenuItem
+                                disabled={
+                                    aiPending || reviewPending || mergePending
+                                }
                                 onSelect={() => openReview('comment')}
                             >
                                 <MessageSquareText aria-hidden="true" />
@@ -408,6 +486,11 @@ export function PullRequestActions({
                                 <>
                                     <DropdownMenuSeparator />
                                     <DropdownMenuItem
+                                        disabled={
+                                            aiPending ||
+                                            reviewPending ||
+                                            mergePending
+                                        }
                                         onSelect={() => {
                                             clearMessages();
                                             setMergeConflict(false);
@@ -418,6 +501,12 @@ export function PullRequestActions({
                                         {t('github_pr.merge_action')}
                                     </DropdownMenuItem>
                                 </>
+                            )}
+                            {diffMode !== undefined && (
+                                <LayoutOptions
+                                    mode={diffMode}
+                                    onChange={onDiffModeChange}
+                                />
                             )}
                         </DropdownMenuContent>
                     </DropdownMenu>

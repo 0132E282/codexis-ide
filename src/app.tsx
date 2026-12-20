@@ -31,7 +31,6 @@ import { OPEN_USAGE_EVENT } from '@/components/shell/chat/builtin-commands';
 import { DialogsHost } from '@/components/shell/dialogs-host';
 import type { SettingsTab } from '@/components/shell/settings-dialog';
 import { Sidebar } from '@/components/shell/sidebar';
-import { SidebarToggle } from '@/components/shell/sidebar-toggle';
 import { UpdateBanner } from '@/components/shell/update-banner';
 import { WorkspacePane } from '@/components/shell/workspace-pane';
 import { useConfirm } from '@/hooks/use-confirm';
@@ -60,6 +59,7 @@ import {
     SPLIT_MAX_PANES,
     layOutEvenly,
     planDrop,
+    planGroupDrop,
     readingOrder,
     removePane,
 } from '@/lib/split-layout';
@@ -491,7 +491,14 @@ export default function App() {
 
     // * The file tree's menu asks for the open folder in a window of its own (a project or the startup folder alike). The pane then hides its code side until that window is closed; `detachedPanes` remembers which panes were hidden this way, so one the person hid with the Files button stays as it was.
     const detachedPanes = useRef(
-        new Map<string, { key: string; root: string | undefined }[]>(),
+        new Map<
+            string,
+            {
+                key: string | null;
+                root: string | undefined;
+                wasFilesHidden: boolean;
+            }[]
+        >(),
     );
     // * The same folders as state, so the chat grid draws again without their files.
     const [detachedRoots, setDetachedRoots] = useState<string[]>([]);
@@ -503,22 +510,34 @@ export default function App() {
                 patchPane: patch,
                 activeKey: key,
                 panes: allPanes,
+                paneStates: states,
             } = windowBridge.current;
             // * On the split screen, every project of the split goes to the one window.
             const splitRoots = splitRootsRef.current;
             const openRoot = splitRoots?.length === 1 ? splitRoots[0] : root;
             const targets =
                 splitRoots !== undefined
-                    ? splitRoots.flatMap((splitRoot) => {
+                    ? splitRoots.map((splitRoot) => {
                           const pane = allPanes.find(
                               (candidate) => candidate.root === splitRoot,
                           );
 
-                          return pane === undefined
-                              ? []
-                              : [{ key: pane.key, root: splitRoot }];
+                          return {
+                              key: pane?.key ?? null,
+                              root: splitRoot,
+                              wasFilesHidden:
+                                  pane === undefined
+                                      ? true
+                                      : (states[pane.key]?.filesHidden ?? true),
+                          };
                       })
-                    : [{ key, root }];
+                    : [
+                          {
+                              key,
+                              root,
+                              wasFilesHidden: states[key]?.filesHidden ?? true,
+                          },
+                      ];
 
             void ide
                 .projectCodeWindowOpen(openRoot, splitRoots)
@@ -537,10 +556,12 @@ export default function App() {
                     ]);
 
                     for (const target of targets) {
-                        patch(target.key, {
-                            filesHidden: true,
-                            chatCollapsed: false,
-                        });
+                        if (target.key !== null) {
+                            patch(target.key, {
+                                filesHidden: true,
+                                chatCollapsed: false,
+                            });
+                        }
                     }
                 })
                 .catch((caught) => toast.error(errorText(caught)));
@@ -558,9 +579,11 @@ export default function App() {
                 );
 
                 for (const target of detached) {
-                    windowBridge.current.patchPane(target.key, {
-                        filesHidden: false,
-                    });
+                    if (target.key !== null) {
+                        windowBridge.current.patchPane(target.key, {
+                            filesHidden: target.wasFilesHidden,
+                        });
+                    }
                 }
             }
         });
@@ -589,6 +612,9 @@ export default function App() {
     const [activeGroup, setActiveGroup] = useState(0);
     const grid = groups[activeGroup] ?? NO_PANES;
     const [splitOpen, setSplitOpen] = useState(false);
+    const [pickedSplitConversation, setPickedSplitConversation] = useState<
+        number | null
+    >(null);
     const splitRestored = useRef(false);
     const groupsRef = useRef<GridMember[][]>([]);
     const activeGroupRef = useRef(0);
@@ -728,7 +754,10 @@ export default function App() {
             }
         });
 
-        if (target === 'new' && panes.length >= 2) {
+        if (
+            (target === 'new' || target >= previous.length) &&
+            panes.length >= 2
+        ) {
             next.push(panes);
             active = next.length - 1;
         }
@@ -826,6 +855,18 @@ export default function App() {
         const tab = tabOfMember(member);
 
         if (tab !== undefined) {
+            if (tab.kind === 'terminal' && tab.root !== activeRoot) {
+                const project = projects.find(
+                    (candidate) => candidate.folders[0] === tab.root,
+                );
+                if (project !== undefined) {
+                    void workspace
+                        .selectProject(project.id)
+                        .then(() => openTabAlone(tab))
+                        .catch((caught) => toast.error(errorText(caught)));
+                    return;
+                }
+            }
             openTabAlone(tab);
         }
     };
@@ -944,7 +985,7 @@ export default function App() {
             return { kind: 'none' };
         }
 
-        const plan = planDrop(panes, first, x, y, append);
+        const plan = planGroupDrop(panes, first, x, y, append);
 
         if (rest.length === 0 || plan.kind === 'full' || plan.kind === 'none') {
             return plan;
@@ -1011,6 +1052,7 @@ export default function App() {
     // * Planned against the panes of the area it was dropped on, as its preview was: the start screen holds none, even while a project's chat waits hidden behind it.
     const dropOnSplit = (drop: SplitDrop) => {
         const { panes } = drop;
+        const target = showGrid ? activeGroupRef.current : 'new';
 
         void chatsOfSource(drop.source, panes)
             .then((chats) =>
@@ -1018,11 +1060,12 @@ export default function App() {
                     planItems(panes, chats, drop.x, drop.y, drop.append),
                 ),
             )
-            .then(applyDropPlan)
+            .then((plan) => applyDropPlan(plan, target))
             .catch((caught) => toast.error(errorText(caught)));
     };
     // * The menu item does what a drop with Option/Alt does: the chat joins an even split with what is on screen.
     const openInSplit = (root: string, conversation: number, title: string) => {
+        const target = showGrid ? activeGroupRef.current : 'new';
         const plan = planDrop(
             panesOnScreen(),
             { workspace: root, conversation, title },
@@ -1038,7 +1081,7 @@ export default function App() {
         }
 
         void withSavedNewChat(plan)
-            .then(applyDropPlan)
+            .then((next) => applyDropPlan(next, target))
             .catch((caught) => toast.error(errorText(caught)));
     };
     const groupIndexOf = (conversation: number | null) =>
@@ -1047,6 +1090,32 @@ export default function App() {
             : groupsRef.current.findIndex((panes) =>
                   panes.some((pane) => pane.conversation === conversation),
               );
+    const replaceSplitChat = (member: GridMember) => {
+        const index = groupIndexOf(member.conversation);
+
+        if (index === -1) {
+            return;
+        }
+
+        void ide
+            .chatNew(member.workspace)
+            .then((conversation) => {
+                persistGroups(
+                    groupsRef.current.map((panes, position) =>
+                        position === index
+                            ? panes.map((pane) =>
+                                  pane.conversation === member.conversation
+                                      ? { ...pane, conversation, title: '' }
+                                      : pane,
+                              )
+                            : panes,
+                    ),
+                    activeGroupRef.current,
+                );
+                refreshConversations(member.workspace);
+            })
+            .catch((caught) => toast.error(errorText(caught)));
+    };
     const closeSplitPane = (conversation: number) => {
         const index = groupIndexOf(conversation);
 
@@ -1103,12 +1172,59 @@ export default function App() {
         setUsageOpen(false);
         setGitWorkspaceOpen(false);
 
-        if (showGrid && activeRoot !== null && grid.length < SPLIT_MAX_PANES) {
+        if (showGrid && activeRoot !== null) {
             const root = activeRoot;
+            const target =
+                grid.find(
+                    (member) =>
+                        member.workspace === root &&
+                        member.conversation === pickedSplitConversation &&
+                        !isTabPane(member.conversation),
+                ) ??
+                grid.find(
+                    (member) =>
+                        member.workspace === root &&
+                        !isTabPane(member.conversation),
+                );
 
+            if (target === undefined) {
+                if (grid.length >= SPLIT_MAX_PANES) {
+                    toast.error(t('chat_split.full'));
+                    return;
+                }
+                void ide
+                    .chatNew(root)
+                    .then((conversation) => {
+                        openInSplit(root, conversation, '');
+                        setPickedSplitConversation(conversation);
+                    })
+                    .catch((caught) => toast.error(errorText(caught)));
+                return;
+            }
             void ide
                 .chatNew(root)
-                .then((conversation) => openInSplit(root, conversation, ''))
+                .then((conversation) => {
+                    const current = gridRef.current;
+                    if (!current.some((member) => member === target)) {
+                        return;
+                    }
+                    if (
+                        current.some(
+                            (member) => member.conversation === conversation,
+                        )
+                    ) {
+                        setPickedSplitConversation(conversation);
+                        return;
+                    }
+                    saveSplit(
+                        current.map((member) =>
+                            member === target
+                                ? { ...member, conversation, title: '' }
+                                : member,
+                        ),
+                    );
+                    setPickedSplitConversation(conversation);
+                })
                 .catch((caught) => toast.error(errorText(caught)));
 
             return;
@@ -1179,18 +1295,63 @@ export default function App() {
 
         setSplitOpen(true);
     };
-    const closeGroup = (index = activeGroupRef.current) => {
-        const panes = groupsRef.current[index] ?? NO_PANES;
-        const [first] = readingOrder(panes);
-        const wasShown = showGrid && index === activeGroupRef.current;
+    const closeGroup = async (index = activeGroupRef.current) => {
+        const members = groupsRef.current[index] ?? NO_PANES;
+        if (members.length === 0) return;
+        const tabs = members.map(tabOfGroupMember);
+        if (tabs.some((tab) => tab.kind === 'file')) {
+            toast.warning(t('titlebar_tabs.close_group_file_blocked'));
+            return;
+        }
+        const terminals = tabs.filter((tab) => tab.kind === 'terminal');
+        if (
+            terminals.length > 0 &&
+            !(await confirmTab({
+                title: t('titlebar_tabs.close_group_confirm_title'),
+                description: t(
+                    'titlebar_tabs.close_group_confirm_description',
+                    { count: terminals.length },
+                ),
+                action: t('titlebar_tabs.close_group_confirm_action'),
+            }))
+        )
+            return;
 
-        saveSplit([], index, false);
-
+        // * The group may have changed while its confirmation dialog was open.
+        const currentIndex = groupsRef.current.findIndex(
+            (candidate) =>
+                candidate.length === members.length &&
+                members.every((member) =>
+                    candidate.some(
+                        (entry) =>
+                            entry.conversation === member.conversation &&
+                            entry.workspace === member.workspace,
+                    ),
+                ),
+        );
+        if (currentIndex === -1) return;
+        const wasShown = showGrid && currentIndex === activeGroupRef.current;
+        const closedKeys = new Set(
+            tabs.map((tab) => `${tab.root}\n${tab.key}`),
+        );
+        const fallback = stripTabs.find(
+            (tab) =>
+                !closedKeys.has(`${tab.root}\n${tab.key}`) &&
+                groupIndexOf(paneOfTab(tab)) === -1,
+        );
+        saveSplit([], currentIndex, false);
+        for (const tab of tabs) {
+            removeTab(tab.root, tab.key);
+        }
         if (wasShown) {
-            setSplitOpen(false);
-
-            if (first !== undefined) {
-                openPaneAlone(first);
+            setPickedSplitConversation(null);
+            if (groupsRef.current.length > 0) {
+                setSplitOpen(true);
+            } else if (fallback !== undefined) {
+                openTabAlone(fallback);
+            } else {
+                setSplitOpen(false);
+                setHomeVisible(true);
             }
         }
     };
@@ -1268,21 +1429,22 @@ export default function App() {
             return;
         }
 
-        const key = addTerminalTab(activeRoot);
+        addTerminalTab(activeRoot);
 
         closeOverlays();
 
-        if (showGrid && grid.length < SPLIT_MAX_PANES) {
-            const title = t('titlebar_tabs.terminal_title', {
-                number: Number(key.replace(/\D/g, '')),
-            });
-
-            openInSplit(activeRoot, paneIdOfTab(activeRoot, key), title);
-
+        setSplitOpen(false);
+    };
+    const startNewChatTab = () => {
+        if (activeRoot === null) {
+            startNewChat();
             return;
         }
-
-        setSplitOpen(false);
+        const root = activeRoot;
+        void ide
+            .chatNew(root)
+            .then((conversation) => openChatAlone(root, conversation))
+            .catch((caught) => toast.error(errorText(caught)));
     };
     // * The narrow layout's Terminal button: the project's first terminal, or a new one.
     const showTerminal = () => {
@@ -1295,6 +1457,10 @@ export default function App() {
         }
     };
     const closeWorkbenchTab = async (tab: WorkbenchTab) => {
+        if (tab.kind === 'file' && gridHas(paneOfTab(tab))) {
+            toast.warning(t('titlebar_tabs.close_group_file_blocked'));
+            return;
+        }
         if (
             tab.kind === 'terminal' &&
             !(await confirmTab({
@@ -1558,9 +1724,6 @@ export default function App() {
         );
     }
 
-    const sidebarToggle = (
-        <SidebarToggle collapsed={sidebarCollapsed} onToggle={toggleSidebar} />
-    );
     const appTitlebar = (
         <header
             data-testid="app-titlebar"
@@ -1590,7 +1753,6 @@ export default function App() {
                     aria-hidden="true"
                     className="mx-1 h-5 w-px shrink-0 bg-sidebar-border"
                 />
-                {sidebarToggle}
             </div>
             {/* * The tabs of the open project fill the titlebar: chats, terminals and files, then "+". */}
             <div
@@ -1618,12 +1780,59 @@ export default function App() {
                         activeRoot !== null && moveTab(activeRoot, key, before)
                     }
                     onNewTerminal={newTerminalTab}
-                    onNewChat={startNewChat}
+                    onNewChat={startNewChatTab}
                     onOpenPanel={openPanel}
                     onOpenGroup={(index) => openGroup(index)}
-                    onCloseGroup={(index) => closeGroup(index)}
+                    onCloseGroup={(index) => void closeGroup(index)}
                     onDropOnGroup={dropOnGroup}
-                    onDropOnStrip={(source) => {
+                    onDropOnStrip={(source, projectChat) => {
+                        if (source.kind === 'project') {
+                            const lookup =
+                                projectChat ??
+                                ide
+                                    .chatList(source.root)
+                                    .then((conversations) => {
+                                        const latest = conversations[0];
+                                        return latest === undefined
+                                            ? null
+                                            : {
+                                                  workspace: source.root,
+                                                  conversation: latest.id,
+                                                  title: latest.title,
+                                              };
+                                    });
+                            void lookup
+                                .then(
+                                    async (chat) =>
+                                        chat ?? {
+                                            workspace: source.root,
+                                            conversation: await ide.chatNew(
+                                                source.root,
+                                            ),
+                                            title: '',
+                                        },
+                                )
+                                .then((chat) => {
+                                    if (
+                                        groupIndexOf(chat.conversation) !== -1
+                                    ) {
+                                        closeSplitPane(chat.conversation);
+                                    }
+                                    ensureChatTab(
+                                        chat.workspace,
+                                        chat.conversation,
+                                        chat.title,
+                                    );
+                                    openChatAlone(
+                                        chat.workspace,
+                                        chat.conversation,
+                                    );
+                                })
+                                .catch((caught) =>
+                                    toast.error(errorText(caught)),
+                                );
+                            return;
+                        }
                         const chats =
                             source.kind === 'chat'
                                 ? [source.chat]
@@ -1631,9 +1840,15 @@ export default function App() {
                                   ? source.chats
                                   : [];
 
-                        chats.forEach((chat) =>
+                        const grouped = chats.filter(
+                            (chat) => groupIndexOf(chat.conversation) !== -1,
+                        );
+                        grouped.forEach((chat) =>
                             closeSplitPane(chat.conversation),
                         );
+                        if (grouped[0] !== undefined) {
+                            openPaneAlone(fullPane(grouped[0]));
+                        }
                     }}
                     onDropOnTab={dropOnTab}
                     onUngroup={(tab) => {
@@ -1646,7 +1861,11 @@ export default function App() {
                 />
             </div>
             {/* * The empty room between the tabs and the actions keeps the window draggable. */}
-            <span data-tauri-drag-region className="min-w-4 flex-1" />
+            <span
+                data-testid="titlebar-drop-space"
+                data-tauri-drag-region
+                className="min-w-4 flex-1"
+            />
             {activeRoot !== null && projectTabs.addedLines > 0 && (
                 <button
                     type="button"
@@ -1790,6 +2009,11 @@ export default function App() {
                         >
                             <Sidebar
                                 projects={projects}
+                                hideConversations={
+                                    gitWorkspaceOpen &&
+                                    settingsTab === null &&
+                                    !usageOpen
+                                }
                                 activeId={activeId}
                                 startupName={
                                     workspace.startupHidden
@@ -1819,12 +2043,64 @@ export default function App() {
                                         : void workspace.removeProject(id)
                                 }
                                 conversations={workspace.conversations}
-                                currentConversation={activeState.conversation}
+                                currentConversation={
+                                    showGrid
+                                        ? (grid.find(
+                                              (member) =>
+                                                  member.conversation ===
+                                                  pickedSplitConversation,
+                                          )?.conversation ??
+                                          grid[0]?.conversation ??
+                                          null)
+                                        : activeState.conversation
+                                }
                                 onOpenConversation={(id) => {
                                     setSettingsTab(null);
                                     setUsageOpen(false);
                                     setGitWorkspaceOpen(false);
                                     setHomeVisible(false);
+                                    const groupIndex = groupIndexOf(id);
+                                    if (groupIndex !== -1) {
+                                        openGroup(groupIndex);
+                                        setPickedSplitConversation(id);
+                                        return;
+                                    }
+                                    if (showGrid && activeRoot !== null) {
+                                        const target =
+                                            grid.find(
+                                                (member) =>
+                                                    member.conversation ===
+                                                    pickedSplitConversation,
+                                            ) ??
+                                            grid.find(
+                                                (member) =>
+                                                    member.workspace ===
+                                                    activeRoot,
+                                            ) ??
+                                            grid[0];
+                                        if (target !== undefined) {
+                                            const title =
+                                                workspace.conversations.find(
+                                                    (conversation) =>
+                                                        conversation.id === id,
+                                                )?.title ?? '';
+                                            saveSplit(
+                                                grid.map((member) =>
+                                                    member === target
+                                                        ? {
+                                                              ...member,
+                                                              workspace:
+                                                                  activeRoot,
+                                                              conversation: id,
+                                                              title,
+                                                          }
+                                                        : member,
+                                                ),
+                                            );
+                                            setPickedSplitConversation(id);
+                                            return;
+                                        }
+                                    }
                                     leaveGrid();
                                     // * Picking a chat opens the chat pane too, even when a file had folded it away.
                                     patchPane(activeKey, {
@@ -2022,7 +2298,27 @@ export default function App() {
                                             projects={chatProjects}
                                             onChanged={refreshConversations}
                                             onDropChat={dropOnSplit}
-                                            onClosePane={closeSplitPane}
+                                            onClosePane={(conversation) => {
+                                                const member = grid.find(
+                                                    (pane) =>
+                                                        pane.conversation ===
+                                                        conversation,
+                                                );
+                                                if (member !== undefined) {
+                                                    void closeWorkbenchTab(
+                                                        tabOfGroupMember(
+                                                            member,
+                                                        ),
+                                                    );
+                                                }
+                                            }}
+                                            onReplaceChat={replaceSplitChat}
+                                            onPickPane={
+                                                setPickedSplitConversation
+                                            }
+                                            pickedConversation={
+                                                pickedSplitConversation
+                                            }
                                         />
                                     </div>
                                 )}

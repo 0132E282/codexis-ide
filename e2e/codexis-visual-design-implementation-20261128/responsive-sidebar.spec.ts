@@ -157,9 +157,7 @@ test('mobile home keeps the project sidebar behind the app rail', async ({
     });
 });
 
-test('desktop sidebar still opens and closes beside the app rail', async ({
-    page,
-}) => {
+test('desktop sidebar stays beside the app rail', async ({ page }) => {
     await page.setViewportSize({ width: 985, height: 235 });
     await page.goto('/');
 
@@ -225,7 +223,7 @@ test('desktop sidebar still opens and closes beside the app rail', async ({
     await newTab.click();
     await page.getByTestId('titlebar-panel-files').click();
     await expect(fileToolbar).toBeVisible();
-    // * The tab strip sits in the app titlebar, and the sidebar toggle is only there (not in the file tree's toolbar).
+    // * The tab strip sits in the app titlebar; the sidebar toggle is not shown.
     await expect(titlebar.getByTestId('titlebar-tabs')).toBeVisible();
     await expect(
         fileToolbar.getByRole('button', { name: 'Thu gọn thanh bên' }),
@@ -237,8 +235,9 @@ test('desktop sidebar still opens and closes beside the app rail', async ({
         path: '.agents/storage/codexis-controls-under-project-header-20261128/workspace-985x235.png',
     });
 
-    await titlebar.getByRole('button', { name: 'Thu gọn thanh bên' }).click();
-    await page.getByRole('button', { name: 'Mở thanh bên' }).last().click();
+    await expect(
+        titlebar.getByRole('button', { name: 'Thu gọn thanh bên' }),
+    ).toHaveCount(0);
 
     await expect
         .poll(async () => {
@@ -319,20 +318,33 @@ test('workspace frame wraps sidebar and main below the titlebar', async ({
     });
 });
 
-test('keeps sidebar toggle only in the app titlebar', async ({ page }) => {
+test('keeps the titlebar free of the sidebar toggle and can reopen a folded sidebar', async ({
+    page,
+}) => {
     await page.setViewportSize({ width: 1858, height: 1041 });
+    await page.addInitScript(() =>
+        localStorage.setItem('ide.width.sidebar', '1'),
+    );
     await page.goto('/');
 
     const titlebar = page.getByTestId('app-titlebar');
     const chatHeader = page.getByTestId('chat-panel-header');
 
-    await titlebar.getByRole('button', { name: 'Thu gọn thanh bên' }).click();
     await expect(
         titlebar.getByRole('button', { name: 'Mở thanh bên' }),
-    ).toBeVisible();
+    ).toHaveCount(0);
+    await expect(
+        titlebar.getByRole('button', { name: 'Thu gọn thanh bên' }),
+    ).toHaveCount(0);
     await expect(
         chatHeader.getByRole('button', { name: 'Mở thanh bên' }),
     ).toHaveCount(0);
+    await page.getByRole('button', { name: 'Trang chủ' }).click();
+    const sidebar = page.locator('aside[aria-label="Thanh bên"]');
+    await expect(sidebar).toBeVisible();
+    await expect
+        .poll(async () => (await sidebar.locator('../..').boundingBox())?.width)
+        .toBeGreaterThan(200);
     await page.screenshot({
         path: '.agents/storage/codexis-header-sidebar-toggle-20261128/workspace-after.png',
     });
@@ -509,7 +521,7 @@ test('compact window keeps the focused chat and responsive workspace tabs', asyn
     await expect(titlebar).toContainText('Codexis IDE');
     await expect(
         titlebar.getByRole('button', { name: 'Thu gọn thanh bên' }),
-    ).toBeVisible();
+    ).toHaveCount(0);
     await expect(projectHeader).toHaveCount(0);
     await expect(workspaceTabs).toBeVisible();
     await expect(chatHeader).toBeVisible();

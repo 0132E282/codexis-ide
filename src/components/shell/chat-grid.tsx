@@ -15,6 +15,7 @@ import type { ContextUsage } from '@/components/shell/context-panel';
 import { RailPopup } from '@/components/shell/rail-popup';
 import { SessionRail } from '@/components/shell/session-rail';
 import { ChatPanel } from '@/components/shell/chat-panel';
+import { OPEN_PROJECT_WINDOW_EVENT } from '@/lib/project-window';
 import { SplitDropTarget } from '@/components/shell/split-drop-target';
 import { SplitGutters } from '@/components/shell/split-gutters';
 import { askAssistant } from '@/components/shell/workspace-pane';
@@ -39,6 +40,8 @@ import { cn } from '@/lib/utils';
 const ignore = () => undefined;
 const CHAT_CELL_MIN_WIDTH = 288;
 const FILES_MIN_WIDTH = 320;
+const NARROW_FILES_MIN_WIDTH = 120;
+const NARROW_CHAT_SHARE = 0.6;
 const CHAT_PANE_MIN_HEIGHT = 160;
 const CHAT_PANE_KEYBOARD_STEP = 16;
 
@@ -81,6 +84,9 @@ export function ChatGrid({
     onChanged,
     onDropChat,
     onClosePane,
+    onReplaceChat,
+    onPickPane,
+    pickedConversation,
 }: {
     members: GridMember[];
     projects: { root: string; name: string }[];
@@ -95,6 +101,9 @@ export function ChatGrid({
     onChanged: (root: string) => void;
     onDropChat: (drop: SplitDrop) => void;
     onClosePane: (conversation: number) => void;
+    onReplaceChat: (member: GridMember) => void;
+    onPickPane: (conversation: number) => void;
+    pickedConversation: number | null;
 }) {
     const [chatSelections, setChatSelections] = useState<
         Record<number, AgentSelection>
@@ -313,46 +322,64 @@ export function ChatGrid({
         current.handle.setAttribute('aria-valuenow', String(Math.round(next)));
     };
     const filesColumn = useRef<HTMLDivElement>(null);
+    const chatColumns = Math.max(
+        1,
+        ...members.map((member) => SPLIT_COLUMNS / member.tile.columnSpan),
+    );
+    // * Reserve the full chat minimum when it fits. On a narrow window keep
+    // at least 60% for the chats and let the file panel shrink below 320px.
+    const chatReserve = Math.min(
+        chatColumns * CHAT_CELL_MIN_WIDTH,
+        areaWidth * NARROW_CHAT_SHARE,
+    );
+    const filesRoom = Math.max(0, Math.floor(areaWidth - chatReserve));
+    const minFilesWidth =
+        filesRoom >= FILES_MIN_WIDTH
+            ? FILES_MIN_WIDTH
+            : Math.min(
+                  filesRoom,
+                  Math.max(NARROW_FILES_MIN_WIDTH, Math.floor(areaWidth * 0.2)),
+              );
     const filesWidth = useResizableWidth(
         'ide.width.grid-files',
         720,
-        320,
-        window.innerWidth,
+        minFilesWidth,
+        () => filesRoom,
         'x',
         filesOnLeft ? 'trailing' : 'leading',
-        filesColumn,
     );
     const key = members
         .map((member) => `${member.workspace}:${member.conversation}`)
         .sort()
         .join(',');
     // * Stable objects: a new one would make a chat reload its conversation.
-    const opened = useMemo(
-        () =>
-            new Map(
-                members.map((member) => [
-                    member.conversation,
-                    { id: member.conversation, n: 1 },
-                ]),
-            ),
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-        [key],
-    );
+    const [openedState, setOpenedState] = useState<{
+        key: string;
+        entries: Map<number, { id: number; n: number }>;
+    }>({ key: '', entries: new Map() });
+    let opened = openedState.entries;
+    if (openedState.key !== key) {
+        const next = new Map<number, { id: number; n: number }>();
+        for (const member of members) {
+            next.set(
+                member.conversation,
+                openedState.entries.get(member.conversation) ?? {
+                    id: member.conversation,
+                    n: 1,
+                },
+            );
+        }
+        opened = next;
+        setOpenedState({ key, entries: next });
+    }
     const picked =
+        members.find((member) => member.conversation === pickedConversation) ??
         members.find((member) => member.conversation === pickedId) ??
         members.find((member) => !isTabPane(member.conversation)) ??
         members[0];
     const codeDetached =
         picked !== undefined && codeDetachedRoots.includes(picked.workspace);
     const editorVisible = editorOpen && !codeDetached;
-    const chatColumns = Math.max(
-        1,
-        ...members.map((member) => SPLIT_COLUMNS / member.tile.columnSpan),
-    );
-    const filesRoom = Math.max(
-        FILES_MIN_WIDTH,
-        areaWidth - chatColumns * CHAT_CELL_MIN_WIDTH,
-    );
     const shownFilesWidth = Math.min(filesWidth.width, filesRoom);
 
     const openTreeButton = (Icon: typeof PanelRightOpen) => (
@@ -432,9 +459,10 @@ export function ChatGrid({
                                                   alignSelf: 'start',
                                               }),
                                     }}
-                                    onPointerDownCapture={() =>
-                                        setPickedId(member.conversation)
-                                    }
+                                    onPointerDownCapture={() => {
+                                        setPickedId(member.conversation);
+                                        onPickPane(member.conversation);
+                                    }}
                                     className={cn(
                                         'flex min-h-0 min-w-0 flex-col overflow-hidden bg-background ring-1 ring-inset ring-border transition-shadow duration-150 ease-out motion-reduce:transition-none',
                                         member.conversation ===
@@ -558,11 +586,10 @@ export function ChatGrid({
                                             })
                                         }
                                         data-testid="chat-split-pane-header"
-                                        className="flex h-9 shrink-0 cursor-grab items-center gap-1 border-b border-sidebar-border bg-sidebar/40 px-2 active:cursor-grabbing"
+                                        className="flex h-9 shrink-0 cursor-grab items-center gap-1 border-b border-sidebar-border bg-sidebar/40 px-2 select-none active:cursor-grabbing"
                                     >
                                         {isTopLeft &&
                                             treeClosed &&
-                                            !editorVisible &&
                                             filesOnLeft &&
                                             openTreeButton(PanelLeftOpen)}
                                         <GripVertical
@@ -597,7 +624,6 @@ export function ChatGrid({
                                         </span>
                                         {isTopRight &&
                                             treeClosed &&
-                                            !editorVisible &&
                                             !filesOnLeft &&
                                             openTreeButton(PanelRightOpen)}
                                         <span className="flex items-center gap-0.5">
@@ -651,6 +677,9 @@ export function ChatGrid({
                                             <ChatPanel
                                                 root={member.workspace}
                                                 onOpenTerminal={onNewTerminal}
+                                                onReplaceChat={() =>
+                                                    onReplaceChat(member)
+                                                }
                                                 onOpenChanges={
                                                     codeDetached
                                                         ? undefined
@@ -785,7 +814,7 @@ export function ChatGrid({
                         />
                     </SplitDropTarget>
                 </div>
-                {picked !== undefined && !codeDetached && (
+                {picked !== undefined && (
                     <div
                         ref={filesColumn}
                         role={editorVisible ? 'complementary' : undefined}
@@ -802,6 +831,7 @@ export function ChatGrid({
                         }
                         className={cn(
                             'flex min-h-0 min-w-0',
+                            codeDetached && 'hidden',
                             editorVisible
                                 ? cn(
                                       'absolute inset-y-0 z-20 max-w-full bg-background shadow-lg',
@@ -824,28 +854,18 @@ export function ChatGrid({
                                 aria-valuenow={Math.round(shownFilesWidth)}
                             />
                         )}
-                        {editorVisible && treeClosed && (
-                            <div
-                                className={cn(
-                                    'flex w-10 shrink-0 justify-center pt-2',
-                                    filesOnLeft
-                                        ? 'order-first border-r'
-                                        : 'order-last border-l',
-                                )}
-                            >
-                                {openTreeButton(
-                                    filesOnLeft
-                                        ? PanelLeftOpen
-                                        : PanelRightOpen,
-                                )}
-                            </div>
-                        )}
                         <CodeViewer
                             key={picked.workspace}
                             openRequest={openRequest}
                             changesRequest={changesRequest}
                             treePlacement={treePlacement}
                             treeClosed={treeClosed}
+                            onClosePanel={() => setTreeClosed(true)}
+                            onOpenSeparateWindow={() =>
+                                window.dispatchEvent(
+                                    new Event(OPEN_PROJECT_WINDOW_EVENT),
+                                )
+                            }
                             fillsColumn
                             hasWindowButtons={false}
                             treeToolbarInfo={

@@ -85,9 +85,14 @@ const READ_COMMANDS = [
     'session_rail_github_pull_request_discussion',
 ];
 
-async function openApp(page: Page, scenario: ListScenario) {
+async function openApp(
+    page: Page,
+    scenario: ListScenario,
+    pullRequests = FIXTURE_PULL_REQUESTS,
+    currentBranch = 'main',
+) {
     await page.addInitScript(
-        ({ listScenario, pullRequests, root }) => {
+        ({ listScenario, pullRequests, root, currentBranch }) => {
             localStorage.setItem('codexis.onboarding.completed', 'true');
             localStorage.setItem('codexis.language', 'en');
 
@@ -131,6 +136,12 @@ async function openApp(page: Page, scenario: ListScenario) {
                     git: true,
                     current: 'main',
                     local: ['main'],
+                    remotes: [],
+                },
+                git_branches_info: {
+                    git: true,
+                    current: currentBranch,
+                    local: [currentBranch],
                     remotes: [],
                 },
                 git_log: [],
@@ -234,7 +245,8 @@ async function openApp(page: Page, scenario: ListScenario) {
         },
         {
             listScenario: scenario,
-            pullRequests: FIXTURE_PULL_REQUESTS,
+            pullRequests,
+            currentBranch,
             root: ROOT,
         },
     );
@@ -498,3 +510,411 @@ for (const { scenario, message, evidence } of STATE_CASES) {
         }
     });
 }
+
+test('Changes combines review actions and layout in one accessible menu', async ({
+    page,
+}) => {
+    await openApp(page, 'ok');
+    const screen = await openPullRequests(page);
+    await screen.locator('aside ul button').first().click();
+    const preview = screen.locator('article').first();
+    const approve = preview.getByRole('button', {
+        name: 'Approve',
+        exact: true,
+    });
+    const request = preview.getByRole('button', {
+        name: 'Request changes',
+        exact: true,
+    });
+    const actions = preview.getByRole('button', {
+        name: 'Actions',
+        exact: true,
+    });
+    await expect(approve).toBeVisible();
+    await expect(
+        preview.getByRole('button', { name: 'Layout', exact: true }),
+    ).toHaveCount(0);
+    await expect(
+        preview.getByRole('button', { name: 'More actions', exact: true }),
+    ).toHaveCount(0);
+    await approve.click();
+    await expect(
+        page.getByRole('dialog', { name: 'Submit review' }),
+    ).toBeVisible();
+    await page.keyboard.press('Escape');
+    await request.click();
+    await expect(
+        page.getByRole('dialog', { name: 'Submit review' }),
+    ).toBeVisible();
+    await page.keyboard.press('Escape');
+    await actions.click();
+    await expect(
+        page.getByRole('menuitem', { name: 'Review comment', exact: true }),
+    ).toBeVisible();
+    await expect(
+        page.getByRole('menuitem', { name: 'AI review' }),
+    ).toBeVisible();
+    await page.getByRole('menu').evaluate((menu) => {
+        menu.getAnimations().forEach((animation) => animation.finish());
+    });
+    await page.screenshot({
+        path: '.agents/storage/pr-actions-menu/after.png',
+    });
+    await page.getByRole('menuitem', { name: 'Review comment' }).click();
+    await expect(
+        page.getByRole('dialog', { name: 'Submit review' }),
+    ).toBeVisible();
+    await page.keyboard.press('Escape');
+    await actions.click();
+    await expect(
+        page.getByRole('menuitemradio', { name: 'Unified' }),
+    ).toHaveAttribute('aria-checked', 'true');
+    await page.getByRole('menuitemradio', { name: 'Split' }).click();
+    await actions.click();
+    await expect(
+        page.getByRole('menuitemradio', { name: 'Split' }),
+    ).toHaveAttribute('aria-checked', 'true');
+    await page.getByRole('menuitemradio', { name: 'Unified' }).click();
+    await actions.click();
+    await expect(
+        page.getByRole('menuitemradio', { name: 'Unified' }),
+    ).toHaveAttribute('aria-checked', 'true');
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({ width: 760, height: 900 });
+    for (const button of [approve, request, actions]) {
+        await expect(button).toBeVisible();
+        const box = await button.boundingBox();
+        expect(box).not.toBeNull();
+        expect(box!.x).toBeGreaterThanOrEqual(0);
+        expect(box!.x + box!.width).toBeLessThanOrEqual(760);
+    }
+});
+
+test('merged pull requests keep revert and layout controls', async ({
+    page,
+}) => {
+    await openApp(page, 'ok');
+    const screen = await openPullRequests(page);
+    await screen.getByRole('button', { name: /^Merged\s*\d+$/ }).click();
+    await screen.locator('aside ul button').first().click();
+    const preview = screen.locator('article').first();
+    await expect(preview.getByRole('button', { name: /Revert/ })).toBeVisible();
+    await preview.getByRole('button', { name: 'Actions', exact: true }).click();
+    await expect(
+        page.getByRole('menuitemradio', { name: 'Unified' }),
+    ).toHaveAttribute('aria-checked', 'true');
+    await page.getByRole('menuitemradio', { name: 'Split' }).click();
+    await preview.getByRole('button', { name: 'Actions', exact: true }).click();
+    await expect(
+        page.getByRole('menuitemradio', { name: 'Split' }),
+    ).toHaveAttribute('aria-checked', 'true');
+});
+
+test('filters pull requests by their source branch without changing the checked-out branch', async ({
+    page,
+}) => {
+    await openApp(page, 'ok');
+    const screen = await openPullRequests(page);
+    const branch = screen.getByRole('combobox', {
+        name: 'Filter by source branch',
+    });
+    await expect(branch).toHaveCount(1);
+    const heading = screen.getByRole('heading', {
+        name: 'Pull Requests',
+        exact: true,
+    });
+    const headingBounds = await heading.boundingBox();
+    const branchBounds = await branch.boundingBox();
+    if (!headingBounds || !branchBounds)
+        throw new Error('Missing header bounds');
+    expect(branchBounds.x).toBeGreaterThanOrEqual(
+        headingBounds.x + headingBounds.width,
+    );
+    expect(
+        Math.abs(
+            branchBounds.y +
+                branchBounds.height / 2 -
+                headingBounds.y -
+                headingBounds.height / 2,
+        ),
+    ).toBeLessThan(2);
+    const rows = screen.locator('aside ul button');
+    await expect(rows).toHaveCount(3);
+    await expect(branch.locator('option')).toHaveCount(7);
+    await branch.selectOption('feature/pull-requests');
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toContainText('Add the Pull Requests screen');
+    await screen.getByRole('button', { name: /^Merged\s*\d+$/ }).click();
+    await expect(rows).toHaveCount(0);
+    await expect(
+        screen.getByText('No pull requests match this source branch.'),
+    ).toBeVisible();
+    await branch.selectOption('fix/terminal-resize');
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toContainText('Fix terminal resize');
+    await branch.selectOption('');
+    await expect(rows).toHaveCount(2);
+    await page.setViewportSize({ width: 600, height: 900 });
+    await expect(branch).toBeVisible();
+    const narrowList = await screen.locator('aside').first().boundingBox();
+    const narrowBranch = await branch.boundingBox();
+    if (!narrowList || !narrowBranch)
+        throw new Error('Missing narrow layout bounds');
+    expect(narrowBranch.x).toBeGreaterThanOrEqual(narrowList.x);
+    expect(narrowBranch.x + narrowBranch.width).toBeLessThanOrEqual(
+        narrowList.x + narrowList.width,
+    );
+    expect(await invokedCommands(page)).not.toContain('git_checkout');
+});
+
+test('pull request list resize is capped and leaves space for the preview', async ({
+    page,
+}) => {
+    await openApp(page, 'ok');
+    const screen = await openPullRequests(page);
+    await screen.locator('aside ul button').first().click();
+    const list = screen.locator('aside').first();
+    const separator = screen.getByRole('separator', {
+        name: 'Resize pull requests list',
+    });
+    const handle = await separator.boundingBox();
+    if (handle === null) throw new Error('Missing resize handle');
+    await page.mouse.move(
+        handle.x + handle.width / 2,
+        handle.y + handle.height / 2,
+    );
+    await page.mouse.down();
+    await page.mouse.move(handle.x + 900, handle.y + handle.height / 2, {
+        steps: 15,
+    });
+    await page.mouse.up();
+    await expect
+        .poll(async () => (await list.boundingBox())?.width)
+        .toBeLessThanOrEqual(360);
+    const full = await screen.boundingBox();
+    const wide = await list.boundingBox();
+    if (!full || !wide) throw new Error('Missing layout bounds');
+    expect(full.width - wide.width).toBeGreaterThanOrEqual(320);
+    const wideHandle = await separator.boundingBox();
+    if (!wideHandle) throw new Error('Missing resize handle');
+    await page.mouse.move(
+        wideHandle.x + wideHandle.width / 2,
+        wideHandle.y + wideHandle.height / 2,
+    );
+    await page.mouse.down();
+    await page.mouse.move(1, wideHandle.y + wideHandle.height / 2, {
+        steps: 15,
+    });
+    await page.mouse.up();
+    await expect.poll(async () => (await list.boundingBox())?.width).toBe(280);
+    const narrowHandle = await separator.boundingBox();
+    if (!narrowHandle) throw new Error('Missing resize handle');
+    await page.mouse.move(
+        narrowHandle.x + narrowHandle.width / 2,
+        narrowHandle.y + narrowHandle.height / 2,
+    );
+    await page.mouse.down();
+    await page.mouse.move(
+        narrowHandle.x + 900,
+        narrowHandle.y + narrowHandle.height / 2,
+        { steps: 15 },
+    );
+    await page.mouse.up();
+    await expect.poll(async () => (await list.boundingBox())?.width).toBe(360);
+    await page.screenshot({
+        path: '.agents/storage/pr-branch-header/after.png',
+    });
+    await page.setViewportSize({ width: 900, height: 900 });
+    await expect
+        .poll(async () => {
+            const area = await screen.boundingBox();
+            const panel = await list.boundingBox();
+            return area && panel ? area.width - panel.width : 0;
+        })
+        .toBeGreaterThanOrEqual(319);
+    await expect
+        .poll(async () => (await list.boundingBox())?.width)
+        .toBeLessThanOrEqual(360);
+    await page.setViewportSize({ width: 600, height: 900 });
+    await expect(separator).toBeHidden();
+    await expect
+        .poll(async () => (await list.boundingBox())?.width)
+        .toBeLessThanOrEqual(360);
+});
+
+test('long source branch names are ellipsized while the full name and filtering remain available', async ({
+    page,
+}) => {
+    const branchName =
+        'feature/this-is-a-very-long-branch-name-for-testing-ellipsis';
+    await page.addInitScript(() =>
+        localStorage.setItem('codexis.pull-requests.list-width', '280'),
+    );
+    await openApp(
+        page,
+        'ok',
+        FIXTURE_PULL_REQUESTS.map((pr) =>
+            pr.number === 42 ? { ...pr, headRefName: branchName } : pr,
+        ),
+    );
+    const screen = await openPullRequests(page);
+    const branch = screen.getByRole('combobox', {
+        name: 'Filter by source branch',
+    });
+    await branch.selectOption(branchName);
+    await expect(branch).toHaveAttribute('title', branchName);
+    await expect(branch.locator('option:checked')).toHaveText(branchName);
+    await expect(screen.locator('aside ul button')).toHaveCount(1);
+    await expect(screen.locator('aside ul button').first()).toContainText(
+        'Add the Pull Requests screen',
+    );
+    const styles = await branch.evaluate((element) => {
+        const style = getComputedStyle(element);
+        const canvas = document.createElement('canvas');
+        const context = canvas.getContext('2d');
+        if (!context) throw new Error('No canvas context');
+        context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+        return {
+            overflow: style.overflowX,
+            textOverflow: style.textOverflow,
+            whiteSpace: style.whiteSpace,
+            textWidth: context.measureText(
+                (element as HTMLSelectElement).selectedOptions[0].text,
+            ).width,
+            width: element.clientWidth,
+        };
+    });
+    expect(['hidden', 'clip']).toContain(styles.overflow);
+    expect(styles.textOverflow).toBe('ellipsis');
+    expect(styles.whiteSpace).toBe('nowrap');
+    expect(styles.textWidth).toBeGreaterThan(styles.width);
+    const list = await screen.locator('aside').first().boundingBox();
+    const select = await branch.boundingBox();
+    const heading = await screen
+        .getByRole('heading', { name: 'Pull Requests', exact: true })
+        .boundingBox();
+    if (!list || !select || !heading) throw new Error('Missing header bounds');
+    expect(list.width).toBe(280);
+    expect(select.x + select.width).toBeLessThanOrEqual(list.x + list.width);
+    expect(heading.x + heading.width).toBeLessThanOrEqual(select.x);
+    await page.screenshot({
+        path: '.agents/storage/pr-branch-ellipsis/after.png',
+    });
+    expect(await invokedCommands(page)).not.toContain('git_checkout');
+});
+
+test('the repository link in the empty preview uses the neutral text color', async ({
+    page,
+}) => {
+    await openApp(page, 'ok');
+    const screen = await openPullRequests(page);
+    const links = screen.getByRole('link', { name: 'octo/startup' });
+    await expect(links).toHaveCount(2);
+    const sidebarLink = links.first();
+    const previewLink = links.last();
+    await expect(previewLink).toHaveAttribute(
+        'href',
+        'https://github.com/octo/startup',
+    );
+    expect(
+        await previewLink.evaluate(
+            (element) => getComputedStyle(element).color,
+        ),
+    ).toBe(
+        await sidebarLink.evaluate(
+            (element) => getComputedStyle(element).color,
+        ),
+    );
+    await page.screenshot({
+        path: '.agents/storage/pr-repo-link-neutral/after.png',
+    });
+});
+
+test('current source branch is listed first and marked without changing the filter', async ({
+    page,
+}) => {
+    await openApp(page, 'ok', FIXTURE_PULL_REQUESTS, 'perf/file-tree');
+    const screen = await openPullRequests(page);
+    const select = screen.getByRole('combobox', {
+        name: 'Filter by source branch',
+    });
+    await expect(select.locator('option').nth(1)).toHaveText(
+        '(current) perf/file-tree',
+    );
+    await expect(select).toHaveValue('');
+    await expect(screen.locator('aside ul button')).toHaveCount(3);
+    await select.selectOption('perf/file-tree');
+    await expect(screen.locator('aside ul button')).toHaveCount(1);
+    await expect(screen.locator('aside ul button').first()).toContainText(
+        'Draft: speed up the file tree',
+    );
+    await page.screenshot({
+        path: '.agents/storage/pr-current-branch/after.png',
+    });
+    expect(await invokedCommands(page)).not.toContain('git_checkout');
+});
+
+test('current branch without a pull request can be selected', async ({
+    page,
+}) => {
+    await openApp(page, 'ok');
+    const screen = await openPullRequests(page);
+    const select = screen.getByRole('combobox', {
+        name: 'Filter by source branch',
+    });
+    const currentOption = select.locator('option', {
+        hasText: 'main (current, no PR in list)',
+    });
+    await expect(currentOption).toHaveCount(1);
+    await expect(currentOption).toBeEnabled();
+    await expect(select).toHaveValue('');
+    await expect(screen.locator('aside ul button')).toHaveCount(3);
+    await select.selectOption('main');
+    await expect(select).toHaveValue('main');
+    await expect(screen.locator('aside ul button')).toHaveCount(0);
+    await expect(
+        screen.getByText('No pull requests match this source branch.'),
+    ).toBeVisible();
+    await page.screenshot({
+        path: '.agents/storage/pr-current-select/after.png',
+    });
+    await select.selectOption('');
+    await expect(screen.locator('aside ul button')).toHaveCount(3);
+    expect(await invokedCommands(page)).not.toContain('git_checkout');
+});
+
+test('a failed pull request load does not claim the current branch has no PR', async ({
+    page,
+}) => {
+    await openApp(page, 'failed');
+    const screen = await openPullRequests(page);
+    await expect(
+        screen.getByText('Could not load pull requests from GitHub.'),
+    ).toBeVisible();
+    const select = screen.getByRole('combobox', {
+        name: 'Filter by source branch',
+    });
+    await expect(
+        select.locator('option', { hasText: 'current, no PR' }),
+    ).toHaveCount(0);
+    await expect(select).toBeDisabled();
+});
+
+test('current branch remains selectable when the repository has no pull requests', async ({
+    page,
+}) => {
+    await openApp(page, 'empty');
+    const screen = await openPullRequests(page);
+    const select = screen.getByRole('combobox', {
+        name: 'Filter by source branch',
+    });
+    await expect(
+        select.locator('option', { hasText: 'main (current, no PR in list)' }),
+    ).toBeEnabled();
+    await select.selectOption('main');
+    await expect(select).toHaveValue('main');
+    await expect(
+        screen.getByText('No pull requests match this source branch.'),
+    ).toBeVisible();
+    expect(await invokedCommands(page)).not.toContain('git_checkout');
+});
