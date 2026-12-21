@@ -11,6 +11,32 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::path::PathBuf;
 
+fn native_turns(
+    messages: Vec<crate::cli_transcript::TranscriptMessage>,
+    cli: &str,
+) -> Vec<ChatTurn> {
+    let mut turns: Vec<ChatTurn> = Vec::new();
+    for message in messages {
+        if message.role == "user" {
+            turns.push(ChatTurn {
+                id: format!("native-{}", turns.len()),
+                cli: cli.to_owned(),
+                prompt: message.text,
+                answer: String::new(),
+                error: None,
+                steps: None,
+                context: None,
+            });
+        } else if let Some(turn) = turns.last_mut() {
+            if !turn.answer.is_empty() {
+                turn.answer.push('\n');
+            }
+            turn.answer.push_str(&message.text);
+        }
+    }
+    turns
+}
+
 /// Oldest turns beyond this many per workspace are dropped.
 pub const MAX_TURNS: i64 = 500;
 const MAX_ANSWER_BYTES: usize = 2_000_000;
@@ -313,17 +339,18 @@ impl ChatStore {
         .is_some()
     }
 
-    /// Conversations of `workspace` that have at least one turn, the most recently used first.
+    /// Conversations with a CLI session, the most recently used first.
     ///
     /// # Errors
     /// Fails when the database cannot be read.
     pub fn list(&self, workspace: &str) -> Result<Vec<Conversation>> {
         let read = || -> rusqlite::Result<Vec<Conversation>> {
             let mut statement = self.connection.prepare(
-                "SELECT c.id, c.title, c.updated_at, COUNT(t.id)
-                 FROM conversations c JOIN chat_turns t ON t.conversation = c.id
-                 WHERE c.workspace = ?1
-                 GROUP BY c.id ORDER BY c.updated_at DESC, c.id DESC",
+                "SELECT c.id, c.title, c.updated_at, 0
+                 FROM conversations c
+                 WHERE c.workspace = ?1 AND EXISTS
+                     (SELECT 1 FROM conversation_sessions s WHERE s.conversation = c.id)
+                 ORDER BY c.updated_at DESC, c.id DESC",
             )?;
 
             let rows = statement
@@ -397,7 +424,49 @@ impl ChatStore {
             })
         };
 
-        read().map_err(|_| ChatError::LoadFailed)
+        let mut history = read().map_err(|_| ChatError::LoadFailed)?;
+        // Preserve the richer persisted history when it exists. Native history is
+        // used only for a single mapped session, where ordering is unambiguous.
+        if history.turns.is_empty() && history.sessions.len() == 1 {
+            let (cli, session) = history.sessions.iter().next().unwrap();
+            let (variable, default_dir, subdir, format) = match cli.as_str() {
+                "claude" => (
+                    "CLAUDE_CONFIG_DIR",
+                    ".claude",
+                    "projects",
+                    crate::cli_transcript::TranscriptFormat::Claude,
+                ),
+                "codex" => (
+                    "CODEX_HOME",
+                    ".codex",
+                    "sessions",
+                    crate::cli_transcript::TranscriptFormat::Codex,
+                ),
+                _ => return Ok(history),
+            };
+            let home = std::env::var_os(variable)
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+                .or_else(|| {
+                    std::env::var_os("HOME").map(|home| PathBuf::from(home).join(default_dir))
+                });
+            if let Some(root) = home
+                .map(|home| home.join(subdir))
+                .filter(|root| root.is_dir())
+            {
+                let messages = crate::cli_transcript::read_session_transcript(
+                    &root,
+                    std::path::Path::new(workspace),
+                    session,
+                    format,
+                )
+                .map_err(|_| ChatError::LoadFailed)?;
+                if let Some(messages) = messages {
+                    history.turns = native_turns(messages, cli);
+                }
+            }
+        }
+        Ok(history)
     }
 
     /// The saved steps (JSON) of every turn of `conversation`, oldest first; turns with no steps are left out.
@@ -484,70 +553,8 @@ impl ChatStore {
             return Err(ChatError::Invalid);
         }
 
-        let write = |connection: &mut Connection| -> rusqlite::Result<()> {
-            let transaction = connection.transaction()?;
-            let known: Option<i64> = sql::query_first(
-                &transaction,
-                Query::select()
-                    .column(Alias::new("position"))
-                    .from(Alias::new("chat_turns"))
-                    .and_where(Expr::col(Alias::new("workspace")).eq(workspace))
-                    .and_where(Expr::col(Alias::new("id")).eq(turn.id.as_str())),
-                |row| row.get(0),
-            )?;
-            let position = match known {
-                Some(position) => position,
-                None => transaction.query_row(
-                    "SELECT COALESCE(MAX(position), 0) + 1 FROM chat_turns WHERE workspace = ?1",
-                    [workspace],
-                    |row| row.get(0),
-                )?,
-            };
-
-            // An update keeps the row's place and its conversation.
-            transaction.execute(
-                "INSERT INTO chat_turns (workspace, id, position, cli, prompt, answer, error, conversation, steps, context)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
-                 ON CONFLICT (workspace, id) DO UPDATE SET
-                     cli = excluded.cli,
-                     prompt = excluded.prompt,
-                     answer = excluded.answer,
-                     error = excluded.error,
-                     steps = excluded.steps,
-                     context = excluded.context",
-                params![
-                    workspace,
-                    turn.id,
-                    position,
-                    turn.cli,
-                    turn.prompt,
-                    turn.answer,
-                    turn.error,
-                    conversation,
-                    turn.steps,
-                    turn.context
-                ],
-            )?;
-            transaction.execute(
-                "UPDATE conversations SET updated_at = CAST(strftime('%s', 'now') AS INTEGER) WHERE id = ?1",
-                [conversation],
-            )?;
-            transaction.execute(
-                "UPDATE conversations SET title = ?2 WHERE id = ?1 AND title = ''",
-                params![conversation, title_of(&turn.prompt)],
-            )?;
-            sql::delete_where(
-                &transaction,
-                "chat_turns",
-                Condition::all()
-                    .add(Expr::col(Alias::new("workspace")).eq(workspace))
-                    .add(Expr::col(Alias::new("position")).lte(position - MAX_TURNS)),
-            )?;
-
-            transaction.commit()
-        };
-
-        write(&mut self.connection).map_err(|_| ChatError::SaveFailed)
+        // Chat content is not persisted to SQLite.
+        Err(ChatError::SaveFailed)
     }
 
     /// Starts a new conversation in `workspace` and returns its id; the previous ones stay in the list. A conversation that has no turn yet is reused instead of piling up empty ones.
@@ -561,7 +568,7 @@ impl ChatStore {
             .connection
             .query_row(
                 "SELECT c.id FROM conversations c
-                 WHERE c.workspace = ?1 AND NOT EXISTS (SELECT 1 FROM chat_turns t WHERE t.conversation = c.id)
+                 WHERE c.workspace = ?1 AND NOT EXISTS (SELECT 1 FROM conversation_sessions s WHERE s.conversation = c.id)
                  ORDER BY c.id DESC LIMIT 1",
                 [workspace],
                 |row| row.get(0),

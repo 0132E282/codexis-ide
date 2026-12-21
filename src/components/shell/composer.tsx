@@ -387,7 +387,7 @@ export const Composer = memo(function Composer({
                 />
                 <div
                     data-focus-input
-                    className="mt-2 flex flex-wrap items-center gap-1"
+                    className="@container mt-2 flex flex-wrap items-center gap-1"
                 >
                     {project === null ? (
                         <ComposerTools busy={busy} onAddFiles={onAddFiles} />
@@ -400,7 +400,7 @@ export const Composer = memo(function Composer({
                         </Inert>
                     )}
                     {toolbarControls}
-                    <span className="ml-auto flex max-w-full min-w-0 flex-wrap items-center justify-end gap-1">
+                    <span className="ml-auto flex max-w-full min-w-0 items-center justify-end gap-1">
                         <ModelMenu
                             busy={busy}
                             cli={cli}

@@ -171,12 +171,12 @@ function AccountPicker({
             </Button>
         );
     return (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="mt-2 flex max-w-full flex-wrap items-center gap-2">
             <select
                 aria-label={t('turn_view.switch_account')}
                 value={selected}
                 onChange={(event) => setSelected(event.target.value)}
-                className="rounded border bg-background p-2 text-sm"
+                className="h-9 min-w-0 max-w-full rounded-md border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
                 <option value="">
                     {t(
@@ -195,6 +195,7 @@ function AccountPicker({
             <Button
                 type="button"
                 size="sm"
+                variant="outline"
                 disabled={selected === ''}
                 onClick={() => onSwitchAccount(turn, Number(selected))}
             >

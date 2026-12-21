@@ -71,3 +71,78 @@ pub fn parse_transcript(
 #[cfg(test)]
 #[path = "../tests/unit/cli_transcript.rs"]
 mod tests;
+
+/// Finds a transcript whose metadata identifies both the session and workspace.
+/// `root` is the CLI's projects or sessions directory.
+///
+/// # Errors
+/// Returns an error for unsafe identifiers, ambiguous matches, or unreadable files.
+pub fn read_session_transcript(
+    root: &std::path::Path,
+    workspace: &std::path::Path,
+    session: &str,
+    format: TranscriptFormat,
+) -> Result<Option<Vec<TranscriptMessage>>, Box<dyn std::error::Error>> {
+    use std::fs;
+    if session.is_empty()
+        || !session
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    {
+        return Err("invalid session identifier".into());
+    }
+    let mut directories = vec![root.to_path_buf()];
+    let mut found = None;
+    while let Some(directory) = directories.pop() {
+        for entry in fs::read_dir(directory)? {
+            let entry = entry?;
+            let kind = entry.file_type()?;
+            if kind.is_dir() {
+                directories.push(entry.path());
+                continue;
+            }
+            if !kind.is_file() {
+                continue;
+            }
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            let matches = match format {
+                TranscriptFormat::Claude => name == format!("{session}.jsonl"),
+                TranscriptFormat::Codex => {
+                    name.starts_with("rollout-") && name.ends_with(&format!("-{session}.jsonl"))
+                }
+            };
+            if !matches {
+                continue;
+            }
+            let contents = fs::read_to_string(entry.path())?;
+            let mut verified = false;
+            for line in contents.lines().filter(|line| !line.trim().is_empty()) {
+                let record: Value = serde_json::from_str(line)?;
+                let (id, cwd) = match format {
+                    TranscriptFormat::Claude => {
+                        (record["sessionId"].as_str(), record["cwd"].as_str())
+                    }
+                    TranscriptFormat::Codex if record["type"] == "session_meta" => (
+                        record["payload"]["id"].as_str(),
+                        record["payload"]["cwd"].as_str(),
+                    ),
+                    TranscriptFormat::Codex => continue,
+                };
+                if id == Some(session)
+                    && cwd.is_some_and(|cwd| std::path::Path::new(cwd) == workspace)
+                {
+                    verified = true;
+                    break;
+                }
+            }
+            if verified {
+                if found.is_some() {
+                    return Err("ambiguous session transcript".into());
+                }
+                found = Some(parse_transcript(&contents, format)?);
+            }
+        }
+    }
+    Ok(found)
+}

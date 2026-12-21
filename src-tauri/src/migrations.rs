@@ -14,12 +14,6 @@ pub const CREATE_SETTINGS_TABLE: &str =
     include_str!("../database/migrations/0004_create_settings_table.sql");
 pub const CREATE_USAGE_EVENTS_TABLE: &str =
     include_str!("../database/migrations/0005_create_usage_events_table.sql");
-pub const ADD_ARCHIVED_TO_CHAT_TURNS: &str =
-    include_str!("../database/migrations/0006_add_archived_to_chat_turns.sql");
-pub const ADD_CONVERSATION_TO_CHAT_TURNS: &str =
-    include_str!("../database/migrations/0007_add_conversation_to_chat_turns.sql");
-pub const ADD_STEPS_TO_CHAT_TURNS: &str =
-    include_str!("../database/migrations/0008_add_steps_to_chat_turns.sql");
 pub const ADD_PROFILE_TO_USAGE_EVENTS: &str =
     include_str!("../database/migrations/0009_add_profile_to_usage_events.sql");
 pub const CREATE_CHAT_GRID_TABLE: &str =
@@ -27,10 +21,6 @@ pub const CREATE_CHAT_GRID_TABLE: &str =
 pub const CREATE_ACTIVITY_TABLES: &str =
     include_str!("../database/migrations/0011_create_activity_tables.sql");
 
-pub const ADD_CONVERSATION_INDEX_TO_CHAT_TURNS: &str =
-    include_str!("../database/migrations/0012_add_conversation_index_to_chat_turns.sql");
-pub const ADD_CONTEXT_TO_CHAT_TURNS: &str =
-    include_str!("../database/migrations/0013_add_context_to_chat_turns.sql");
 pub const CREATE_SESSION_LOG_CACHE_TABLES: &str =
     include_str!("../database/migrations/0014_create_session_log_cache_tables.sql");
 

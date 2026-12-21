@@ -2,9 +2,8 @@
 //!
 //! The file may hold environment values, so it is owner-only on Unix. A file that is not a database is moved aside (`*.corrupt`) and replaced by a new one, so the IDE still starts.
 
-use crate::{migrations, sql};
+use crate::migrations;
 use rusqlite::Connection;
-use sea_query::{Alias, Expr, ExprTrait, Order, Query};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -80,13 +79,6 @@ fn prepare(path: &Path) -> rusqlite::Result<Connection> {
 
     connection.execute_batch(migrations::CREATE_CORE_TABLES)?;
     connection.execute_batch(migrations::CREATE_CHAT_GRID_TABLE)?;
-    add_archived_column(&connection)?;
-    add_conversation_column(&connection)?;
-    add_steps_column(&connection)?;
-    add_context_column(&connection)?;
-    connection.execute_batch(migrations::ADD_CONVERSATION_INDEX_TO_CHAT_TURNS)?;
-    group_old_turns(&connection)?;
-
     // The file may hold secrets: owner only.
     #[cfg(unix)]
     {
@@ -98,133 +90,6 @@ fn prepare(path: &Path) -> rusqlite::Result<Connection> {
     Ok(connection)
 }
 
-/// Files made before conversations could be archived lack the column.
-fn add_archived_column(connection: &Connection) -> rusqlite::Result<()> {
-    migrations::apply_if_column_missing(
-        connection,
-        "chat_turns",
-        "archived",
-        migrations::ADD_ARCHIVED_TO_CHAT_TURNS,
-    )
-}
-
-/// Files made before conversations were listed lack the column.
-fn add_conversation_column(connection: &Connection) -> rusqlite::Result<()> {
-    migrations::apply_if_column_missing(
-        connection,
-        "chat_turns",
-        "conversation",
-        migrations::ADD_CONVERSATION_TO_CHAT_TURNS,
-    )
-}
-
-/// Files made before the steps of the AI were kept lack the column.
-fn add_steps_column(connection: &Connection) -> rusqlite::Result<()> {
-    migrations::apply_if_column_missing(
-        connection,
-        "chat_turns",
-        "steps",
-        migrations::ADD_STEPS_TO_CHAT_TURNS,
-    )
-}
-
-/// Files made before the context usage of a turn was kept lack the column.
-fn add_context_column(connection: &Connection) -> rusqlite::Result<()> {
-    migrations::apply_if_column_missing(
-        connection,
-        "chat_turns",
-        "context",
-        migrations::ADD_CONTEXT_TO_CHAT_TURNS,
-    )
-}
-
-/// Turns saved before conversations were listed (conversation 0) are grouped: each workspace's current turns become one conversation (with its CLI session ids), its archived turns another.
-fn group_old_turns(connection: &Connection) -> rusqlite::Result<()> {
-    let groups = sql::query_all(
-        connection,
-        Query::select()
-            .distinct()
-            .columns([Alias::new("workspace"), Alias::new("archived")])
-            .from(Alias::new("chat_turns"))
-            .and_where(Expr::col(Alias::new("conversation")).eq(0_i64)),
-        |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
-    )?;
-
-    for (workspace, archived) in groups {
-        let title: String = if archived == 0 {
-            sql::query_first(
-                connection,
-                Query::select()
-                    .column(Alias::new("prompt"))
-                    .from(Alias::new("chat_turns"))
-                    .and_where(Expr::col(Alias::new("workspace")).eq(workspace.as_str()))
-                    .and_where(Expr::col(Alias::new("archived")).eq(0_i64))
-                    .and_where(Expr::col(Alias::new("conversation")).eq(0_i64))
-                    .order_by(Alias::new("position"), Order::Asc)
-                    .limit(1),
-                |row| row.get::<_, String>(0),
-            )?
-            .map(|prompt| crate::chats::title_of(&prompt))
-            .unwrap_or_default()
-        } else {
-            "Cuộc trò chuyện cũ".to_string()
-        };
-
-        let mut insert = Query::insert();
-
-        insert
-            .into_table(Alias::new("conversations"))
-            .columns([
-                Alias::new("workspace"),
-                Alias::new("title"),
-                Alias::new("updated_at"),
-            ])
-            .values_panic([
-                workspace.as_str().into(),
-                title.into(),
-                Expr::cust_with_values("CAST(strftime('%s', 'now') AS INTEGER) - ?", [archived]),
-            ]);
-        sql::execute(connection, &insert)?;
-
-        let conversation = connection.last_insert_rowid();
-
-        sql::execute(
-            connection,
-            Query::update()
-                .table(Alias::new("chat_turns"))
-                .value(Alias::new("conversation"), conversation)
-                .and_where(Expr::col(Alias::new("workspace")).eq(workspace.as_str()))
-                .and_where(Expr::col(Alias::new("archived")).eq(archived))
-                .and_where(Expr::col(Alias::new("conversation")).eq(0_i64)),
-        )?;
-
-        if archived == 0 {
-            let mut sessions = Query::select();
-
-            sessions
-                .expr(Expr::val(conversation))
-                .columns([Alias::new("cli"), Alias::new("session")])
-                .from(Alias::new("chat_sessions"))
-                .and_where(Expr::col(Alias::new("workspace")).eq(workspace.as_str()));
-
-            let mut copy = Query::insert();
-
-            copy.replace()
-                .into_table(Alias::new("conversation_sessions"))
-                .columns([
-                    Alias::new("conversation"),
-                    Alias::new("cli"),
-                    Alias::new("session"),
-                ])
-                .select_from(sessions)
-                .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
-            sql::execute(connection, &copy)?;
-        }
-    }
-
-    Ok(())
-}
-
 /// Used when the file cannot be opened at all: the IDE keeps working, nothing is kept after it closes.
 pub fn in_memory() -> Connection {
     let connection = Connection::open_in_memory().expect("in-memory database");
@@ -234,13 +99,6 @@ pub fn in_memory() -> Connection {
         .expect("schema");
     connection
         .execute_batch(migrations::CREATE_CHAT_GRID_TABLE)
-        .expect("schema");
-    add_archived_column(&connection).expect("schema");
-    add_conversation_column(&connection).expect("schema");
-    add_steps_column(&connection).expect("schema");
-    add_context_column(&connection).expect("schema");
-    connection
-        .execute_batch(migrations::ADD_CONVERSATION_INDEX_TO_CHAT_TURNS)
         .expect("schema");
 
     connection

@@ -20,6 +20,21 @@ fn turn(id: &str, answer: &str) -> ChatTurn {
 }
 
 #[test]
+fn session_metadata_controls_listing_and_empty_conversation_reuse() {
+    let (_dir, mut store) = store();
+    let first = store.new_conversation("/a").unwrap();
+    assert!(store.list("/a").unwrap().is_empty());
+    assert_eq!(store.new_conversation("/a").unwrap(), first);
+    store.save_session("/a", first, "claude", "sess-1").unwrap();
+    store.save_session("/a", first, "codex", "sess-2").unwrap();
+    assert_eq!(store.list("/a").unwrap().len(), 1);
+    assert!(store.list("/b").unwrap().is_empty());
+    let second = store.new_conversation("/a").unwrap();
+    assert_ne!(first, second);
+    assert_eq!(store.new_conversation("/a").unwrap(), second);
+}
+
+#[test]
 fn turns_and_sessions_survive_a_reopen_and_stay_in_their_conversation() {
     let (dir, mut store) = store();
     let a = store.load("/a", None).unwrap().conversation;
@@ -634,4 +649,23 @@ fn prompts_containing_finds_matching_prompts_of_every_workspace() {
     prompts.sort();
 
     assert_eq!(prompts, vec![other.prompt, pasted.prompt]);
+}
+#[test]
+fn native_history_combines_assistant_fragments_into_turns() {
+    use crate::cli_transcript::TranscriptMessage;
+    let message = |role: &str, text: &str| TranscriptMessage {
+        role: role.to_owned(),
+        text: text.to_owned(),
+    };
+    let turns = super::native_turns(
+        vec![
+            message("user", "question"),
+            message("assistant", "first"),
+            message("assistant", "second"),
+        ],
+        "claude",
+    );
+    assert_eq!(turns.len(), 1);
+    assert_eq!(turns[0].prompt, "question");
+    assert_eq!(turns[0].answer, "first\nsecond");
 }
