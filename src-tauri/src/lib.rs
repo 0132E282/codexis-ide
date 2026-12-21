@@ -7,6 +7,7 @@ pub mod auth;
 pub mod background;
 pub mod chats;
 pub mod cli;
+pub mod cli_transcript;
 mod clone_repository;
 pub mod commands;
 pub mod context;

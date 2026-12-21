@@ -45,6 +45,7 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { useResizableWidth } from '@/hooks/use-resizable-width';
 import { markChatActive } from '@/hooks/use-voice-preferences';
+import { readLimits } from '@/hooks/use-active-limits';
 import { findChoices } from '@/lib/choices-parser';
 import { pickFiles } from '@/lib/ide';
 import { loadChatExtraRoots, saveChatExtraRoots } from '@/lib/chat-extra-roots';
@@ -56,7 +57,11 @@ import type {
     Subagent,
 } from '@/lib/ide';
 import { ideSettings, SETTINGS_SAVED_EVENT } from '@/lib/ide-settings';
+import { ideAuth } from '@/lib/ide-auth';
+import { ideProfiles } from '@/lib/ide-profiles';
+import { SESSION_LABEL, WEEK_LABEL } from '@/lib/limit-usage';
 import { t } from '@/lib/i18n';
+import { getChatSelection, setChatSelection } from '@/lib/workbench-tabs';
 
 const CHAT_MAX_WIDTH = 560;
 const conversationScrollPositions = new Map<string, number>();
@@ -156,14 +161,51 @@ export function ChatPanel({
     onOpenChanges?: () => void;
 }) {
     const [text, setText] = useState('');
+    const [reply, setReply] = useState<{ key: string; text: string } | null>(
+        null,
+    );
     const [focusRequest, setFocusRequest] = useState(0);
     const changesViewer = useContext(ChangesViewerContext);
     const openChanges = onOpenChanges ?? changesViewer?.open;
-    const [cli, setCli] = useState<AgentCli>('claude');
+    const selectionKey = `${root}\u0000${openConversation?.id ?? 'current'}\u0000${newChat}`;
+    const makeSelection = (key: string) => {
+        const saved = getChatSelection(root, openConversation?.id ?? null);
+        return {
+            key,
+            cli: saved?.cli ?? ('claude' as AgentCli),
+            models: saved?.model
+                ? { [saved.cli]: saved.model }
+                : ({} as Partial<Record<AgentCli, string>>),
+        };
+    };
+    const [selectionState, setSelectionState] = useState(() =>
+        makeSelection(selectionKey),
+    );
+    if (selectionState.key !== selectionKey) {
+        setSelectionState(makeSelection(selectionKey));
+    }
+    const { cli, models } = selectionState;
+    const setCli = useStableCallback((next: AgentCli) =>
+        setSelectionState((current) => ({ ...current, cli: next })),
+    );
+    const setModels = useStableCallback(
+        (
+            update: (
+                current: Partial<Record<AgentCli, string>>,
+            ) => Partial<Record<AgentCli, string>>,
+        ) =>
+            setSelectionState((current) => ({
+                ...current,
+                models: update(current.models),
+            })),
+    );
+
     const [ownWorktree, setWorktree] = useState(false);
     const defaultCli = useRef<AgentCli>('claude');
     const defaultWorktree = useRef(false);
-    const restoredConversationCli = useRef(false);
+    const restoredConversationCli = useRef(
+        getChatSelection(root, openConversation?.id ?? null) !== undefined,
+    );
     const userSelectedCli = useRef(false);
     const restoredConversation = useRef(false);
     const userSelectedWorktree = useRef(false);
@@ -207,7 +249,7 @@ export function ChatPanel({
             isInitialLoad = false;
             window.removeEventListener(SETTINGS_SAVED_EVENT, loadDefaultCli);
         };
-    }, []);
+    }, [setCli]);
 
     useEffect(() => {
         let isInitialLoad = true;
@@ -253,7 +295,7 @@ export function ChatPanel({
         seenNewChat.current = newChat;
         resetToDefaults();
     }, [newChat, resetToDefaults]);
-    const [models, setModels] = useState<Partial<Record<AgentCli, string>>>({});
+
     const [ownModes, setModes] = useState(DEFAULT_MODES);
     const [ownAgentTeam, setAgentTeam] = useState(false);
     const [codexReasoningEffort, setCodexReasoningEffort] =
@@ -281,10 +323,10 @@ export function ChatPanel({
         onSelectionChange ?? (() => undefined),
     );
 
-    useEffect(
-        () => reportSelection({ cli, model: selectedModel }),
-        [cli, selectedModel, reportSelection],
-    );
+    useEffect(() => {
+        if (selectionState.key === selectionKey)
+            reportSelection({ cli, model: selectedModel });
+    }, [cli, selectedModel, reportSelection, selectionState.key, selectionKey]);
     const chatId = useId();
     const bottom = useRef<HTMLDivElement>(null);
     const section = useRef<HTMLElement>(null);
@@ -296,7 +338,15 @@ export function ChatPanel({
         'x',
         'trailing',
     );
-    const conversationId = useRef<number | undefined>(undefined);
+    const conversationId = useRef<number | undefined>(openConversation?.id);
+    const pendingSelection = useRef<AgentSelection | null>(null);
+    const identityNewChat = useRef(newChat);
+    useLayoutEffect(() => {
+        pendingSelection.current = null;
+        const isNewChat = identityNewChat.current !== newChat;
+        identityNewChat.current = newChat;
+        conversationId.current = isNewChat ? undefined : openConversation?.id;
+    }, [selectionKey, openConversation?.id, newChat]);
     const getConversationId = useCallback(() => conversationId.current, []);
     const attachmentState = useAttachments(
         root,
@@ -311,6 +361,25 @@ export function ChatPanel({
         openConversation,
         onConversation: (id) => {
             conversationId.current = id ?? undefined;
+            if (id !== null && pendingSelection.current !== null) {
+                const pending = pendingSelection.current;
+                pendingSelection.current = null;
+                setChatSelection(root, id, pending.cli, pending.model);
+                restoredConversationCli.current = true;
+                setCli(pending.cli);
+                setModels(() =>
+                    pending.model ? { [pending.cli]: pending.model } : {},
+                );
+            } else if (openConversation === null && id !== null) {
+                const saved = getChatSelection(root, id);
+                if (saved) {
+                    restoredConversationCli.current = true;
+                    setCli(saved.cli);
+                    setModels(() =>
+                        saved.model ? { [saved.cli]: saved.model } : {},
+                    );
+                }
+            }
             rootsConversation.current = id ?? undefined;
 
             if (id === null) {
@@ -332,11 +401,87 @@ export function ChatPanel({
         onRestoreCli: (restoredCli) => {
             restoredConversationCli.current = true;
             restoredConversation.current = true;
-            setCli(restoredCli);
+            if (!getChatSelection(root, openConversation?.id ?? null))
+                setCli(restoredCli);
         },
         onReset: attachmentState.reset,
     });
     const { turns, busy, context, subagents } = session;
+    const loadedWorkspace = session.workspace.current;
+    const loadedConversation = session.conversation.current;
+    useEffect(() => {
+        if (
+            openConversation !== null ||
+            turns.length > 0 ||
+            busy ||
+            loadedWorkspace === null ||
+            loadedConversation === null ||
+            getChatSelection(root, loadedConversation) !== undefined
+        )
+            return;
+        let active = true;
+        const chooseAvailable = async () => {
+            const settings = await ideSettings.get();
+            const current = settings.defaultCli || 'claude';
+            if (current !== 'claude' && current !== 'codex') return;
+            const alternative = current === 'claude' ? 'codex' : 'claude';
+            const [profiles, statuses] = await Promise.all([
+                ideProfiles.list(),
+                ideAuth.status(),
+            ]);
+            const status = statuses.find(
+                (entry) => entry.provider === alternative,
+            );
+            if (!status?.installed || !status.loggedIn) return;
+            const profileId = (provider: 'claude' | 'codex') =>
+                profiles.find(
+                    (profile) => profile.cli === provider && profile.active,
+                )?.id ?? 0;
+            const [currentLimits, alternativeLimits] = await Promise.all([
+                readLimits(current, profileId(current)),
+                readLimits(alternative, profileId(alternative)),
+            ]);
+            const findLimit = (limits: typeof currentLimits, label: string) =>
+                limits?.find((limit) => limit.label === label)?.percent;
+            const currentSession = findLimit(currentLimits, SESSION_LABEL);
+            const currentWeek = findLimit(currentLimits, WEEK_LABEL);
+            const alternativeSession = findLimit(
+                alternativeLimits,
+                SESSION_LABEL,
+            );
+            const alternativeWeek = findLimit(alternativeLimits, WEEK_LABEL);
+            if (
+                active &&
+                !userSelectedCli.current &&
+                !restoredConversationCli.current &&
+                (currentSession === 100 || currentWeek === 100) &&
+                alternativeSession !== undefined &&
+                alternativeSession >= 0 &&
+                alternativeSession < 100 &&
+                alternativeWeek !== undefined &&
+                alternativeWeek >= 0 &&
+                alternativeWeek < 100
+            ) {
+                setSelectionState((selection) =>
+                    selection.key === selectionKey && selection.cli === current
+                        ? { ...selection, cli: alternative }
+                        : selection,
+                );
+            }
+        };
+        void chooseAvailable().catch(() => undefined);
+        return () => {
+            active = false;
+        };
+    }, [
+        openConversation,
+        selectionKey,
+        turns.length,
+        busy,
+        root,
+        loadedWorkspace,
+        loadedConversation,
+    ]);
     const runningSubagentCount = subagents.filter(
         (agent) => !agent.done,
     ).length;
@@ -394,6 +539,7 @@ export function ChatPanel({
         session,
         onComposerSent: () => {
             setText('');
+            setReply(null);
             attachmentState.clearAfterSend();
         },
     });
@@ -519,24 +665,36 @@ export function ChatPanel({
                 text.trim(),
                 ...attachments.map((attachment) =>
                     attachment.lines === undefined
-                        ? `@${attachment.path}`
+                        ? /\.(png|jpe?g|gif|webp)$/i.test(attachment.path)
+                            ? `![${attachment.name.replace(/[[\]\\]/g, '\\$&')}](${encodeURI(attachment.path).replace(/[()]/g, (character) => (character === '(' ? '%28' : '%29'))})`
+                            : `@${attachment.path}`
                         : `${attachment.path}:${formatLines(attachment.lines)}`,
                 ),
             ]
                 .filter((part) => part !== '')
                 .join('\n'),
+            reply?.key === selectionKey ? reply.text : undefined,
         );
     });
     const chooseModel = useCallback(
         (chosen: AgentCli, model: string | null) => {
             userSelectedCli.current = true;
             setCli(chosen);
+            if (conversationId.current === undefined) {
+                pendingSelection.current = { cli: chosen, model };
+            }
+            setChatSelection(
+                root,
+                conversationId.current ?? null,
+                chosen,
+                model,
+            );
             setModels((all) => ({
                 ...all,
                 [chosen]: model ?? undefined,
             }));
         },
-        [],
+        [root, setCli, setModels],
     );
     const waitingPrompts = useMemo(
         () => waiting.map((item) => item.prompt),
@@ -702,36 +860,52 @@ export function ChatPanel({
         ],
     );
     const composer = (
-        <Composer
-            project={null}
-            onClearProject={clearNoProject}
-            topControls={composerControls}
-            toolbarControls={composerSettings}
-            focusRequest={focusRequest}
-            value={text}
-            onChange={setText}
-            onSubmit={send}
-            busy={busy}
-            onStop={stopTurns}
-            onCommand={runCommand}
-            cli={cli}
-            model={selectedModel}
-            onChoose={chooseModel}
-            codexReasoningEffort={codexReasoningEffort}
-            onCodexReasoningEffortChange={setCodexReasoningEffort}
-            claudeReasoningEffort={claudeReasoningEffort}
-            onClaudeReasoningEffortChange={setClaudeReasoningEffort}
-            onAddFiles={addFiles}
-            attachments={attachments}
-            attachError={attachError}
-            onPasteFiles={attachmentState.pasteFiles}
-            onPastePaths={attachmentState.pastePaths}
-            onPasteReference={attachmentState.pasteReference}
-            onRemoveAttachment={attachmentState.removeAttachment}
-            lastAnswer={lastAnswer}
-            freshAnswer={freshAnswer}
-            popup={popup ?? choicesPopup}
-        />
+        <>
+            {reply?.key === selectionKey && (
+                <div className="mx-4 flex items-center gap-2 rounded border px-3 py-2 text-sm">
+                    <span className="min-w-0 flex-1 truncate">
+                        Trả lời: {reply.text}
+                    </span>
+                    <button
+                        type="button"
+                        aria-label="Hủy trả lời"
+                        onClick={() => setReply(null)}
+                    >
+                        ×
+                    </button>
+                </div>
+            )}
+            <Composer
+                project={null}
+                onClearProject={clearNoProject}
+                topControls={composerControls}
+                toolbarControls={composerSettings}
+                focusRequest={focusRequest}
+                value={text}
+                onChange={setText}
+                onSubmit={send}
+                busy={busy}
+                onStop={stopTurns}
+                onCommand={runCommand}
+                cli={cli}
+                model={selectedModel}
+                onChoose={chooseModel}
+                codexReasoningEffort={codexReasoningEffort}
+                onCodexReasoningEffortChange={setCodexReasoningEffort}
+                claudeReasoningEffort={claudeReasoningEffort}
+                onClaudeReasoningEffortChange={setClaudeReasoningEffort}
+                onAddFiles={addFiles}
+                attachments={attachments}
+                attachError={attachError}
+                onPasteFiles={attachmentState.pasteFiles}
+                onPastePaths={attachmentState.pastePaths}
+                onPasteReference={attachmentState.pasteReference}
+                onRemoveAttachment={attachmentState.removeAttachment}
+                lastAnswer={lastAnswer}
+                freshAnswer={freshAnswer}
+                popup={popup ?? choicesPopup}
+            />
+        </>
     );
 
     const chatHeader = showHeader ? (
@@ -768,6 +942,29 @@ export function ChatPanel({
         <section
             ref={section}
             onFocusCapture={() => markChatActive(chatId)}
+            onKeyDown={(event) => {
+                if (
+                    !event.defaultPrevented &&
+                    busy &&
+                    event.ctrlKey &&
+                    !event.metaKey &&
+                    !event.altKey &&
+                    !event.shiftKey &&
+                    event.key.toLowerCase() === 'c' &&
+                    !window.getSelection()?.toString()
+                ) {
+                    const target = event.target;
+                    if (
+                        target instanceof HTMLInputElement ||
+                        target instanceof HTMLTextAreaElement
+                    ) {
+                        if (target.selectionStart !== target.selectionEnd)
+                            return;
+                    }
+                    event.preventDefault();
+                    stopTurns();
+                }
+            }}
             onPointerDownCapture={() => markChatActive(chatId)}
             aria-label={t('chat_panel.chat_with_ai')}
             style={fill ? undefined : { width: width.width }}
@@ -928,6 +1125,13 @@ export function ChatPanel({
                             viewSubagent={viewSubagent}
                             onLeaveSubagent={onLeaveSubagent}
                             onChoose={choose}
+                            onReply={(replyText) => {
+                                setReply({
+                                    key: selectionKey,
+                                    text: replyText,
+                                });
+                                setFocusRequest((current) => current + 1);
+                            }}
                             choicesInPopup
                             onSwitchAccount={switchAccount}
                             onPermission={answerPermission}

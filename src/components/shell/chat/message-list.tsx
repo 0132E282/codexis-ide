@@ -14,8 +14,9 @@ export const MessageList = forwardRef<
         viewSubagent: string | null;
         onLeaveSubagent: () => void;
         onChoose: (text: string) => void;
+        onReply?: (text: string) => void;
         choicesInPopup?: boolean;
-        onSwitchAccount: (turn: Turn) => void;
+        onSwitchAccount: (turn: Turn, account: number) => void;
         onPermission: (
             turn: Turn,
             request: PermissionRequest,
@@ -31,6 +32,7 @@ export const MessageList = forwardRef<
         viewSubagent,
         onLeaveSubagent,
         onChoose,
+        onReply,
         choicesInPopup = false,
         onSwitchAccount,
         onPermission,
@@ -63,24 +65,47 @@ export const MessageList = forwardRef<
                 ) : (
                     <>
                         {turns.map((turn, index) => (
-                            <TurnView
-                                key={turn.id}
-                                turn={turn}
-                                interactive={
-                                    index === turns.length - 1 && !turn.running
-                                }
-                                followUp={turns[index + 1]?.prompt ?? null}
-                                onChoose={onChoose}
-                                choicesInPopup={choicesInPopup}
-                                onSwitchAccount={onSwitchAccount}
-                                onPermission={onPermission}
-                                projectName={projectName}
-                                waitingSubagentCount={
-                                    index === turns.length - 1
-                                        ? runningSubagentCount
-                                        : 0
-                                }
-                            />
+                            <div key={turn.id}>
+                                <TurnView
+                                    key={turn.id}
+                                    turn={turn}
+                                    interactive={
+                                        index === turns.length - 1 &&
+                                        !turn.running
+                                    }
+                                    followUp={turns[index + 1]?.prompt ?? null}
+                                    onChoose={onChoose}
+                                    choicesInPopup={choicesInPopup}
+                                    onSwitchAccount={onSwitchAccount}
+                                    onPermission={onPermission}
+                                    projectName={projectName}
+                                    waitingSubagentCount={
+                                        index === turns.length - 1
+                                            ? runningSubagentCount
+                                            : 0
+                                    }
+                                />
+                                {onReply && turn.prompt && (
+                                    <button
+                                        type="button"
+                                        className="text-xs text-muted-foreground hover:text-foreground"
+                                        onClick={() => onReply(turn.prompt)}
+                                    >
+                                        Trả lời tin nhắn
+                                    </button>
+                                )}
+                                {onReply && turn.answer && (
+                                    <button
+                                        type="button"
+                                        className="text-xs text-muted-foreground hover:text-foreground"
+                                        onClick={() =>
+                                            onReply(turn.answer || turn.prompt)
+                                        }
+                                    >
+                                        Trả lời
+                                    </button>
+                                )}
+                            </div>
                         ))}
                         {waiting.map((prompt, index) => {
                             const { text, files } = splitPrompt(prompt);

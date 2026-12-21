@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import type { PermissionRequest, Turn } from '@/components/shell/chat/turn';
+import { splitPrompt } from '@/components/shell/chat/turn';
 import {
     mergeWaiting,
     parsePayload,
@@ -22,7 +23,6 @@ import { waitForSession } from '@/components/shell/chat/session-wait';
 import { useStableCallback } from '@/components/shell/chat/use-stable-callback';
 import { errorText, ide, onAgentEvent, onRemoteSend } from '@/lib/ide';
 import { noteAgentFileEdit } from '@/lib/workbench-tabs';
-import { ideAuth } from '@/lib/ide-auth';
 import { ideProfiles } from '@/lib/ide-profiles';
 import { ideUsage } from '@/lib/ide-usage';
 import type {
@@ -36,6 +36,7 @@ import { t, translateError } from '@/lib/i18n';
 
 type Waiting = {
     prompt: string;
+    replyContext?: string;
     cli: AgentCli;
     conversation: number | null;
 };
@@ -50,40 +51,6 @@ const recordUsage = (turn: Turn, model: string | null): Promise<boolean> =>
             error: turn.error,
         })
         .catch(() => false);
-
-const nextAccount = async (
-    finished: Turn,
-    triedAccounts: number[],
-): Promise<number | null> => {
-    if (finished.cli === 'ollama' || finished.cli === 'openclaw') {
-        return null;
-    }
-
-    const all = await ideProfiles.list();
-    const mine = all.filter((profile) => profile.cli === finished.cli);
-    const current = mine.find((profile) => profile.active)?.id;
-    const skipped = [
-        ...triedAccounts,
-        ...(current === undefined ? [] : [current]),
-    ];
-
-    for (const profile of mine) {
-        if (skipped.includes(profile.id)) {
-            continue;
-        }
-
-        const [status, usage] = await Promise.all([
-            ideAuth.statusProfile(finished.cli, profile.id),
-            ideUsage.statsProfile(finished.cli, profile.id),
-        ]);
-
-        if (status.loggedIn && !usage.limitReached) {
-            return profile.id;
-        }
-    }
-
-    return null;
-};
 
 function changeSignature(file: ChangedFile): string {
     return `${file.status}:${file.added}:${file.removed}`;
@@ -165,6 +132,7 @@ export function useAgentTurns({
     const chains = useRef(new Map<string, AgentCli[]>());
     const accountChains = useRef(new Map<string, number[]>());
     const turnModels = useRef(new Map<string, string | null>());
+    const replyContexts = useRef(new Map<string, string>());
     const working = useRef(new Set<string>());
     const queued = useRef<Waiting[]>([]);
     const [waiting, setWaiting] = useState<Waiting[]>([]);
@@ -473,6 +441,7 @@ export function useAgentTurns({
         tried: AgentCli[],
         fromComposer: boolean,
         triedAccounts: number[] = [],
+        replyContext?: string,
     ) => {
         const overlapping = runs.current.size > 0;
 
@@ -481,6 +450,8 @@ export function useAgentTurns({
         }
 
         const id = `run-${Date.now().toString(36)}-${counter.current++}`;
+        if (replyContext !== undefined)
+            replyContexts.current.set(id, replyContext);
         const turn: Turn = {
             id,
             prompt,
@@ -531,10 +502,27 @@ export function useAgentTurns({
 
                 turnModels.current.set(id, model);
 
+                const imagePaths = splitPrompt(prompt)
+                    .files.filter((file) =>
+                        /\.(png|jpe?g|gif|webp)$/i.test(file.path),
+                    )
+                    .map((file) => file.path);
+                const agentPrompt = [
+                    replyContext === undefined
+                        ? ''
+                        : `Ngữ cảnh tin nhắn được trả lời: ${JSON.stringify(replyContext)}`,
+                    prompt,
+                    imagePaths.length === 0
+                        ? ''
+                        : `Đường dẫn tệp ảnh trên máy: ${JSON.stringify(imagePaths)}`,
+                ]
+                    .filter(Boolean)
+                    .join('\n');
+
                 return ide.agentSend(
                     id,
                     target,
-                    prompt,
+                    agentPrompt,
                     session,
                     models[target] ?? null,
                     modes[target] === 'default' ? null : modes[target],
@@ -580,11 +568,20 @@ export function useAgentTurns({
         startTurn(picked, cli, [], false);
     });
 
-    const send = (prompt: string, fromComposer = true) => {
+    const send = (
+        prompt: string,
+        fromComposer = true,
+        replyContext?: string,
+    ) => {
         if (runs.current.size > 0 && working.current.size === 0) {
             keepQueue([
                 ...queued.current,
-                { prompt, cli, conversation: conversation.current },
+                {
+                    prompt,
+                    cli,
+                    conversation: conversation.current,
+                    replyContext,
+                },
             ]);
 
             if (fromComposer) {
@@ -594,7 +591,7 @@ export function useAgentTurns({
             return;
         }
 
-        startTurn(prompt, cli, [], fromComposer);
+        startTurn(prompt, cli, [], fromComposer, [], replyContext);
     };
 
     const flush = () => {
@@ -603,11 +600,21 @@ export function useAgentTurns({
             (runs.current.size === 0 || working.current.size > 0)
         ) {
             const merged = mergeWaiting(queued.current);
+            const contexts = queued.current.flatMap((item) =>
+                item.replyContext === undefined ? [] : [item.replyContext],
+            );
 
             keepQueue([]);
 
             if (merged !== null) {
-                startTurn(merged.prompt, merged.cli, [], true);
+                startTurn(
+                    merged.prompt,
+                    merged.cli,
+                    [],
+                    true,
+                    [],
+                    contexts.length ? contexts.join('\n\n') : undefined,
+                );
             }
         }
     };
@@ -624,11 +631,13 @@ export function useAgentTurns({
         }
     });
 
-    const sendFromComposer = useStableCallback((prompt: string) => {
-        if (prompt !== '') {
-            send(prompt);
-        }
-    });
+    const sendFromComposer = useStableCallback(
+        (prompt: string, replyContext?: string) => {
+            if (prompt !== '') {
+                send(prompt, true, replyContext);
+            }
+        },
+    );
 
     const sendPrompt = useStableCallback((prompt: string) => {
         if (prompt !== '') {
@@ -650,6 +659,13 @@ export function useAgentTurns({
 
     const stopTurns = useStableCallback(() => {
         for (const runId of runs.current.keys()) {
+            const bound = runSessions.current.get(runId);
+            if (
+                bound?.conversation !== conversation ||
+                bound.workspace !== workspace
+            ) {
+                continue;
+            }
             ide.agentStop(runId).catch((caught) =>
                 console.error(errorText(caught)),
             );
@@ -682,44 +698,39 @@ export function useAgentTurns({
         },
     );
 
-    const switchAccount = useStableCallback((finished: Turn) => {
-        if (busy || finished.cli === 'ollama' || finished.cli === 'openclaw') {
-            return;
-        }
-
-        const cli = finished.cli;
-
-        const triedAccounts = accountChains.current.get(finished.id) ?? [];
-
-        void nextAccount(finished, triedAccounts)
-            .then(async (account) => {
-                if (account === null) {
-                    const exhausted = {
-                        ...finished,
-                        error: `${finished.error ?? ''}\n${t('use_agent_turns.no_other_account_has')}`.trim(),
-                    };
-
-                    setTurns((current) =>
-                        current.map((turn) =>
-                            turn.id === finished.id ? exhausted : turn,
-                        ),
+    const switchAccount = useStableCallback(
+        (finished: Turn, account: number) => {
+            if (
+                busy ||
+                finished.cli === 'ollama' ||
+                finished.cli === 'openclaw'
+            )
+                return;
+            const cli = finished.cli;
+            const originalWorkspace = workspace.current;
+            const originalConversation = conversation.current;
+            const triedAccounts = accountChains.current.get(finished.id) ?? [];
+            void ideProfiles
+                .select(cli, account)
+                .then(() => {
+                    if (
+                        workspace.current !== originalWorkspace ||
+                        conversation.current !== originalConversation
+                    )
+                        return;
+                    delete sessions.current[cli];
+                    startTurn(
+                        finished.prompt,
+                        cli,
+                        chains.current.get(finished.id) ?? [],
+                        false,
+                        [...triedAccounts, account],
+                        replyContexts.current.get(finished.id),
                     );
-
-                    return;
-                }
-
-                await ideProfiles.select(cli, account);
-                delete sessions.current[cli];
-                startTurn(
-                    finished.prompt,
-                    cli,
-                    chains.current.get(finished.id) ?? [],
-                    false,
-                    [...triedAccounts, account],
-                );
-            })
-            .catch((caught) => console.error(errorText(caught)));
-    });
+                })
+                .catch((caught) => console.error(errorText(caught)));
+        },
+    );
 
     return {
         waiting,

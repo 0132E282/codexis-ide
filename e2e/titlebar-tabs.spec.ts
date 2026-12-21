@@ -63,6 +63,53 @@ async function openApp(page: Page, width = 1600, hasBeta = false) {
                                 details: [],
                             },
                         ];
+                    case 'profiles_list':
+                        return [
+                            {
+                                id: 0,
+                                cli: 'claude',
+                                name: 'Current',
+                                active: true,
+                            },
+                            {
+                                id: 1,
+                                cli: 'claude',
+                                name: 'Full',
+                                active: false,
+                            },
+                            {
+                                id: 2,
+                                cli: 'claude',
+                                name: 'Available',
+                                active: false,
+                            },
+                            {
+                                id: 3,
+                                cli: 'claude',
+                                name: 'Unknown',
+                                active: false,
+                            },
+                        ];
+                    case 'auth_status_profile':
+                        return {
+                            provider: 'claude',
+                            installed: true,
+                            loggedIn: true,
+                            account: null,
+                            details: [],
+                        };
+                    case 'claude_usage_profile':
+                        return args.profile === 3
+                            ? null
+                            : [
+                                  {
+                                      label: 'week',
+                                      percent: args.profile === 1 ? 100 : 30,
+                                      resets: null,
+                                  },
+                              ];
+                    case 'profile_select':
+                        return [];
                     case 'settings_get':
                         return {
                             language: 'vi',
@@ -516,6 +563,34 @@ test('subagent activity stays visible beside the conversation', async ({
         runId,
     );
     await expect(panel).toContainText('Xong');
+});
+
+test('reveals streamed text progressively', async ({ page }) => {
+    await openApp(page);
+    await openChat(page, 'Chat 1');
+    const composer = page.getByPlaceholder('Nhắn tin cho trợ lý AI');
+    await composer.fill('Test streaming');
+    await composer.press('Enter');
+    await expect
+        .poll(async () => (await commandCalls(page, 'agent_send')).length)
+        .toBe(1);
+    const [{ runId }] = await commandCalls(page, 'agent_send');
+    const response = `${'Streamed response '.repeat(100)}FINALMARKER`;
+    await page.evaluate(
+        ({ run, text }) => {
+            window.__emit('agent-event', { runId: run, kind: 'delta', text });
+        },
+        { run: runId, text: response },
+    );
+    await expect(
+        page.getByText('Streamed response', { exact: false }).first(),
+    ).toBeVisible();
+    await expect(page.getByText('FINALMARKER', { exact: false })).toHaveCount(
+        0,
+    );
+    await expect(
+        page.getByText('FINALMARKER', { exact: false }).first(),
+    ).toBeVisible();
 });
 
 test('a file the agent changes gets an auto tab, and a file tab drags into the right half', async ({
@@ -1135,3 +1210,180 @@ for (const mode of ['single', 'grid', 'grid of two projects'] as const) {
         ).toBeVisible();
     });
 }
+
+test('Ctrl+C stops the active chat while preserving text selection', async ({
+    page,
+}) => {
+    await openApp(page);
+    await openChat(page, 'Chat 1');
+    const composer = page.getByPlaceholder('Nhắn tin cho trợ lý AI');
+    await composer.fill('Kiểm tra dự án');
+    await composer.press('Enter');
+    await expect
+        .poll(async () => (await commandCalls(page, 'agent_send')).length)
+        .toBe(1);
+    await composer.fill('selected text');
+    await composer.selectText();
+    await composer.press('Control+c');
+    expect(await commandCalls(page, 'agent_stop')).toHaveLength(0);
+    await composer.press('ArrowRight');
+    await composer.press('Control+c');
+    await expect
+        .poll(async () => (await commandCalls(page, 'agent_stop')).length)
+        .toBe(1);
+});
+
+test('Ctrl+C stops only the currently focused split conversation', async ({
+    page,
+}) => {
+    await openApp(page);
+    await openChat(page, 'Chat 1');
+    await dragTo(
+        page,
+        sidebarChat(page, 'Chat 2'),
+        page.getByTestId('single-chat-drop-area'),
+        0.92,
+        0.5,
+    );
+    const composers = page
+        .getByTestId('chat-split-pane')
+        .getByPlaceholder('Nhắn tin cho trợ lý AI');
+    await expect(composers).toHaveCount(2);
+    await composers.nth(0).fill('First task');
+    await composers.nth(0).press('Enter');
+    await expect
+        .poll(async () => (await commandCalls(page, 'agent_send')).length)
+        .toBe(1);
+    await composers.nth(1).fill('Second task');
+    await composers.nth(1).press('Enter');
+    await expect
+        .poll(async () => (await commandCalls(page, 'agent_send')).length)
+        .toBe(2);
+    const calls = await commandCalls(page, 'agent_send');
+    await composers.nth(1).press('Control+c');
+    await expect
+        .poll(async () => (await commandCalls(page, 'agent_stop')).length)
+        .toBe(1);
+    const stopped = await commandCalls(page, 'agent_stop');
+    expect(stopped[0].runId).toBe(calls[1].runId);
+    expect(stopped[0].runId).not.toBe(calls[0].runId);
+});
+
+test('reply includes context, allows cancel, and does not cross chats', async ({
+    page,
+}) => {
+    await openApp(page);
+    await openChat(page, 'Chat 1');
+    const composer = page.getByPlaceholder('Nhắn tin cho trợ lý AI');
+    await composer.fill('Tin gốc');
+    await composer.press('Enter');
+    await expect
+        .poll(async () => (await commandCalls(page, 'agent_send')).length)
+        .toBe(1);
+    const [{ runId }] = await commandCalls(page, 'agent_send');
+    await page.evaluate(
+        (id) =>
+            window.__emit('agent-event', {
+                runId: id,
+                kind: 'result',
+                text: '',
+            }),
+        runId,
+    );
+    await expect(
+        page.getByRole('button', { name: 'Trả lời tin nhắn' }),
+    ).toBeVisible();
+    await page.getByRole('button', { name: 'Trả lời tin nhắn' }).click();
+    await expect(page.getByText('Trả lời: Tin gốc')).toBeVisible();
+    await page.getByRole('button', { name: 'Hủy trả lời' }).click();
+    await expect(page.getByText('Trả lời: Tin gốc')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Trả lời tin nhắn' }).click();
+    await openChat(page, 'Chat 2');
+    await expect(page.getByText('Trả lời: Tin gốc')).toHaveCount(0);
+    await openChat(page, 'Chat 1');
+    await composer.fill('Tiếp tục');
+    await composer.press('Enter');
+    await expect
+        .poll(async () =>
+            JSON.stringify((await commandCalls(page, 'agent_send')).at(-1)),
+        )
+        .toContain('Tiếp tục');
+    const sends = await commandCalls(page, 'agent_send');
+    expect(JSON.stringify(sends.at(-1))).toContain('Tin gốc');
+    await expect
+        .poll(async () =>
+            JSON.stringify(await commandCalls(page, 'chat_save_turn')),
+        )
+        .toContain('Tiếp tục');
+    const saves = await commandCalls(page, 'chat_save_turn');
+    expect(JSON.stringify(saves.at(-1))).not.toContain('Tin gốc');
+});
+
+test('chooses an available account explicitly after a usage limit', async ({
+    page,
+}) => {
+    await openApp(page);
+    await openChat(page, 'Chat 1');
+    const composer = page.getByPlaceholder('Nhắn tin cho trợ lý AI');
+    await composer.fill('Test account');
+    await composer.press('Enter');
+    await expect
+        .poll(async () => (await commandCalls(page, 'agent_send')).length)
+        .toBe(1);
+    const [{ runId }] = await commandCalls(page, 'agent_send');
+    await page.evaluate((id) => {
+        window.__emit('agent-event', {
+            runId: id,
+            kind: 'error',
+            text: 'usage limit reached',
+        });
+        window.__emit('agent-event', { runId: id, kind: 'result', text: '' });
+    }, runId);
+    await page.getByRole('button', { name: 'Chuyển tài khoản' }).click();
+    const picker = page.getByRole('combobox', { name: 'Chuyển tài khoản' });
+    await expect(picker).toHaveValue('2');
+    await expect(picker.locator('option')).toHaveCount(4);
+    expect(await commandCalls(page, 'profile_select')).toHaveLength(0);
+    await page.getByRole('button', { name: 'Chuyển tài khoản' }).click();
+    await expect
+        .poll(async () => (await commandCalls(page, 'profile_select')).length)
+        .toBe(1);
+    expect((await commandCalls(page, 'profile_select'))[0].id).toBe(2);
+    await expect
+        .poll(async () => (await commandCalls(page, 'agent_send')).length)
+        .toBe(2);
+});
+
+test('submits image paths as markdown and renders attachments', async ({
+    page,
+}) => {
+    await openApp(page);
+    await openChat(page, 'Chat 1');
+    const composer = page.getByPlaceholder('Nhắn tin cho trợ lý AI');
+    await composer.evaluate((element) => {
+        const clipboardData = new DataTransfer();
+        clipboardData.setData('text/plain', '/tmp/screenshot (test).png');
+        element.dispatchEvent(
+            new ClipboardEvent('paste', {
+                bubbles: true,
+                cancelable: true,
+                clipboardData,
+            }),
+        );
+    });
+    await composer.fill('Inspect image');
+    await composer.press('Enter');
+    await expect
+        .poll(async () => (await commandCalls(page, 'agent_send')).length)
+        .toBe(1);
+    const calls = await commandCalls(page, 'agent_send');
+    const payload = JSON.stringify(calls[0]);
+    expect(payload).toContain(
+        '![screenshot (test).png](/tmp/screenshot%20%28test%29.png)',
+    );
+    expect(payload).toContain('/tmp/screenshot (test).png');
+    expect(payload).not.toContain('data:image');
+    await expect(
+        page.locator('img[alt="screenshot (test).png"]'),
+    ).toBeVisible();
+});

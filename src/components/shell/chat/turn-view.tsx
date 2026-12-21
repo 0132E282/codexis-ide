@@ -1,5 +1,7 @@
 import { CircleX, Repeat, Sparkles } from 'lucide-react';
-import { memo, useMemo } from 'react';
+import { memo, useMemo, useState } from 'react';
+import { ideProfiles } from '@/lib/ide-profiles';
+import { ideAuth } from '@/lib/ide-auth';
 import { Button } from '@/components/ui/button';
 import { Marker, MarkerContent, MarkerIcon } from '@/components/ui/marker';
 import {
@@ -104,6 +106,104 @@ function HighlightedText({ text }: { text: string }) {
         );
 }
 
+function AccountPicker({
+    turn,
+    onSwitchAccount,
+}: {
+    turn: Turn;
+    onSwitchAccount: (turn: Turn, account: number) => void;
+}) {
+    const [open, setOpen] = useState(false);
+    const [accounts, setAccounts] = useState<
+        { id: number; name: string; available: boolean }[]
+    >([]);
+    const [selected, setSelected] = useState('');
+    const [error, setError] = useState(false);
+    const load = async () => {
+        setOpen(true);
+        setError(false);
+        if (turn.cli === 'ollama' || turn.cli === 'openclaw') return;
+        const cli = turn.cli;
+        try {
+            const profiles = (await ideProfiles.list()).filter(
+                (profile) => profile.cli === cli && !profile.active,
+            );
+            const options = await Promise.all(
+                profiles.map(async (profile) => {
+                    const status = await ideAuth.statusProfile(cli, profile.id);
+                    const limits =
+                        cli === 'claude'
+                            ? await ideAuth.claudeUsage(profile.id)
+                            : cli === 'codex'
+                              ? await ideAuth.codexUsage(profile.id)
+                              : null;
+                    return {
+                        id: profile.id,
+                        name: profile.name,
+                        available:
+                            status.installed &&
+                            status.loggedIn &&
+                            limits !== null &&
+                            limits.length > 0 &&
+                            limits.every((limit) => limit.percent < 100),
+                    };
+                }),
+            );
+            setAccounts(options);
+            setSelected(
+                String(options.find((account) => account.available)?.id ?? ''),
+            );
+        } catch (caught) {
+            console.error(caught);
+            setError(true);
+        }
+    };
+    if (!open)
+        return (
+            <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => void load()}
+            >
+                <Repeat aria-hidden="true" />
+                {t('turn_view.switch_account')}
+            </Button>
+        );
+    return (
+        <div className="flex flex-wrap items-center gap-2">
+            <select
+                aria-label={t('turn_view.switch_account')}
+                value={selected}
+                onChange={(event) => setSelected(event.target.value)}
+                className="rounded border bg-background p-2 text-sm"
+            >
+                <option value="">
+                    {t(
+                        error
+                            ? 'turn_view.account_load_error'
+                            : 'turn_view.choose_account',
+                    )}
+                </option>
+                {accounts.map((account) => (
+                    <option key={account.id} value={account.id}>
+                        {account.name}
+                        {account.available ? ' ✓' : ''}
+                    </option>
+                ))}
+            </select>
+            <Button
+                type="button"
+                size="sm"
+                disabled={selected === ''}
+                onClick={() => onSwitchAccount(turn, Number(selected))}
+            >
+                {t('turn_view.switch_account')}
+            </Button>
+        </div>
+    );
+}
+
 export const TurnView = memo(function TurnView({
     turn,
     interactive,
@@ -116,7 +216,7 @@ export const TurnView = memo(function TurnView({
     waitingSubagentCount = 0,
 }: {
     turn: Turn;
-    onSwitchAccount: (turn: Turn) => void;
+    onSwitchAccount: (turn: Turn, account: number) => void;
     onPermission: (
         turn: Turn,
         request: PermissionRequest,
@@ -239,15 +339,7 @@ export const TurnView = memo(function TurnView({
                 </div>
             )}
             {interactive && hitLimit && (
-                <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => onSwitchAccount(turn)}
-                >
-                    <Repeat aria-hidden="true" />
-                    {t('turn_view.switch_account')}
-                </Button>
+                <AccountPicker turn={turn} onSwitchAccount={onSwitchAccount} />
             )}
         </div>
     );

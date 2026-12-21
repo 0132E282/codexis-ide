@@ -590,7 +590,13 @@ impl TurnRequest<'_> {
         let path =
             cli::locate(program).ok_or_else(|| format!("agent.command_missing|{program}"))?;
 
-        cli::command(&path, self.environment)
+        let mut command = cli::command(&path, self.environment);
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            command.process_group(0);
+        }
+        command
             .args(self.cli.turn_args(&self.options))
             .args(
                 self.cli

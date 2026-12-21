@@ -222,7 +222,14 @@ export function ModelMenu({
                 setOpen(nextOpen);
 
                 if (nextOpen) {
-                    setActiveTab(cli);
+                    const currentFavorites = readFavorites();
+                    setFavorites(currentFavorites);
+                    const selectedKey = `${cli}:${model === null || model === 'default' ? 'default' : model}`;
+                    setActiveTab(
+                        currentFavorites.includes(selectedKey)
+                            ? 'favorites'
+                            : cli,
+                    );
                     setQuery('');
                     reloadAntigravity();
                 }

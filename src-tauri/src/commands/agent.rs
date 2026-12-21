@@ -148,7 +148,7 @@ impl TurnRegistry {
     }
 }
 
-/// Ends the process `pid` (and, on Windows, its children).
+/// Ends the turn process and its process group.
 pub(super) fn kill(pid: u32) -> Result<(), String> {
     let pid = pid.to_string();
     let status = if cfg!(windows) {
@@ -156,7 +156,9 @@ pub(super) fn kill(pid: u32) -> Result<(), String> {
             .args(["/PID", &pid, "/T", "/F"])
             .status()
     } else {
-        std::process::Command::new("kill").arg(&pid).status()
+        std::process::Command::new("kill")
+            .args(["-KILL", "--", &format!("-{pid}")])
+            .status()
     };
 
     match status {

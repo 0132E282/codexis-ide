@@ -3,11 +3,23 @@ import type { Locator, Page } from '@playwright/test';
 
 // * Dragging chats and projects onto the main area tiles the screen as macOS does; the backend is stubbed and keeps the saved split in localStorage, so a reload reads it back.
 
-async function openApp(page: Page, withChanges = false, withDeleted = false) {
+async function openApp(
+    page: Page,
+    withChanges = false,
+    withDeleted = false,
+    delayChatLoad = false,
+    quotaScenario: 'available' | 'missing' | 'saved' | 'manual' | null = null,
+) {
     await page.addInitScript(
-        ({ withChanges, withDeleted }) => {
+        ({ withChanges, withDeleted, delayChatLoad, quotaScenario }) => {
             localStorage.setItem('codexis.onboarding.completed', 'true');
             localStorage.setItem('codexis.language', 'vi');
+            if (quotaScenario === 'saved') {
+                localStorage.setItem(
+                    'codexis.chat.selection:["/fixture/alpha",99]',
+                    JSON.stringify({ cli: 'claude', model: 'opus' }),
+                );
+            }
 
             const alpha = '/fixture/alpha';
             const beta = '/fixture/beta';
@@ -29,6 +41,13 @@ async function openApp(page: Page, withChanges = false, withDeleted = false) {
                     .flat()
                     .find((conversation) => conversation.id === id)?.title ??
                 '';
+            let releaseChatLoad: (() => void) | undefined;
+            const chatLoadReady = new Promise<void>((resolve) => {
+                releaseChatLoad = resolve;
+            });
+            Object.assign(window, {
+                __releaseChatLoad: () => releaseChatLoad?.(),
+            });
             let callbackId = 0;
             let activeRoot = alpha;
             const calls: { command: string; args: Record<string, unknown> }[] =
@@ -60,7 +79,51 @@ async function openApp(page: Page, withChanges = false, withDeleted = false) {
                                     account: null,
                                     details: [],
                                 },
+                                ...(quotaScenario
+                                    ? [
+                                          {
+                                              provider: 'codex',
+                                              installed: true,
+                                              loggedIn: true,
+                                              account: null,
+                                              details: [],
+                                          },
+                                      ]
+                                    : []),
                             ];
+                        case 'profiles_list':
+                            return [];
+                        case 'claude_usage_profile':
+                            if (!quotaScenario) return null;
+                            return [
+                                {
+                                    label: 'Current session',
+                                    percent: 0,
+                                    resets: null,
+                                },
+                                {
+                                    label: 'Current week (all models)',
+                                    percent: 100,
+                                    resets: null,
+                                },
+                            ];
+                        case 'codex_usage_profile':
+                            if (!quotaScenario) return null;
+                            if (quotaScenario === 'manual') await chatLoadReady;
+                            return quotaScenario === 'missing'
+                                ? null
+                                : [
+                                      {
+                                          label: 'Current session',
+                                          percent: 10,
+                                          resets: null,
+                                      },
+                                      {
+                                          label: 'Current week (all models)',
+                                          percent: 10,
+                                          resets: null,
+                                      },
+                                  ];
                         case 'settings_get':
                             return { language: 'vi', appearance: 'dark' };
                         case 'workspace_info':
@@ -98,6 +161,7 @@ async function openApp(page: Page, withChanges = false, withDeleted = false) {
                                 turns: 1,
                             }));
                         case 'chat_load':
+                            if (delayChatLoad) await chatLoadReady;
                             return {
                                 workspace: args.root ?? activeRoot,
                                 conversation: args.conversation ?? 99,
@@ -186,7 +250,7 @@ async function openApp(page: Page, withChanges = false, withDeleted = false) {
                 unregisterListener: () => undefined,
             };
         },
-        { withChanges, withDeleted },
+        { withChanges, withDeleted, delayChatLoad, quotaScenario },
     );
     await page.setViewportSize({ width: 1600, height: 900 });
     await page.goto('/');
@@ -1045,4 +1109,203 @@ test('closing the right file tree leaves no strip and can be reopened', async ({
     await grid.getByRole('button', { name: 'Mở cây thư mục' }).first().click();
     await expect(toolbar).toBeVisible();
     await expect(splitPanes(page)).toHaveCount(2);
+});
+
+test('keeps each split chat model when opening another chat', async ({
+    page,
+}) => {
+    await openApp(page);
+    await openChatOne(page);
+    const beta = page
+        .locator('aside[aria-label="Thanh bên"]')
+        .getByRole('button', { name: /^Beta/ });
+    await dragAndDrop(
+        page,
+        beta,
+        page.getByTestId('single-chat-drop-area'),
+        0.95,
+        0.5,
+    );
+    await expect(paneOf(page, 21)).toBeVisible();
+    const picker = paneOf(page, 21).getByRole('button', {
+        name: /Chọn AI và model/i,
+    });
+    await picker.click();
+    await page.getByRole('tab', { name: 'ChatGPT' }).click();
+    await page.getByRole('button', { name: 'GPT-5 Codex ChatGPT' }).click();
+    await expect(picker).toContainText('GPT-5 Codex');
+    await page.getByRole('button', { name: 'Cuộc trò chuyện mới' }).click();
+    await expect(paneOf(page, 77)).toBeVisible();
+    await expect(picker).toContainText('GPT-5 Codex');
+    await page.reload();
+    await expect(
+        paneOf(page, 21).getByRole('button', { name: /Chọn AI và model/i }),
+    ).toContainText('GPT-5 Codex');
+});
+
+for (const scenario of ['available', 'missing', 'saved', 'manual'] as const) {
+    test(`selects an available provider safely: ${scenario}`, async ({
+        page,
+    }) => {
+        await openApp(page, false, false, false, scenario);
+        const picker = page.getByRole('button', { name: /Chọn AI và model/i });
+        if (scenario === 'manual') {
+            await picker.click();
+            await page.getByRole('tab', { name: 'Claude' }).click();
+            await page.getByRole('button', { name: 'Opus 5.5 Claude' }).click();
+            await page.evaluate(() =>
+                (
+                    window as unknown as { __releaseChatLoad: () => void }
+                ).__releaseChatLoad(),
+            );
+        }
+        if (scenario === 'available') {
+            await expect
+                .poll(() =>
+                    page.evaluate(() =>
+                        (
+                            window as unknown as {
+                                __calls: { command: string }[];
+                            }
+                        ).__calls.some(
+                            (call) => call.command === 'codex_usage_profile',
+                        ),
+                    ),
+                )
+                .toBe(true);
+            await picker.click();
+            await expect(
+                page.getByRole('tab', { name: 'ChatGPT' }),
+            ).toHaveAttribute('aria-selected', 'true');
+        } else {
+            await expect
+                .poll(() =>
+                    page.evaluate(() =>
+                        (
+                            window as unknown as {
+                                __calls: { command: string }[];
+                            }
+                        ).__calls.some(
+                            (call) => call.command === 'codex_usage_profile',
+                        ),
+                    ),
+                )
+                .toBe(true);
+            if (scenario === 'manual')
+                await expect(picker).toContainText('Opus');
+            await picker.click();
+            await expect(
+                page.getByRole('tab', { name: 'Claude' }),
+            ).toHaveAttribute('aria-selected', 'true');
+        }
+    });
+}
+
+test('restores each model when switching single chats', async ({ page }) => {
+    await openApp(page);
+    await openChat(page, 'Chat 1');
+    const picker = page.getByRole('button', { name: /Chọn AI và model/i });
+    await picker.click();
+    await page.getByRole('tab', { name: 'ChatGPT' }).click();
+    await page.getByRole('button', { name: 'GPT-5 Codex ChatGPT' }).click();
+    await openChat(page, 'Chat 2');
+    await picker.click();
+    await page.getByRole('tab', { name: 'Claude' }).click();
+    await page.getByRole('button', { name: 'Opus 5.5 Claude' }).click();
+    await openChat(page, 'Chat 1');
+    await expect(picker).toContainText('GPT-5 Codex');
+    await openChat(page, 'Chat 2');
+    await expect(picker).toContainText('Opus 5.5');
+});
+
+test('persists a model selected before the conversation ID arrives', async ({
+    page,
+}) => {
+    await openApp(page, false, false, true);
+    const picker = page.getByRole('button', { name: /Chọn AI và model/i });
+    await picker.click();
+    await page.getByRole('tab', { name: 'ChatGPT' }).click();
+    await page.getByRole('button', { name: 'GPT-5 Codex ChatGPT' }).click();
+    await page.evaluate(() =>
+        (
+            window as unknown as { __releaseChatLoad: () => void }
+        ).__releaseChatLoad(),
+    );
+    await expect
+        .poll(() =>
+            page.evaluate(() =>
+                localStorage.getItem(
+                    'codexis.chat.selection:["/fixture/alpha",99]',
+                ),
+            ),
+        )
+        .toContain('gpt-5-codex');
+    await page.reload();
+    await page.evaluate(() =>
+        (
+            window as unknown as { __releaseChatLoad: () => void }
+        ).__releaseChatLoad(),
+    );
+    await expect(picker).toContainText('GPT-5 Codex');
+});
+
+test('keeps model and reasoning settings accessible in a narrow composer', async ({
+    page,
+}) => {
+    await openApp(page);
+    await openChat(page, 'Chat 1');
+    const picker = page.getByRole('button', { name: /Chọn AI và model/i });
+    const toolbar = picker.locator('xpath=ancestor::div[@data-focus-input][1]');
+    await toolbar.evaluate((element) => {
+        element.style.width = '230px';
+    });
+    await expect(picker).toBeVisible();
+    await toolbar.screenshot({
+        path: '.agents/storage/responsive-chat-toolbar/narrow.png',
+    });
+    await picker.click();
+    await expect(page.getByRole('tab', { name: 'ChatGPT' })).toBeVisible();
+    await page.getByRole('tab', { name: 'ChatGPT' }).click();
+    await page.getByRole('button', { name: 'GPT-5 Codex ChatGPT' }).click();
+    await picker.click();
+    await expect(page.getByRole('slider')).toBeVisible();
+    await page.screenshot({
+        path: '.agents/storage/responsive-chat-toolbar/narrow-menu.png',
+    });
+});
+
+test('opens the selected model favorite tab when appropriate', async ({
+    page,
+}) => {
+    await openApp(page);
+    await openChat(page, 'Chat 1');
+    const picker = page.getByRole('button', { name: /Chọn AI và model/i });
+    await picker.click();
+    await page.getByRole('tab', { name: 'ChatGPT' }).click();
+    await page
+        .getByRole('button', { name: 'Thêm GPT-5 Codex vào mục yêu thích' })
+        .click();
+    await page.getByRole('button', { name: 'GPT-5 Codex ChatGPT' }).click();
+    await picker.click();
+    await expect(page.getByRole('tab', { name: 'Yêu thích' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+    );
+    await page.screenshot({
+        path: '.agents/storage/model-favorites/favorites.png',
+    });
+    await picker.click();
+    await openChat(page, 'Chat 2');
+    await picker.click();
+    await expect(page.getByRole('tab', { name: 'Claude' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+    );
+    await picker.click();
+    await openChat(page, 'Chat 1');
+    await picker.click();
+    await expect(page.getByRole('tab', { name: 'Yêu thích' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+    );
 });

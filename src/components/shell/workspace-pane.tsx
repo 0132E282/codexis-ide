@@ -32,7 +32,6 @@ import { t } from '@/lib/i18n';
 import {
     reportGitChanges,
     reportViewerFiles,
-    setChatSelection,
     takeRestoreFiles,
 } from '@/lib/workbench-tabs';
 
@@ -272,15 +271,6 @@ export function WorkspacePane({
         () => takeRestoreFiles(pane.root),
         [pane.root],
     );
-
-    useEffect(() => {
-        setChatSelection(
-            pane.root,
-            state.conversation,
-            aiSelection.cli,
-            aiSelection.model,
-        );
-    }, [pane.root, state.conversation, aiSelection]);
 
     const toggleRail = () => setRailOpen((open) => !open);
     const sideChatAlone =

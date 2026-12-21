@@ -139,10 +139,6 @@ pub fn find_by_key<T>(
     query_first(connection, &statement, map)
 }
 
-/// The rows of `table` matching `filter`, in ascending `order_column` order (usually `position`).
-///
-/// # Errors
-/// See [`query_all`].
 pub fn list_ordered<T>(
     connection: &Connection,
     table: &str,
@@ -199,10 +195,6 @@ pub fn upsert(
     execute(connection, &statement)
 }
 
-/// Deletes the rows of `table` matching `filter`; returns how many were deleted.
-///
-/// # Errors
-/// Fails when a value cannot be bound or SQLite rejects the statement.
 pub fn delete_where(
     connection: &Connection,
     table: &str,

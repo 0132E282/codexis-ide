@@ -33,7 +33,15 @@ export function splitPrompt(prompt: string) {
     const lines: string[] = [];
 
     for (const line of prompt.split('\n')) {
-        const path = ATTACHMENT_LINE.exec(line)?.[1].trim();
+        const image = /^!\[(?:\\.|[^\]\\])*\]\((\/.+)\)$/.exec(line);
+        let path = ATTACHMENT_LINE.exec(line)?.[1].trim();
+        if (image) {
+            try {
+                path = decodeURI(image[1]);
+            } catch {
+                path = undefined;
+            }
+        }
 
         if (path === undefined) {
             lines.push(line);

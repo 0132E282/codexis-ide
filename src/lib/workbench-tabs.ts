@@ -387,8 +387,49 @@ const lastSelections = new Map<
     { cli: AgentCli; model: string | null }
 >();
 
+const selectionStorageKey = (root: string, conversation: number) =>
+    `codexis.chat.selection:${JSON.stringify([root, conversation])}`;
+
 export function getChatSelection(root: string, conversation: number | null) {
-    return lastSelections.get(`${root}\n${chatTabKey(conversation)}`);
+    const saved = lastSelections.get(`${root}\n${chatTabKey(conversation)}`);
+    if (saved) return saved;
+    if (conversation !== null) {
+        try {
+            const stored: unknown = JSON.parse(
+                localStorage.getItem(selectionStorageKey(root, conversation)) ??
+                    'null',
+            );
+            if (
+                typeof stored === 'object' &&
+                stored !== null &&
+                'cli' in stored &&
+                'model' in stored
+            ) {
+                const { cli, model } = stored as {
+                    cli: unknown;
+                    model: unknown;
+                };
+                if (
+                    [
+                        'claude',
+                        'codex',
+                        'ollama',
+                        'antigravity',
+                        'openclaw',
+                    ].includes(String(cli)) &&
+                    (typeof model === 'string' || model === null)
+                ) {
+                    return { cli: cli as AgentCli, model };
+                }
+            }
+        } catch {
+            // Storage is optional; the in-memory selection remains available.
+        }
+    }
+    const chat = projects[root]?.chats.find(
+        (item) => item.conversation === conversation,
+    );
+    return chat?.cli ? { cli: chat.cli, model: chat.model } : undefined;
 }
 
 /** The composer of a chat picked another AI or model: its tab's label follows. */
@@ -399,6 +440,16 @@ export function setChatSelection(
     model: string | null,
 ) {
     lastSelections.set(`${root}\n${chatTabKey(conversation)}`, { cli, model });
+    if (conversation !== null) {
+        try {
+            localStorage.setItem(
+                selectionStorageKey(root, conversation),
+                JSON.stringify({ cli, model }),
+            );
+        } catch {
+            // The current session still keeps its selection in memory.
+        }
+    }
     update(root, (project) => {
         const key = chatTabKey(conversation);
         const chat = project.chats.find((item) => item.key === key);

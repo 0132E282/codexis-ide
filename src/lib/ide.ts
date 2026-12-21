@@ -34,7 +34,7 @@ export type AgentReasoningEffort = CodexReasoningEffort | ClaudeReasoningEffort;
 export type AgentSelection = { cli: AgentCli; model: string | null };
 /** One step of a turn that is shown live: the AI's words, or a tool call with its result. */
 export type Step =
-    | { kind: 'text'; text: string }
+    | { kind: 'text'; text: string; streaming?: boolean }
     /** In a turn relayed between AIs: the AI whose steps follow. */
     | { kind: 'speaker'; cli: AgentCli }
     | {

@@ -28,6 +28,20 @@ import { CLI_ICONS, CLIS } from '@/components/shell/chat/cli-options';
 import type { AgentCli, ChangedFile, Step } from '@/lib/ide';
 import { cn } from '@/lib/utils';
 import { t } from '@/lib/i18n';
+import { useTypewriter } from '@/hooks/use-typewriter';
+
+function StepText({
+    text,
+    streaming,
+    choices,
+}: {
+    text: string;
+    streaming: boolean;
+    choices: ChoiceHandlers;
+}) {
+    const displayed = useTypewriter(text, streaming);
+    return <MarkdownContent content={displayed} choices={choices} />;
+}
 
 type ToolStep = Extract<Step, { kind: 'tool' }>;
 
@@ -375,8 +389,13 @@ export const TurnSteps = memo(function TurnSteps({
                                     <SpeakerLabel cli={step.cli} />
                                 ) : step.kind === 'text' ? (
                                     <div className="min-w-0 break-words [overflow-wrap:anywhere]">
-                                        <MarkdownContent
-                                            content={step.text}
+                                        <StepText
+                                            text={step.text}
+                                            streaming={
+                                                running &&
+                                                index === steps.length - 1 &&
+                                                step.streaming === true
+                                            }
                                             choices={choices}
                                         />
                                     </div>

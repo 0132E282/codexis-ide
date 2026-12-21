@@ -103,6 +103,8 @@ export const shellChatEnglish: Record<string, string> = {
     'turn_view.allow_the_ai_to': 'Allow the AI to use {tool}?',
     'turn_view.answering': 'Answering',
     'turn_view.deny': 'Deny',
+    'turn_view.choose_account': 'Select account',
+    'turn_view.account_load_error': 'Could not load accounts',
     'turn_view.switch_account': 'Switch account',
     'use_agent_turns.all_ais_in_the':
         'All AIs in the list have hit their usage limit.',

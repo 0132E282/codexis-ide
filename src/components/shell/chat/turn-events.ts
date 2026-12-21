@@ -78,9 +78,10 @@ export function withDelta(turn: Turn, payload: string): Turn {
         steps[steps.length - 1] = {
             kind: 'text',
             text: last.text + payload,
+            streaming: true,
         };
     } else {
-        steps.push({ kind: 'text', text: payload });
+        steps.push({ kind: 'text', text: payload, streaming: true });
     }
 
     return {

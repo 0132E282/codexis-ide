@@ -101,6 +101,8 @@ export const shellChatVietnamese: Record<string, string> = {
     'turn_view.allow_the_ai_to': 'Cho phép AI dùng {tool}?',
     'turn_view.answering': 'Đang trả lời',
     'turn_view.deny': 'Từ chối',
+    'turn_view.choose_account': 'Chọn tài khoản',
+    'turn_view.account_load_error': 'Không tải được tài khoản',
     'turn_view.switch_account': 'Chuyển tài khoản',
     'use_agent_turns.all_ais_in_the':
         'Tất cả AI trong danh sách đã hết hạn mức.',

@@ -152,3 +152,19 @@ fn worktree_mode_also_blocks_the_original_folders() {
         vec!["/a", "/b", "/d", "/c"]
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn stop_ends_the_turn_process_group() {
+    use std::os::unix::process::CommandExt;
+    use std::process::Command;
+
+    let mut child = Command::new("sh")
+        .args(["-c", "sleep 30 & wait"])
+        .process_group(0)
+        .spawn()
+        .expect("spawn test process group");
+    kill(child.id()).expect("stop test process group");
+    let status = child.wait().expect("reap test process");
+    assert!(!status.success());
+}
