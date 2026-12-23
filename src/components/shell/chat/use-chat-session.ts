@@ -10,17 +10,13 @@ import type { ContextUsage } from '@/components/shell/chat/turn-events';
 import { restoreContext, restoreTurns } from '@/components/shell/chat/turn';
 import type { Turn } from '@/components/shell/chat/turn';
 import { ide } from '@/lib/ide';
+import { store } from '@/store';
+import { EMPTY_SNAPSHOT, snapshotPublished } from '@/store/chat-sessions-slice';
+import type { SessionSnapshot } from '@/store/chat-sessions-slice';
 import type { AgentCli, Subagent } from '@/lib/ide';
 
-type SessionSnapshot = {
-    turns: Turn[];
-    subagents: Subagent[];
-    context: ContextUsage | null;
-};
-
 type SharedSession = {
-    snapshot: SessionSnapshot;
-    listeners: Set<() => void>;
+    id: string;
     sessions: MutableRefObject<Partial<Record<AgentCli, string>>>;
     workspace: MutableRefObject<string | null>;
     conversation: MutableRefObject<number | null>;
@@ -33,10 +29,14 @@ const sharedSessions = new Map<string, SharedSession>();
 const sessionKey = (root: string, conversation: number | null) =>
     `${root}\u0000${conversation ?? 'current'}`;
 
+let nextSessionId = 1;
+
+const snapshotOf = (shared: SharedSession) =>
+    store.getState().chatSessions.snapshots[shared.id] ?? EMPTY_SNAPSHOT;
+
 function createSharedSession(conversation: number | null): SharedSession {
     return {
-        snapshot: { turns: [], subagents: [], context: null },
-        listeners: new Set(),
+        id: String(nextSessionId++),
         sessions: { current: {} },
         workspace: { current: null },
         conversation: { current: conversation },
@@ -78,18 +78,8 @@ function aliasSession(
     sharedSessions.set(sessionKey(root, conversation), shared);
 }
 
-const runningListeners = new Set<() => void>();
-
 function publish(shared: SharedSession, snapshot: SessionSnapshot) {
-    shared.snapshot = snapshot;
-
-    for (const listener of shared.listeners) {
-        listener();
-    }
-
-    for (const listener of runningListeners) {
-        listener();
-    }
+    store.dispatch(snapshotPublished({ id: shared.id, snapshot }));
 }
 
 /** A primitive so the store hands React a stable snapshot. */
@@ -97,7 +87,7 @@ function runningRootsKey() {
     const roots = new Set<string>();
 
     for (const [key, shared] of sharedSessions) {
-        if (shared.snapshot.turns.some((turn) => turn.running)) {
+        if (snapshotOf(shared).turns.some((turn) => turn.running)) {
             roots.add(key.slice(0, key.indexOf('\u0000')));
         }
     }
@@ -105,15 +95,9 @@ function runningRootsKey() {
     return [...roots].sort().join('\n');
 }
 
-const subscribeRunning = (listener: () => void) => {
-    runningListeners.add(listener);
-
-    return () => void runningListeners.delete(listener);
-};
-
 export function useRunningRoots(): ReadonlySet<string> {
     const key = useSyncExternalStore(
-        subscribeRunning,
+        store.subscribe,
         runningRootsKey,
         runningRootsKey,
     );
@@ -162,22 +146,18 @@ export function useChatSession({
 
     const shared = selected.current.shared;
     const snapshot = useSyncExternalStore(
-        (listener) => {
-            shared.listeners.add(listener);
-
-            return () => shared.listeners.delete(listener);
-        },
-        () => shared.snapshot,
-        () => shared.snapshot,
+        store.subscribe,
+        () => snapshotOf(shared),
+        () => snapshotOf(shared),
     );
     const { turns, subagents, context } = snapshot;
     const setTurns: Dispatch<SetStateAction<Turn[]>> = useCallback(
         (change) =>
             publish(shared, {
-                ...shared.snapshot,
+                ...snapshotOf(shared),
                 turns:
                     typeof change === 'function'
-                        ? change(shared.snapshot.turns)
+                        ? change(snapshotOf(shared).turns)
                         : change,
             }),
         [shared],
@@ -186,10 +166,10 @@ export function useChatSession({
         useCallback(
             (change) =>
                 publish(shared, {
-                    ...shared.snapshot,
+                    ...snapshotOf(shared),
                     context:
                         typeof change === 'function'
-                            ? change(shared.snapshot.context)
+                            ? change(snapshotOf(shared).context)
                             : change,
                 }),
             [shared],
@@ -197,10 +177,10 @@ export function useChatSession({
     const setSubagents: Dispatch<SetStateAction<Subagent[]>> = useCallback(
         (change) =>
             publish(shared, {
-                ...shared.snapshot,
+                ...snapshotOf(shared),
                 subagents:
                     typeof change === 'function'
-                        ? change(shared.snapshot.subagents)
+                        ? change(snapshotOf(shared).subagents)
                         : change,
             }),
         [shared],

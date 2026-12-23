@@ -1,8 +1,10 @@
 import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
+import { Provider } from 'react-redux';
 import { Toaster } from 'sonner';
 import './index.css';
 import App from './app';
+import { store } from '@/store';
 import { setLanguage, useLanguage } from '@/lib/i18n';
 import { setEditorTypography, setMarkdownStyle } from '@/lib/editor-typography';
 import { ideCustomThemes } from '@/lib/ide-custom-themes';
@@ -107,6 +109,8 @@ function Root() {
 
 createRoot(document.getElementById('root')!).render(
     <StrictMode>
-        <Root />
+        <Provider store={store}>
+            <Root />
+        </Provider>
     </StrictMode>,
 );

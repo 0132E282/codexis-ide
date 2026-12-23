@@ -1,20 +1,9 @@
 import type { PointerEvent as ReactPointerEvent } from 'react';
-import type { SplitChat } from '@/lib/split-layout';
+import { store } from '@/store';
+import { splitDragChanged } from '@/store/split-drag-slice';
+import type { SplitDragSource, SplitDragState } from '@/store/split-drag-slice';
 
-/** What is dragged towards the split screen: a chat or a titlebar tab (from the sidebar, a pane header or the tab strip; a terminal or file tab has a negative pane id), several tabs picked together, or a project of the sidebar. */
-export type SplitDragSource =
-    | { kind: 'chat'; chat: SplitChat }
-    | { kind: 'tabs'; chats: SplitChat[]; label: string }
-    | { kind: 'project'; root: string; name: string };
-
-/** The drag in progress: where the pointer is, whether Option/Alt is held, and `isDropped` on the moment it is let go. */
-export type SplitDragState = {
-    source: SplitDragSource;
-    x: number;
-    y: number;
-    altKey: boolean;
-    isDropped: boolean;
-};
+export type { SplitDragSource, SplitDragState };
 
 // * Pixels the pointer moves before a press becomes a drag, so a click still opens the chat.
 const DRAG_THRESHOLD = 6;
@@ -22,23 +11,24 @@ const INTERACTIVE =
     'button, a, input, textarea, select, [role="button"], [role="menuitem"], [role="combobox"]';
 
 // * The drag is followed with pointer events, not HTML5 drag and drop: Tauri's native file drop (used by the file tree) takes the webview's drag events on macOS, so dragover and drop never reach the page there.
-let current: SplitDragState | null = null;
-const listeners = new Set<() => void>();
-
 const publish = (next: SplitDragState | null) => {
-    current = next;
-    listeners.forEach((listener) => listener());
+    store.dispatch(splitDragChanged(next));
 };
+
+export const getSplitDrag = () => store.getState().splitDrag.current;
 
 export const subscribeSplitDrag = (listener: () => void) => {
-    listeners.add(listener);
+    let previous = getSplitDrag();
 
-    return () => {
-        listeners.delete(listener);
-    };
+    return store.subscribe(() => {
+        const next = getSplitDrag();
+
+        if (next !== previous) {
+            previous = next;
+            listener();
+        }
+    });
 };
-
-export const getSplitDrag = () => current;
 
 /** The label that follows the pointer while dragging. */
 function createGhost(source: SplitDragSource) {

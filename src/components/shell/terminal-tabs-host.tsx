@@ -3,11 +3,11 @@ import { createPortal } from 'react-dom';
 import { ShellTerminal } from '@/components/ai-chat/activity-terminal';
 import { ideSettings, SETTINGS_SAVED_EVENT } from '@/lib/ide-settings';
 import { paneIdOfTab, useAllTerminalTabs } from '@/lib/workbench-tabs';
+import { store } from '@/store';
+import { terminalForgotten, terminalStarted } from '@/store/ui-slice';
 
 // * Each terminal renders once into its own node that views adopt; moving the node never unmounts xterm or the shell.
 const hosts = new Map<string, HTMLDivElement>();
-let started = new Set<string>();
-const listeners = new Set<() => void>();
 
 const idOf = (root: string, key: string) => `${root}\n${key}`;
 
@@ -24,19 +24,8 @@ function hostOf(id: string) {
 }
 
 function start(id: string) {
-    if (!started.has(id)) {
-        started = new Set(started).add(id);
-        listeners.forEach((listener) => listener());
-    }
+    store.dispatch(terminalStarted(id));
 }
-
-const subscribe = (listener: () => void) => {
-    listeners.add(listener);
-
-    return () => {
-        listeners.delete(listener);
-    };
-};
 
 export function TerminalSlot({
     root,
@@ -98,7 +87,10 @@ const ignoreEnded = () => undefined;
 
 export function TerminalTabsHost() {
     const terminals = useAllTerminalTabs();
-    const shown = useSyncExternalStore(subscribe, () => started);
+    const shown = useSyncExternalStore(
+        store.subscribe,
+        () => store.getState().ui.startedTerminals,
+    );
     const fontSize = useTerminalFontSize();
 
     useEffect(() => {
@@ -110,7 +102,7 @@ export function TerminalTabsHost() {
             if (!live.has(id)) {
                 hosts.get(id)?.remove();
                 hosts.delete(id);
-                started.delete(id);
+                store.dispatch(terminalForgotten(id));
             }
         }
     }, [terminals]);
@@ -118,7 +110,7 @@ export function TerminalTabsHost() {
     return terminals.flatMap((terminal) => {
         const id = idOf(terminal.root, terminal.key);
 
-        return shown.has(id)
+        return shown.includes(id)
             ? [
                   createPortal(
                       <ShellTerminal

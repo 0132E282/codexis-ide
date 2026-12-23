@@ -13,12 +13,10 @@ import {
     DropdownMenuItem,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import type { ChatConversation, Subagent } from '@/lib/ide';
+import type { ChatConversation } from '@/lib/ide';
 import { beginSplitDrag } from '@/lib/split-drag';
 import { cn } from '@/lib/utils';
 import { t } from '@/lib/i18n';
-
-const NO_SUBAGENTS: Subagent[] = [];
 
 export const SidebarConversationItem = memo(function SidebarConversationItem({
     conversation,
@@ -27,8 +25,6 @@ export const SidebarConversationItem = memo(function SidebarConversationItem({
     onOpenConversation,
     onDeleteConversation,
     onOpenInSplit,
-    subagents = NO_SUBAGENTS,
-    onOpenSubagent,
 }: {
     conversation: ChatConversation;
     isCurrent: boolean;
@@ -36,8 +32,6 @@ export const SidebarConversationItem = memo(function SidebarConversationItem({
     onOpenConversation: (id: number) => void;
     onDeleteConversation: (id: number) => void;
     onOpenInSplit: (root: string, conversation: number, title: string) => void;
-    subagents?: Subagent[];
-    onOpenSubagent: (id: string) => void;
 }) {
     const canSplit = activeRoot !== null;
     const openInSplit = () => {
@@ -121,33 +115,6 @@ export const SidebarConversationItem = memo(function SidebarConversationItem({
                     </ContextMenuItem>
                 </ContextMenuContent>
             </ContextMenu>
-            {subagents.length > 0 && (
-                <ul className="mt-0.5 ml-4 space-y-0.5 border-l border-sidebar-border pl-1.5">
-                    {subagents.map((subagent) => (
-                        <li key={subagent.id}>
-                            <button
-                                type="button"
-                                title={subagent.label}
-                                onClick={() => onOpenSubagent(subagent.id)}
-                                className="flex w-full items-center gap-1.5 rounded-sm px-2 py-1 text-left text-xs text-muted-foreground transition-colors duration-150 hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none"
-                            >
-                                <span
-                                    aria-hidden="true"
-                                    className={cn(
-                                        'size-1.5 shrink-0 rounded-full',
-                                        subagent.done
-                                            ? 'bg-muted-foreground/50'
-                                            : 'animate-pulse bg-primary',
-                                    )}
-                                />
-                                <span className="truncate">
-                                    {subagent.label}
-                                </span>
-                            </button>
-                        </li>
-                    ))}
-                </ul>
-            )}
         </li>
     );
 });

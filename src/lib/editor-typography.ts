@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { defaultChatSettings } from '@/lib/ide-settings';
+import { store } from '@/store';
+import { editorTypographyChanged } from '@/store/editor-typography-slice';
 import type {
     ChatSettings,
     EditorFontFamily,
@@ -70,8 +72,10 @@ export function pickEditorTypography(settings: ChatSettings): EditorTypography {
     };
 }
 
-let current: EditorTypography = pickEditorTypography(defaultChatSettings);
-const listeners = new Set<() => void>();
+const DEFAULT_TYPOGRAPHY = pickEditorTypography(defaultChatSettings);
+
+const getTypography = (): EditorTypography =>
+    store.getState().editorTypography.value ?? DEFAULT_TYPOGRAPHY;
 
 const sameTypography = (left: EditorTypography, right: EditorTypography) =>
     (Object.keys(left) as (keyof EditorTypography)[]).every(
@@ -82,25 +86,16 @@ const sameTypography = (left: EditorTypography, right: EditorTypography) =>
 export function setEditorTypography(settings: ChatSettings) {
     const next = pickEditorTypography(settings);
 
-    if (sameTypography(current, next)) {
+    if (sameTypography(getTypography(), next)) {
         return;
     }
 
-    current = next;
-    listeners.forEach((listener) => listener());
-}
-
-function subscribe(listener: () => void) {
-    listeners.add(listener);
-
-    return () => {
-        listeners.delete(listener);
-    };
+    store.dispatch(editorTypographyChanged(next));
 }
 
 /** The saved editor typography; the component re-renders when it changes. */
 export function useEditorTypography(): EditorTypography {
-    return useSyncExternalStore(subscribe, () => current);
+    return useSyncExternalStore(store.subscribe, getTypography);
 }
 
 /** The Markdown look is a page-wide attribute that the `.pm-markdown` styles in `app.css` follow. */

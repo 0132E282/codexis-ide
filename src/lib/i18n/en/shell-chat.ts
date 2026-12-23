@@ -209,6 +209,7 @@ export const shellChatEnglish: Record<string, string> = {
     'subagent_panel.show': 'Show sub-agents panel',
     'subagent_panel.hide': 'Collapse sub-agents panel',
     'subagent_panel.back': 'Back to sub-agents',
+    'subagent_panel.all_done': 'All done',
     'background_tasks.categories': 'Kinds of background tasks',
     'background_tasks.category_terminal': 'Terminal',
     'background_tasks.category_python': 'Python',

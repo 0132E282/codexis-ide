@@ -1,60 +1,44 @@
 import { useSyncExternalStore } from 'react';
 import { english } from './en';
 import { vietnamese } from './vi';
+import { store } from '@/store';
+import { LANGUAGE_STORAGE_KEY, languageChanged } from '@/store/language-slice';
+import type { Language } from '@/store/language-slice';
 
 /** Languages of the interface; Vietnamese is the language the texts were first written in. */
-export type Language = 'vi' | 'en';
-
 export const LANGUAGES: { value: Language; label: string }[] = [
     { value: 'vi', label: 'Tiếng Việt' },
     { value: 'en', label: 'English' },
 ];
 
-const STORAGE_KEY = 'codexis.language';
-
-function readSaved(): Language {
-    try {
-        return localStorage.getItem(STORAGE_KEY) === 'en' ? 'en' : 'vi';
-    } catch {
-        return 'vi';
-    }
-}
-
-let current: Language = readSaved();
-const listeners = new Set<() => void>();
+export type { Language };
 
 if (typeof document !== 'undefined') {
-    document.documentElement.lang = current;
+    document.documentElement.lang = getLanguage();
 }
 
 export function getLanguage(): Language {
-    return current;
+    return store.getState().language.current;
 }
 
 export function setLanguage(language: Language) {
-    if (language === current) {
+    if (language === getLanguage()) {
         return;
     }
 
-    current = language;
-
     try {
-        localStorage.setItem(STORAGE_KEY, language);
+        localStorage.setItem(LANGUAGE_STORAGE_KEY, language);
     } catch {
         // * The choice only lasts for this run when storage is blocked.
     }
 
     document.documentElement.lang = language;
-    listeners.forEach((listener) => listener());
+    store.dispatch(languageChanged(language));
 }
 
 /** The language of the interface; the component re-renders when it changes. */
 export function useLanguage(): Language {
-    return useSyncExternalStore((listener) => {
-        listeners.add(listener);
-
-        return () => listeners.delete(listener);
-    }, getLanguage);
+    return useSyncExternalStore(store.subscribe, getLanguage);
 }
 
 /**
@@ -67,7 +51,9 @@ export function t(
     params?: Record<string, string | number>,
 ): string {
     const translated =
-        (current === 'en' ? english[key] : undefined) ?? vietnamese[key] ?? key;
+        (getLanguage() === 'en' ? english[key] : undefined) ??
+        vietnamese[key] ??
+        key;
 
     return params === undefined
         ? translated

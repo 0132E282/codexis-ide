@@ -315,6 +315,10 @@ impl ProfileStore {
             link_keychains(&folder);
         }
 
+        if let Some(source) = shared_config_source(cli) {
+            link_shared_config(cli, &source, &folder);
+        }
+
         Ok(vec![(variable, folder.display().to_string())])
     }
 
@@ -352,6 +356,52 @@ fn link_keychains(profile_home: &Path) {
 
     #[cfg(not(target_os = "macos"))]
     let _ = profile_home;
+}
+
+const CLAUDE_SHARED: &[&str] = &[
+    "CLAUDE.md",
+    "rules",
+    "agents",
+    "commands",
+    "skills",
+    "settings.json",
+];
+const CODEX_SHARED: &[&str] = &["AGENTS.md", "prompts", "skills", "rules"];
+
+/// The user's own config folder (`~/.claude`, `~/.codex`), taken from `HOME` so a profile variable inherited by the app is never used as the source.
+fn shared_config_source(cli: &str) -> Option<PathBuf> {
+    let name = match cli {
+        "claude" => ".claude",
+        "codex" => ".codex",
+        _ => return None,
+    };
+
+    std::env::var_os("HOME").map(|home| PathBuf::from(home).join(name))
+}
+
+/// Links the fixed allowlist of global rules/instructions from `source` into a profile folder so every account sees them; logins and sessions are never in the list and an existing entry is never replaced.
+fn link_shared_config(cli: &str, source: &Path, profile_folder: &Path) {
+    let names = match cli {
+        "claude" => CLAUDE_SHARED,
+        "codex" => CODEX_SHARED,
+        _ => return,
+    };
+
+    if source == profile_folder || fs::create_dir_all(profile_folder).is_err() {
+        return;
+    }
+
+    for name in names {
+        let from = source.join(name);
+        let to = profile_folder.join(name);
+
+        if !from.exists() || fs::symlink_metadata(&to).is_ok() {
+            continue;
+        }
+
+        #[cfg(unix)]
+        let _ = std::os::unix::fs::symlink(&from, &to);
+    }
 }
 
 fn create_private_folder(path: &Path) -> std::io::Result<()> {

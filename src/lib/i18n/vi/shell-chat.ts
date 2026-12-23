@@ -205,6 +205,7 @@ export const shellChatVietnamese: Record<string, string> = {
     'subagent_panel.show': 'Hiện bảng sub-agent',
     'subagent_panel.hide': 'Thu gọn bảng sub-agent',
     'subagent_panel.back': 'Quay lại danh sách sub-agent',
+    'subagent_panel.all_done': 'Đã xong hết',
     'background_tasks.categories': 'Loại việc chạy nền',
     'background_tasks.category_terminal': 'Terminal',
     'background_tasks.category_python': 'Python',

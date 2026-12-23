@@ -176,3 +176,66 @@ fn names_with_control_characters_are_refused() {
         Err(ProfileError::Invalid)
     );
 }
+
+mod shared_config {
+    use super::super::link_shared_config;
+    use std::fs;
+
+    #[cfg(unix)]
+    #[test]
+    fn links_allowlisted_entries_only() {
+        let source = tempfile::tempdir().unwrap();
+        let profile = tempfile::tempdir().unwrap();
+
+        fs::write(source.path().join("CLAUDE.md"), "rules").unwrap();
+        fs::create_dir(source.path().join("rules")).unwrap();
+        fs::write(source.path().join(".credentials.json"), "secret").unwrap();
+        fs::write(source.path().join("auth.json"), "secret").unwrap();
+        fs::write(source.path().join("config.toml"), "x").unwrap();
+
+        link_shared_config("claude", source.path(), profile.path());
+
+        assert!(profile.path().join("CLAUDE.md").is_symlink());
+        assert!(profile.path().join("rules").is_symlink());
+        assert!(!profile.path().join(".credentials.json").exists());
+        assert!(!profile.path().join("auth.json").exists());
+        assert!(!profile.path().join("config.toml").exists());
+        assert!(!profile.path().join("agents").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn codex_skips_login_and_config() {
+        let source = tempfile::tempdir().unwrap();
+        let profile = tempfile::tempdir().unwrap();
+
+        fs::write(source.path().join("AGENTS.md"), "a").unwrap();
+        fs::write(source.path().join("auth.json"), "s").unwrap();
+        fs::write(source.path().join("config.toml"), "c").unwrap();
+
+        link_shared_config("codex", source.path(), profile.path());
+
+        assert!(profile.path().join("AGENTS.md").is_symlink());
+        assert!(!profile.path().join("auth.json").exists());
+        assert!(!profile.path().join("config.toml").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn keeps_existing_entries_and_missing_sources() {
+        let source = tempfile::tempdir().unwrap();
+        let profile = tempfile::tempdir().unwrap();
+
+        fs::write(source.path().join("CLAUDE.md"), "global").unwrap();
+        fs::write(profile.path().join("CLAUDE.md"), "own").unwrap();
+
+        link_shared_config("claude", source.path(), profile.path());
+        link_shared_config("claude", &source.path().join("missing"), profile.path());
+
+        assert_eq!(
+            fs::read_to_string(profile.path().join("CLAUDE.md")).unwrap(),
+            "own"
+        );
+        assert!(!profile.path().join("settings.json").exists());
+    }
+}

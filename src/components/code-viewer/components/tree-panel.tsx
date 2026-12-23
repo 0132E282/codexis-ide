@@ -16,6 +16,8 @@ import {
     ChevronDown,
     ChevronsDownUp,
     FilePlus2,
+    FolderTree,
+    GitCompareArrows,
     MoveHorizontal,
     PanelLeft,
     PanelRight,
@@ -791,50 +793,83 @@ export function TreePanel({
                 <div
                     role="tablist"
                     aria-label={t('tree_panel.views')}
-                    className="flex min-w-0 items-center overflow-x-auto border-b bg-sidebar/30 px-2"
+                    className="flex min-w-0 items-center gap-1 border-b bg-muted/40 p-1.5"
                 >
-                    {(['files', 'changes'] as const).map((tab) => (
-                        <button
-                            key={tab}
-                            type="button"
-                            role="tab"
-                            aria-selected={view === tab}
-                            tabIndex={view === tab ? 0 : -1}
-                            onClick={() => onViewChange(tab)}
-                            onKeyDown={(event) => {
-                                if (
-                                    event.key === 'ArrowLeft' ||
-                                    event.key === 'ArrowRight'
-                                ) {
+                    {(['files', 'changes'] as const).map((tab) => {
+                        const label = t(
+                            tab === 'files'
+                                ? 'tree_panel.tree_tab'
+                                : 'common.changes',
+                        );
+                        const hasCount =
+                            tab === 'changes' && changedFileCount > 0;
+                        const TabIcon =
+                            tab === 'files' ? FolderTree : GitCompareArrows;
+                        return (
+                            <button
+                                key={tab}
+                                type="button"
+                                role="tab"
+                                aria-selected={view === tab}
+                                aria-label={
+                                    hasCount
+                                        ? `${label} (${changedFileCount})`
+                                        : undefined
+                                }
+                                tabIndex={view === tab ? 0 : -1}
+                                onClick={() => onViewChange(tab)}
+                                onKeyDown={(event) => {
+                                    const order = ['files', 'changes'] as const;
+                                    let next: (typeof order)[number] | null =
+                                        null;
+                                    if (
+                                        event.key === 'ArrowLeft' ||
+                                        event.key === 'ArrowRight'
+                                    ) {
+                                        next =
+                                            tab === 'files'
+                                                ? 'changes'
+                                                : 'files';
+                                    } else if (event.key === 'Home') {
+                                        next = order[0];
+                                    } else if (event.key === 'End') {
+                                        next = order[order.length - 1];
+                                    }
+                                    if (next === null) {
+                                        return;
+                                    }
                                     event.preventDefault();
-                                    const next =
-                                        tab === 'files' ? 'changes' : 'files';
                                     onViewChange(next);
                                     (
                                         event.currentTarget.parentElement?.querySelector(
                                             `[data-tree-view="${next}"]`,
                                         ) as HTMLButtonElement | null
                                     )?.focus();
-                                }
-                            }}
-                            data-tree-view={tab}
-                            className={cn(
-                                'shrink-0 rounded-sm px-2 py-1.5 text-xs whitespace-nowrap focus-visible:ring-2 focus-visible:ring-ring',
-                                view === tab
-                                    ? 'bg-accent text-foreground'
-                                    : 'text-muted-foreground',
-                            )}
-                        >
-                            {t(
-                                tab === 'files'
-                                    ? 'tree_panel.tree_tab'
-                                    : 'common.changes',
-                            )}
-                            {tab === 'changes' && changedFileCount > 0
-                                ? ` (${changedFileCount})`
-                                : ''}
-                        </button>
-                    ))}
+                                }}
+                                data-tree-view={tab}
+                                className={cn(
+                                    'flex h-8 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-md border px-2 text-xs font-medium whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                                    view === tab
+                                        ? 'border-border bg-background text-foreground shadow-sm'
+                                        : 'border-transparent text-muted-foreground hover:bg-accent/50 hover:text-foreground',
+                                )}
+                            >
+                                <TabIcon
+                                    aria-hidden="true"
+                                    className="size-3.5 shrink-0"
+                                />
+                                <span className="truncate">{label}</span>
+                                {hasCount && (
+                                    <span
+                                        aria-hidden="true"
+                                        className="shrink-0 rounded-full bg-primary/15 px-1.5 text-[11px] leading-4 text-primary"
+                                    >
+                                        {changedFileCount}
+                                    </span>
+                                )}
+                            </button>
+                        );
+                    })}
                 </div>
             )}
             {(repos.length > 1 || headerActions) && (

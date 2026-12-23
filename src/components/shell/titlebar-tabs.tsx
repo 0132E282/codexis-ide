@@ -25,6 +25,13 @@ import { FileIcon } from '@/components/ai-chat/file-icon';
 import { CLI_ICONS, MODELS } from '@/components/shell/chat/cli-options';
 import { Button } from '@/components/ui/button';
 import {
+    ContextMenu,
+    ContextMenuContent,
+    ContextMenuItem,
+    ContextMenuSeparator,
+    ContextMenuTrigger,
+} from '@/components/ui/context-menu';
+import {
     DropdownMenu,
     DropdownMenuContent,
     DropdownMenuItem,
@@ -545,7 +552,7 @@ export function TitlebarTabs({
     activeKey: string | null;
     gitMarks: Record<string, GitMark>;
     onActivate: (tab: WorkbenchTab) => void;
-    onClose: (tab: WorkbenchTab) => void;
+    onClose: (tab: WorkbenchTab) => void | Promise<void>;
     onPin: (tab: WorkbenchTab) => void;
     onMove: (key: string, before: string | null) => void;
     onNewTerminal: () => void;
@@ -1173,6 +1180,13 @@ export function TitlebarTabs({
         }
     };
 
+    const closeMany = async (list: WorkbenchTab[]) => {
+        for (const item of list) {
+            await onClose(item);
+            await new Promise((resolve) => requestAnimationFrame(resolve));
+        }
+    };
+
     const renderTab = (
         tab: WorkbenchTab,
         previewLabels = labels,
@@ -1187,9 +1201,9 @@ export function TitlebarTabs({
         const mark = tab.kind === 'file' ? gitMarks[tab.path] : undefined;
         const name = label?.name ?? '';
 
-        return (
+        const tabNode = (
             <div
-                key={`${tab.root}\n${tab.key}`}
+                key={measuring ? `${tab.root}\n${tab.key}` : undefined}
                 role={measuring ? undefined : 'tab'}
                 data-tab-key={measuring ? undefined : tab.key}
                 data-preview-tab-key={measuring ? tab.key : undefined}
@@ -1286,6 +1300,65 @@ export function TitlebarTabs({
                     <X aria-hidden="true" className="size-3" />
                 </button>
             </div>
+        );
+
+        if (measuring) {
+            return tabNode;
+        }
+
+        const tabIndex = tabs.findIndex((item) => item.key === tab.key);
+
+        return (
+            <ContextMenu key={`${tab.root}\n${tab.key}`}>
+                <ContextMenuTrigger asChild>{tabNode}</ContextMenuTrigger>
+                <ContextMenuContent className="w-56">
+                    <ContextMenuItem onSelect={() => void onClose(tab)}>
+                        {t('common.close')}
+                    </ContextMenuItem>
+                    <ContextMenuItem
+                        disabled={tabs.length < 2}
+                        onSelect={() =>
+                            void closeMany(
+                                tabs.filter((item) => item.key !== tab.key),
+                            )
+                        }
+                    >
+                        {t('file_tabs.close_other_tabs')}
+                    </ContextMenuItem>
+                    <ContextMenuItem
+                        disabled={tabIndex === tabs.length - 1}
+                        onSelect={() =>
+                            void closeMany(tabs.slice(tabIndex + 1))
+                        }
+                    >
+                        {t('file_tabs.close_tabs_to_the')}
+                    </ContextMenuItem>
+                    <ContextMenuItem onSelect={() => void closeMany(tabs)}>
+                        {t('file_tabs.close_all')}
+                    </ContextMenuItem>
+                    {tab.kind === 'file' && (
+                        <>
+                            <ContextMenuSeparator />
+                            <ContextMenuItem
+                                onSelect={() =>
+                                    void navigator.clipboard.writeText(tab.path)
+                                }
+                            >
+                                {t('common.copy_path')}
+                            </ContextMenuItem>
+                            <ContextMenuItem
+                                onSelect={() =>
+                                    void navigator.clipboard.writeText(
+                                        fileName(tab.path),
+                                    )
+                                }
+                            >
+                                {t('common.copy_file_name')}
+                            </ContextMenuItem>
+                        </>
+                    )}
+                </ContextMenuContent>
+            </ContextMenu>
         );
     };
 

@@ -1774,7 +1774,7 @@ export default function App() {
                     activeKey={projectTabs.active}
                     gitMarks={projectTabs.gitMarks}
                     onActivate={activateTab}
-                    onClose={(tab) => void closeWorkbenchTab(tab)}
+                    onClose={closeWorkbenchTab}
                     onPin={pinTab}
                     onMove={(key, before) =>
                         activeRoot !== null && moveTab(activeRoot, key, before)
@@ -2113,10 +2113,6 @@ export default function App() {
                                 }}
                                 activeRoot={activeRoot}
                                 onOpenInSplit={openInSplit}
-                                subagents={activeState.subagents}
-                                onOpenSubagent={(id) =>
-                                    patchPane(activeKey, { viewSubagent: id })
-                                }
                                 onDeleteConversation={(id) =>
                                     void ide
                                         .chatDelete(id, activeRoot ?? undefined)
