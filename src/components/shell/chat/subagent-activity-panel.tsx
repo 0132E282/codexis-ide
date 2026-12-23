@@ -89,16 +89,14 @@ export function SubagentActivityPanel({
                                             <span className="block truncate text-sm font-medium">
                                                 {agent.label}
                                             </span>
-                                            <span className="block truncate text-xs text-muted-foreground">
-                                                {activity ||
-                                                    (agent.done
-                                                        ? t(
-                                                              'background_tasks.done',
-                                                          )
-                                                        : t(
-                                                              'subagent_view.sub_agent_is_starting',
-                                                          ))}
-                                            </span>
+                                            {(activity || !agent.done) && (
+                                                <span className="block truncate text-xs text-muted-foreground">
+                                                    {activity ||
+                                                        t(
+                                                            'subagent_view.sub_agent_is_starting',
+                                                        )}
+                                                </span>
+                                            )}
                                         </span>
                                         <span className="shrink-0 text-xs text-muted-foreground">
                                             {t(
