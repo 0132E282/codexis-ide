@@ -687,3 +687,24 @@ fn cache_stays_within_its_entry_limit() {
 
     assert_eq!(cache.len(), MAX_CACHE_ENTRIES);
 }
+
+#[test]
+fn remote_error_text_trims_and_drops_blank_lines() {
+    let text = remote_error_text(b"\n  fatal: bad\n\n  hint: pull first \n").expect("text");
+
+    assert_eq!(text, "fatal: bad\nhint: pull first");
+}
+
+#[test]
+fn remote_error_text_is_none_when_empty() {
+    assert_eq!(remote_error_text(b" \n\t\n"), None);
+}
+
+#[test]
+fn remote_error_text_keeps_the_tail_within_limit() {
+    let input = format!("{}\nfatal: the end", "x".repeat(2000));
+    let text = remote_error_text(input.as_bytes()).expect("text");
+
+    assert!(text.chars().count() <= REMOTE_ERROR_LIMIT + 1);
+    assert!(text.ends_with("fatal: the end"));
+}

@@ -312,6 +312,12 @@ fn valid_model(model: &str) -> bool {
 /// The permission mode in which every tool use is asked of the person.
 pub const ASK_MODE: &str = "manual";
 
+/// The default chat mode: the CLI approves safe actions itself and asks the person (through this app) for the rest.
+pub const AUTO_MODE: &str = "auto";
+
+/// [`AUTO_MODE`] for runs that cannot answer questions (the side chat, relayed hops): the CLI's `auto` mode without the questions.
+pub const UNASKED_AUTO_MODE: &str = "autoUnasked";
+
 /// The plan mode of the chat: the CLI runs it like [`ASK_MODE`] (input and permission questions through this app), so it can present its plan with `ExitPlanMode` `[đã kiểm: claude 2.1.319]`.
 pub const PLAN_MODE: &str = "plan";
 
@@ -323,13 +329,14 @@ pub const SIDE_RUN_PREFIX: &str = "side-";
 
 /// Whether a turn in `mode` talks to the CLI through its input: the CLI's permission questions arrive here and are answered by the person.
 pub fn asks_person(mode: Option<&str>) -> bool {
-    matches!(mode, Some(ASK_MODE | PLAN_MODE))
+    matches!(mode, Some(ASK_MODE | PLAN_MODE | AUTO_MODE))
 }
 
 /// The mode a run really uses: a side-chat run (`side-` run id) in plan mode gets [`READ_ONLY_PLAN_MODE`], since nobody answers its `ExitPlanMode` and approving it would leave plan mode and allow writes.
 pub fn mode_for_run<'a>(run_id: &str, mode: Option<&'a str>) -> Option<&'a str> {
     match mode {
         Some(PLAN_MODE) if run_id.starts_with(SIDE_RUN_PREFIX) => Some(READ_ONLY_PLAN_MODE),
+        Some(AUTO_MODE) if run_id.starts_with(SIDE_RUN_PREFIX) => Some(UNASKED_AUTO_MODE),
         other => other,
     }
 }
@@ -338,7 +345,7 @@ pub fn mode_for_run<'a>(run_id: &str, mode: Option<&'a str>) -> Option<&'a str> 
 const CLAUDE_MODES: [&str; 6] = [
     "plan",
     READ_ONLY_PLAN_MODE,
-    "auto",
+    AUTO_MODE,
     "acceptEdits",
     "manual",
     "bypassPermissions",

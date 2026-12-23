@@ -7,7 +7,6 @@ import {
     isProfileAuthor,
 } from '@/components/shell/git-history-commit-row';
 import { Button } from '@/components/ui/button';
-import { requestErrorMessage } from '@/lib/ai-error';
 import { t } from '@/lib/i18n';
 import { ide } from '@/lib/ide';
 import type { GitCommit } from '@/lib/ide';
@@ -61,7 +60,9 @@ export function OutgoingCommits({
             setPushedTick((tick) => tick + 1);
         } catch (caught) {
             toast.error(
-                requestErrorMessage(caught, t('changes_panel.could_not_push')),
+                typeof caught === 'string' && caught !== ''
+                    ? caught
+                    : t('changes_panel.could_not_push'),
             );
         } finally {
             setPushing(false);

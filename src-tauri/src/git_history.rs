@@ -116,7 +116,7 @@ pub struct BranchCompare {
     pub behind: u32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GitHistoryError {
     Workspace(WorkspaceError),
     GitMissing,
@@ -134,10 +134,12 @@ pub enum GitHistoryError {
     PullFailed,
     PushFailed,
     NoUpstream,
+    RemoteTimeout,
+    Remote(String),
 }
 
 impl GitHistoryError {
-    pub fn message(self) -> &'static str {
+    pub fn message(&self) -> &str {
         match self {
             Self::Workspace(error) => error.message(),
             Self::GitMissing => "git.not_installed",
@@ -155,6 +157,8 @@ impl GitHistoryError {
             Self::PullFailed => "git.pull_failed",
             Self::PushFailed => "git.push_failed",
             Self::NoUpstream => "git.no_upstream",
+            Self::RemoteTimeout => "git.remote_timeout",
+            Self::Remote(text) => text,
         }
     }
 }
@@ -277,6 +281,88 @@ fn run_status(dir: &Path, args: &[&str], timeout_seconds: u64) -> Result<ExitSta
             }
         }
     }
+}
+
+const REMOTE_ERROR_LIMIT: usize = 500;
+
+/// The useful tail of git's stderr, trimmed and capped; `None` when git said nothing.
+fn remote_error_text(stderr: &[u8]) -> Option<String> {
+    let text = String::from_utf8_lossy(stderr);
+    let joined = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    if joined.is_empty() {
+        return None;
+    }
+
+    let count = joined.chars().count();
+
+    if count <= REMOTE_ERROR_LIMIT {
+        return Some(joined);
+    }
+
+    let tail: String = joined.chars().skip(count - REMOTE_ERROR_LIMIT).collect();
+
+    Some(format!("…{}", tail.trim_start()))
+}
+
+/// Runs a git command that talks to a remote; a failure carries git's own stderr, a timeout its own error.
+fn run_remote(
+    dir: &Path,
+    args: &[&str],
+    timeout_seconds: u64,
+    fallback: GitHistoryError,
+) -> Result<()> {
+    let mut child = command(dir, args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| spawn_error(&error))?;
+    let mut stderr = child.stderr.take();
+    let reader = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+
+        if let Some(stream) = stderr.as_mut() {
+            // * A read that fails keeps whatever git had written so far.
+            let _ = stream.take(64 * 1024).read_to_end(&mut bytes);
+        }
+
+        bytes
+    });
+    let deadline = Instant::now() + Duration::from_secs(timeout_seconds);
+
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            outcome => {
+                // * Stopping a process that already exited is not an error worth reporting.
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = reader.join();
+
+                return Err(if outcome.is_ok() {
+                    GitHistoryError::RemoteTimeout
+                } else {
+                    GitHistoryError::Failed
+                });
+            }
+        }
+    };
+    let stderr = reader.join().unwrap_or_default();
+
+    if status.success() {
+        return Ok(());
+    }
+
+    Err(remote_error_text(&stderr).map_or(fallback, GitHistoryError::Remote))
 }
 
 /// A name that is an existing local branch.
@@ -1135,15 +1221,12 @@ impl<'a> GitHistory<'a> {
             return Err(GitHistoryError::NoUpstream);
         }
 
-        let status = run_status(
+        run_remote(
             root,
             &["pull", "--ff-only", "--quiet"],
             PULL_TIMEOUT_SECONDS,
+            GitHistoryError::PullFailed,
         )?;
-
-        if !status.success() {
-            return Err(GitHistoryError::PullFailed);
-        }
 
         self.current_branch()
     }
@@ -1195,9 +1278,12 @@ impl<'a> GitHistory<'a> {
             vec!["push", "--quiet", "--set-upstream", "origin", &branch]
         };
 
-        if !run_status(root, &args, PULL_TIMEOUT_SECONDS)?.success() {
-            return Err(GitHistoryError::PushFailed);
-        }
+        run_remote(
+            root,
+            &args,
+            PULL_TIMEOUT_SECONDS,
+            GitHistoryError::PushFailed,
+        )?;
 
         Ok(branch)
     }

@@ -79,7 +79,7 @@ export const MODES: Record<AgentCli, ModeOption[]> = {
         {
             value: 'default',
             label: 'cli_options.cli_default',
-            hint: 'cli_options.cli_default_hint',
+            hint: 'cli_options.codex_cli_default_hint',
         },
         {
             value: 'read-only',

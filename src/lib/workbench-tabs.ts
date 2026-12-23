@@ -549,6 +549,11 @@ export function reportViewerFiles(
     );
 }
 
+/** The file tabs the viewer of a project reported last: a viewer that is mounted again for the same project opens them again. */
+export function viewerFilesOf(root: string): string[] {
+    return (projects[root] ?? EMPTY).viewer.tabs;
+}
+
 /** The saved file tabs were handed to the viewer: they are not reopened again. */
 export function takeRestoreFiles(root: string): string[] {
     const files = (projects[root] ?? EMPTY).restoreFiles;

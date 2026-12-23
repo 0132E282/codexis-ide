@@ -387,20 +387,25 @@ export const Composer = memo(function Composer({
                 />
                 <div
                     data-focus-input
-                    className="@container mt-2 flex flex-wrap items-center gap-1"
+                    className="@container mt-2 flex items-center gap-1"
                 >
-                    {project === null ? (
-                        <ComposerTools busy={busy} onAddFiles={onAddFiles} />
-                    ) : (
-                        <Inert
-                            label={t('common.add')}
-                            className="text-muted-foreground"
-                        >
-                            <Plus aria-hidden="true" />
-                        </Inert>
-                    )}
-                    {toolbarControls}
-                    <span className="ml-auto flex max-w-full min-w-0 items-center justify-end gap-1">
+                    <span className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
+                        {project === null ? (
+                            <ComposerTools
+                                busy={busy}
+                                onAddFiles={onAddFiles}
+                            />
+                        ) : (
+                            <Inert
+                                label={t('common.add')}
+                                className="text-muted-foreground"
+                            >
+                                <Plus aria-hidden="true" />
+                            </Inert>
+                        )}
+                        {toolbarControls}
+                    </span>
+                    <span className="ml-auto flex shrink-0 items-center justify-end gap-1">
                         <ModelMenu
                             busy={busy}
                             cli={cli}

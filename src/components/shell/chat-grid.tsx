@@ -5,7 +5,7 @@ import {
     PanelRightOpen,
     X,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { CodeViewer } from '@/components/code-viewer';
 import { ResizeHandle } from '@/components/ai-chat/resize-handle';
@@ -34,7 +34,14 @@ import {
     tracksTemplate,
 } from '@/lib/split-layout';
 import type { SplitTracks } from '@/lib/split-layout';
-import { isTabPane, setChatSelection, tabOfPane } from '@/lib/workbench-tabs';
+import {
+    isTabPane,
+    reportViewerFiles,
+    setChatSelection,
+    tabOfPane,
+    takeRestoreFiles,
+    viewerFilesOf,
+} from '@/lib/workbench-tabs';
 import { cn } from '@/lib/utils';
 
 const ignore = () => undefined;
@@ -377,6 +384,33 @@ export function ChatGrid({
         members.find((member) => member.conversation === pickedId) ??
         members.find((member) => !isTabPane(member.conversation)) ??
         members[0];
+    const viewerRoot = picked?.workspace;
+    const restoredRoot = useRef<string | undefined>(undefined);
+    const reportViewerTabs = useCallback(
+        (tabs: string[], preview: string | null) => {
+            if (viewerRoot === undefined) {
+                return;
+            }
+
+            if (tabs.length === 0 && restoredRoot.current !== viewerRoot) {
+                return;
+            }
+
+            reportViewerFiles(viewerRoot, tabs, preview);
+        },
+        [viewerRoot],
+    );
+    const restoreViewerTabs = useCallback(() => {
+        if (viewerRoot === undefined) {
+            return [];
+        }
+
+        restoredRoot.current = viewerRoot;
+
+        const saved = takeRestoreFiles(viewerRoot);
+
+        return saved.length > 0 ? saved : viewerFilesOf(viewerRoot);
+    }, [viewerRoot]);
     const codeDetached =
         picked !== undefined && codeDetachedRoots.includes(picked.workspace);
     const editorVisible = editorOpen && !codeDetached;
@@ -856,6 +890,8 @@ export function ChatGrid({
                         )}
                         <CodeViewer
                             key={picked.workspace}
+                            onFilesReport={reportViewerTabs}
+                            restoreTabs={restoreViewerTabs}
                             openRequest={openRequest}
                             changesRequest={changesRequest}
                             treePlacement={treePlacement}

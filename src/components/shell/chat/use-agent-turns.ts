@@ -3,7 +3,6 @@ import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import type { PermissionRequest, Turn } from '@/components/shell/chat/turn';
 import { splitPrompt } from '@/components/shell/chat/turn';
 import {
-    mergeWaiting,
     parsePayload,
     withDelta,
     withSpeaker,
@@ -597,25 +596,13 @@ export function useAgentTurns({
     const flush = () => {
         if (
             queued.current.length > 0 &&
-            (runs.current.size === 0 || working.current.size > 0)
+            (runs.current.size === 0 ||
+                (working.current.size > 0 && runs.current.size === 1))
         ) {
-            const merged = mergeWaiting(queued.current);
-            const contexts = queued.current.flatMap((item) =>
-                item.replyContext === undefined ? [] : [item.replyContext],
-            );
+            const [next, ...rest] = queued.current;
 
-            keepQueue([]);
-
-            if (merged !== null) {
-                startTurn(
-                    merged.prompt,
-                    merged.cli,
-                    [],
-                    true,
-                    [],
-                    contexts.length ? contexts.join('\n\n') : undefined,
-                );
-            }
+            keepQueue(rest);
+            startTurn(next.prompt, next.cli, [], false, [], next.replyContext);
         }
     };
 

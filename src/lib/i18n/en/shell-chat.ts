@@ -20,13 +20,16 @@ export const shellChatEnglish: Record<string, string> = {
     'cli_options.accepts_all_permissions': 'Accepts all permissions',
     'cli_options.ask_before_every_action': 'Ask before every action',
     'cli_options.ask_each_time': 'Ask each time',
-    'cli_options.auto_approve_safe_actions': 'Auto-approve safe actions',
+    'cli_options.auto_approve_safe_actions':
+        'Auto-approve safe actions, ask for the rest',
     'cli_options.auto_edit_files': 'Auto-edit files',
     'cli_options.automatically_accept_every_file':
         'Automatically accept every file edit',
     'cli_options.bypass_permissions': 'Bypass permissions',
     'cli_options.cli_default': 'CLI default',
     'cli_options.cli_default_hint': 'Use the CLI settings',
+    'cli_options.codex_cli_default_hint':
+        'Uses Codex CLI settings; it cannot ask per action',
     'cli_options.read_only': 'Read only',
     'cli_options.codex_read_only_hint': 'Prevent file writes in the sandbox',
     'cli_options.workspace_write': 'Workspace write',
@@ -63,6 +66,7 @@ export const shellChatEnglish: Record<string, string> = {
     'limit_usage.near_limit_no_time': 'Almost out',
     'message_list.send_amessage_to':
         'Send a message to work with the AI in this project.',
+    'chat_panel.waiting_title': 'Waiting to be handled ({count})',
     'chat_panel.starter_set_up': 'Set up this project for {project}',
     'chat_panel.starter_next_steps': 'Suggest next steps for {project}',
     'chat_panel.starter_instructions': 'Improve the agent instructions',

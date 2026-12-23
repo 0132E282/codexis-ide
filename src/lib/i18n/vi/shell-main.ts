@@ -813,6 +813,8 @@ export const shellMainVietnamese: Record<string, string> = {
     'errors.git.merge_failed': 'Không merge được nhánh.',
     'errors.git.pull_failed':
         'Không pull được. Nhánh không thể fast-forward hoặc lỗi mạng.',
+    'errors.git.remote_timeout':
+        'Hết thời gian chờ git (quá 120 giây). Hãy kiểm tra mạng hoặc xác thực rồi thử lại.',
     'errors.git.no_upstream': 'Nhánh này chưa có nhánh upstream để pull.',
     'errors.git.push_failed':
         'Không push được. Hãy kiểm tra mạng, quyền ghi hoặc pull trước.',

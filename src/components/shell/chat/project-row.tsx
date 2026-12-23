@@ -152,7 +152,7 @@ export function ProjectRow({
         <div
             className={
                 display === 'settings'
-                    ? 'flex items-center'
+                    ? 'flex min-w-0 items-center'
                     : `${compact ? '@container min-w-0 flex-1 flex-nowrap' : 'mt-1 flex-wrap'} flex items-center px-2 text-sm`
             }
         >
@@ -251,7 +251,7 @@ export function ProjectRow({
                             disabled={busy}
                             aria-label={settingsSummary}
                             title={settingsSummary}
-                            className={`ml-1 shrink-0 gap-1.5 text-muted-foreground ${display === 'settings' ? 'max-w-32 gap-1 px-1 text-xs' : ''}`}
+                            className={`ml-1 gap-1.5 text-muted-foreground ${display === 'settings' ? 'max-w-32 min-w-0 gap-1 px-1 text-xs' : 'shrink-0'}`}
                         >
                             <Settings2 aria-hidden="true" />
                             <span
