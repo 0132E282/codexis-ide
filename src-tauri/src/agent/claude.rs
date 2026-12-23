@@ -1,6 +1,9 @@
 //! The Claude CLI as a chat agent: its arguments, its `stream-json` lines and the one-question `claude -p` call.
 
-use super::{asks_person, text, AgentCli, Event, TurnOptions, PLAN_MODE, READ_ONLY_PLAN_MODE};
+use super::{
+    asks_person, text, AgentCli, Event, TurnOptions, AUTO_MODE, PLAN_MODE, READ_ONLY_PLAN_MODE,
+    UNASKED_AUTO_MODE,
+};
 use crate::cli::{self, CliKind};
 use crate::context::ContextUsage;
 use crate::plans::types::Plan;
@@ -86,15 +89,15 @@ impl AgentCli for ClaudeAgent {
             args.push("--permission-mode".to_string());
             // * The read-only plan mode is the CLI's `plan` mode without the questions below.
             args.push(
-                if mode == READ_ONLY_PLAN_MODE {
-                    PLAN_MODE
-                } else {
-                    mode
+                match mode {
+                    READ_ONLY_PLAN_MODE => PLAN_MODE,
+                    UNASKED_AUTO_MODE => AUTO_MODE,
+                    other => other,
                 }
                 .to_string(),
             );
 
-            // * "Hỏi từng việc" and plan mode: the CLI sends each permission question to this app on its output and waits for the answer on its input (only then it offers `ExitPlanMode`).
+            // * "Hỏi từng việc", auto and plan mode: the CLI sends each permission question to this app on its output and waits for the answer on its input (only then it offers `ExitPlanMode`).
             if asks_person(Some(mode)) {
                 args.extend(
                     [

@@ -162,9 +162,13 @@ fn plan_mode_asks_the_person_but_the_side_chat_stays_read_only() {
 
     assert_eq!(stdio(Some(PLAN_MODE)), (true, true, true));
     assert_eq!(stdio(Some(READ_ONLY_PLAN_MODE)), (false, false, true));
-    assert_eq!(stdio(Some("auto")), (false, false, false));
+    assert_eq!(stdio(Some("auto")), (true, true, false));
+    assert_eq!(stdio(Some("acceptEdits")), (false, false, false));
+    assert_eq!(stdio(Some(UNASKED_AUTO_MODE)), (false, false, false));
     assert!(asks_person(Some(PLAN_MODE)) && asks_person(Some(ASK_MODE)));
-    assert!(!asks_person(Some(READ_ONLY_PLAN_MODE)) && !asks_person(Some("auto")));
+    assert!(asks_person(Some(AUTO_MODE)) && !asks_person(Some("acceptEdits")));
+    assert!(!asks_person(Some(UNASKED_AUTO_MODE)) && !asks_person(Some("bypassPermissions")));
+    assert!(!asks_person(Some(READ_ONLY_PLAN_MODE)));
     assert!(!asks_person(None));
     assert!(valid_mode(CliKind::Claude, READ_ONLY_PLAN_MODE));
 
@@ -174,7 +178,11 @@ fn plan_mode_asks_the_person_but_the_side_chat_stays_read_only() {
         Some(READ_ONLY_PLAN_MODE)
     );
     assert_eq!(mode_for_run("run-1", Some(PLAN_MODE)), Some(PLAN_MODE));
-    assert_eq!(mode_for_run("side-1", Some("auto")), Some("auto"));
+    assert_eq!(
+        mode_for_run("side-1", Some("auto")),
+        Some(UNASKED_AUTO_MODE)
+    );
+    assert_eq!(mode_for_run("run-1", Some("auto")), Some("auto"));
     assert_eq!(mode_for_run("side-1", None), None);
 }
 

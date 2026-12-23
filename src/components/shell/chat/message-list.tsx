@@ -2,8 +2,6 @@ import { forwardRef } from 'react';
 import { Reply } from 'lucide-react';
 import logo from '@/assets/logo.png';
 import { SubagentView } from '@/components/shell/chat/subagent-view';
-import { AttachmentView } from '@/components/shell/chat/attachment-view';
-import { splitPrompt } from '@/components/shell/chat/turn';
 import type { PermissionRequest, Turn } from '@/components/shell/chat/turn';
 import { TurnView } from '@/components/shell/chat/turn-view';
 import { t } from '@/lib/i18n';
@@ -72,9 +70,15 @@ export const MessageList = forwardRef<
                                     turn={turn}
                                     interactive={
                                         index === turns.length - 1 &&
-                                        !turn.running
+                                        !turn.running &&
+                                        waiting.length === 0
                                     }
-                                    followUp={turns[index + 1]?.prompt ?? null}
+                                    followUp={
+                                        turns[index + 1]?.prompt ??
+                                        (index === turns.length - 1
+                                            ? (waiting[0] ?? null)
+                                            : null)
+                                    }
                                     onChoose={onChoose}
                                     choicesInPopup={choicesInPopup}
                                     onSwitchAccount={onSwitchAccount}
@@ -117,34 +121,6 @@ export const MessageList = forwardRef<
                                 </div>
                             </div>
                         ))}
-                        {waiting.map((prompt, index) => {
-                            const { text, files } = splitPrompt(prompt);
-
-                            return (
-                                <div
-                                    key={`${index}-${prompt}`}
-                                    className="ml-auto flex w-fit max-w-[85%] min-w-0 flex-col items-end gap-2"
-                                >
-                                    {files.length > 0 && (
-                                        <ul className="flex flex-wrap justify-end gap-2">
-                                            {files.map((file) => (
-                                                <li key={file.path}>
-                                                    <AttachmentView
-                                                        path={file.path}
-                                                        name={file.name}
-                                                    />
-                                                </li>
-                                            ))}
-                                        </ul>
-                                    )}
-                                    {text !== '' && (
-                                        <p className="max-h-80 max-w-full min-w-0 overflow-x-hidden overflow-y-auto rounded-2xl bg-muted px-4 py-2.5 whitespace-pre-wrap [overflow-wrap:anywhere]">
-                                            {text}
-                                        </p>
-                                    )}
-                                </div>
-                            );
-                        })}
                     </>
                 )}
                 <div ref={bottom} />

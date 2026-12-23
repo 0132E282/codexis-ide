@@ -815,6 +815,8 @@ export const shellMainEnglish: Record<string, string> = {
     'errors.git.merge_failed': 'Could not merge the branch.',
     'errors.git.pull_failed':
         'Could not pull. The branch cannot be fast-forwarded or the network failed.',
+    'errors.git.remote_timeout':
+        'Git timed out after 120 seconds. Check the network or authentication and try again.',
     'errors.git.no_upstream':
         'This branch has no upstream branch to pull from.',
     'errors.git.push_failed':

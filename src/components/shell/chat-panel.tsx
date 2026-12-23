@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import logo from '@/assets/logo.png';
 import { ChoiceCard } from '@/components/ai-chat/choice-card';
+import { splitPrompt } from '@/components/shell/chat/turn';
 import { ResizeHandle } from '@/components/ai-chat/resize-handle';
 import { ProjectRow } from '@/components/shell/chat/project-row';
 import { DEFAULT_MODES } from '@/components/shell/chat/cli-options';
@@ -738,10 +739,12 @@ export function ChatPanel({
     const lastTurn = turns[turns.length - 1];
     const pendingChoices = useMemo(
         () =>
-            lastTurn === undefined || lastTurn.running
+            lastTurn === undefined ||
+            lastTurn.running ||
+            waitingPrompts.length > 0
                 ? null
                 : findChoices(lastTurn.answer),
-        [lastTurn],
+        [lastTurn, waitingPrompts],
     );
     const lastTurnId = lastTurn?.id;
     const choicesPopup = useMemo(
@@ -759,6 +762,48 @@ export function ChatPanel({
                 </div>
             ) : null,
         [pendingChoices, viewSubagent, lastTurnId, choose],
+    );
+
+    const waitingPopup = useMemo(
+        () =>
+            waitingPrompts.length > 0 && viewSubagent === null ? (
+                <div className="absolute inset-x-0 bottom-full z-30 mb-2 animate-in duration-150 ease-out fade-in-0 slide-in-from-bottom-1 motion-reduce:animate-none">
+                    <div
+                        role="status"
+                        className="max-h-[40vh] overflow-y-auto rounded-xl border border-border bg-background px-4 py-3 shadow-xl"
+                    >
+                        <p className="pb-2 text-xs font-medium text-muted-foreground">
+                            {t('chat_panel.waiting_title', {
+                                count: waitingPrompts.length,
+                            })}
+                        </p>
+                        <ol className="space-y-1">
+                            {waitingPrompts.map((prompt, index) => {
+                                const { text, files } = splitPrompt(prompt);
+
+                                return (
+                                    <li
+                                        key={`${index}-${prompt}`}
+                                        className="flex items-start gap-3 border-t border-border py-2 text-sm"
+                                    >
+                                        <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-muted text-xs text-muted-foreground">
+                                            {index + 1}
+                                        </span>
+                                        <span className="line-clamp-3 min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]">
+                                            {text !== ''
+                                                ? text
+                                                : files
+                                                      .map((file) => file.name)
+                                                      .join(', ')}
+                                        </span>
+                                    </li>
+                                );
+                            })}
+                        </ol>
+                    </div>
+                </div>
+            ) : null,
+        [waitingPrompts, viewSubagent],
     );
 
     const projectName =
@@ -903,7 +948,7 @@ export function ChatPanel({
                 onRemoveAttachment={attachmentState.removeAttachment}
                 lastAnswer={lastAnswer}
                 freshAnswer={freshAnswer}
-                popup={popup ?? choicesPopup}
+                popup={popup ?? choicesPopup ?? waitingPopup}
             />
         </>
     );

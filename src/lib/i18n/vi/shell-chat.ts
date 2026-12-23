@@ -20,13 +20,16 @@ export const shellChatVietnamese: Record<string, string> = {
     'cli_options.accepts_all_permissions': 'Chấp nhận mọi quyền',
     'cli_options.ask_before_every_action': 'Hỏi trước mỗi thao tác',
     'cli_options.ask_each_time': 'Hỏi từng việc',
-    'cli_options.auto_approve_safe_actions': 'Tự duyệt các thao tác an toàn',
+    'cli_options.auto_approve_safe_actions':
+        'Tự duyệt việc an toàn, hỏi các việc còn lại',
     'cli_options.auto_edit_files': 'Tự sửa file',
     'cli_options.automatically_accept_every_file':
         'Tự chấp nhận mọi lần sửa file',
     'cli_options.bypass_permissions': 'Bỏ qua quyền',
     'cli_options.cli_default': 'Mặc định của CLI',
     'cli_options.cli_default_hint': 'Dùng cài đặt của CLI',
+    'cli_options.codex_cli_default_hint':
+        'Dùng cài đặt của Codex CLI, không hỏi từng việc',
     'cli_options.read_only': 'Chỉ đọc',
     'cli_options.codex_read_only_hint': 'Chặn ghi file trong sandbox',
     'cli_options.workspace_write': 'Ghi trong workspace',
@@ -61,6 +64,7 @@ export const shellChatVietnamese: Record<string, string> = {
     'limit_usage.near_limit_no_time': 'Sắp hết hạn mức',
     'message_list.send_amessage_to':
         'Nhắn tin để làm việc với AI trong dự án này.',
+    'chat_panel.waiting_title': 'Đang chờ xử lý ({count})',
     'chat_panel.starter_set_up': 'Chuẩn bị dự án {project}',
     'chat_panel.starter_next_steps': 'Gợi ý các bước tiếp theo cho {project}',
     'chat_panel.starter_instructions': 'Cải thiện hướng dẫn cho agent',

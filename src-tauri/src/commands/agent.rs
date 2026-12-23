@@ -563,6 +563,7 @@ pub(crate) fn mode_for_hop(chat_cli: CliKind, target: CliKind, mode: Option<&str
         match mode {
             Some(agent::PLAN_MODE) => Some(agent::READ_ONLY_PLAN_MODE),
             Some(agent::ASK_MODE) => None,
+            Some(agent::AUTO_MODE) => Some(agent::UNASKED_AUTO_MODE),
             other => other,
         }
     } else {
@@ -730,7 +731,7 @@ pub async fn agent_send(
     .await?;
     let environment = turn_environment(&app, cli, agent_team);
 
-    // * Only "Hỏi từng việc" and plan mode of the Claude CLI ask the person: its input stays open for the answers. The side chat has nobody to answer, so its plan mode stays read-only and never asks.
+    // * Only "Hỏi từng việc", auto and plan mode of the Claude CLI ask the person: its input stays open for the answers. The side chat has nobody to answer, so its plan mode stays read-only and never asks.
     let mode = if cli.kind() == CliKind::Claude {
         agent::mode_for_run(&run_id, mode.as_deref())
     } else {

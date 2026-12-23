@@ -17,6 +17,25 @@ export type ChoiceHandlers = {
     inPopup?: boolean;
 };
 
+/** The option an answer stands for: its exact label, or its number typed alone ("2"). */
+function pickedOptionLabel(choices: Choices, answer: string | null) {
+    const text = answer?.trim();
+
+    if (text === undefined || text === '') {
+        return null;
+    }
+
+    const byLabel = choices.options.find((option) => option.label === text);
+
+    if (byLabel !== undefined) {
+        return byLabel.label;
+    }
+
+    return /^\d+$/.test(text)
+        ? (choices.options[Number(text) - 1]?.label ?? null)
+        : null;
+}
+
 /** * One-question choice card: numbered options, a free-text "Something else" row, "Skip" and a close button (no "n of m" pager: the choices format carries a single question). Read-only once answered or superseded. */
 export function ChoiceCard({
     choices,
@@ -98,7 +117,8 @@ export function ChoiceCard({
         }
     };
 
-    const matched = choices.options.some((option) => option.label === answer);
+    const pickedLabel = pickedOptionLabel(choices, answer);
+    const matched = pickedLabel !== null;
 
     return (
         <div
@@ -130,7 +150,7 @@ export function ChoiceCard({
                 )}
             </div>
             {choices.options.map((option, index) => {
-                const picked = !interactive && option.label === answer;
+                const picked = !interactive && option.label === pickedLabel;
 
                 return (
                     <button

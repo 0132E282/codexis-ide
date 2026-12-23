@@ -250,12 +250,12 @@ export function ModelMenu({
 
                         return <Icon aria-hidden="true" className="size-5" />;
                     })()}
-                    <span className="hidden truncate @min-[400px]:inline">
+                    <span className="hidden truncate @min-[30rem]:inline">
                         {selected?.label ?? model ?? CLI_LABELS.get(cli)}
                     </span>
                     {(cli === 'codex' || cli === 'claude') && (
                         <span
-                            className="hidden shrink-0 items-center gap-1 whitespace-nowrap border-l pl-2 text-xs @min-[560px]:flex"
+                            className="hidden shrink-0 items-center gap-1 whitespace-nowrap border-l pl-2 text-xs @min-[40rem]:flex"
                             title={t('reasoning_effort.label')}
                         >
                             <Brain aria-hidden="true" className="size-3.5" />

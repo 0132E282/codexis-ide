@@ -118,7 +118,13 @@ fn ask_mode_has_the_cli_ask_this_app_and_a_tool_question_becomes_an_event() {
     let line = r#"{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Write","description":"a.txt","input":{"file_path":"/a.txt"}}}"#;
 
     assert!(args.contains(&"--permission-prompt-tool".to_string()));
-    assert!(!mode_args(Some("auto")).contains(&"--permission-prompt-tool".to_string()));
+    assert!(mode_args(Some("auto")).contains(&"--permission-prompt-tool".to_string()));
+    assert!(!mode_args(Some("acceptEdits")).contains(&"--permission-prompt-tool".to_string()));
+    let unasked = mode_args(Some(crate::agent::UNASKED_AUTO_MODE));
+    assert!(!unasked.contains(&"--permission-prompt-tool".to_string()));
+    assert!(unasked
+        .windows(2)
+        .any(|pair| pair == ["--permission-mode", "auto"]));
     assert!(matches!(
         ClaudeAgent.parse_line(line).as_slice(),
         [Event::Permission(json)] if json.contains(r#""id":"r1""#) && json.contains(r#""tool":"Write""#)

@@ -42,19 +42,6 @@ export function parsePayload<Payload>(payload: string): Payload | null {
     }
 }
 
-export function mergeWaiting(
-    waiting: { prompt: string; cli: AgentCli }[],
-): { prompt: string; cli: AgentCli } | null {
-    if (waiting.length === 0) {
-        return null;
-    }
-
-    return {
-        prompt: waiting.map((item) => item.prompt).join('\n\n'),
-        cli: waiting[waiting.length - 1].cli,
-    };
-}
-
 export function withSpeaker(turn: Turn, cli: AgentCli): Turn {
     return {
         ...turn,

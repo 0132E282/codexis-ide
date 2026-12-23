@@ -102,7 +102,7 @@ fn a_relayed_hop_never_asks_the_person() {
     );
     assert_eq!(
         mode_for_hop(CliKind::Claude, CliKind::Claude, Some("auto")),
-        Some("auto")
+        Some(agent::UNASKED_AUTO_MODE)
     );
     assert_eq!(mode_for_hop(CliKind::Claude, CliKind::Claude, None), None);
     assert_eq!(
