@@ -74,8 +74,12 @@ export function ChoiceCard({
         }
     }, [floating]);
 
-    // * Pending in the thread: the popup above the message box shows it instead.
-    if (dismissed || (inPopup && interactive && !floating)) {
+    // * Pending in the thread: the popup above the message box shows it instead. Once answered the card is gone, only the reply stays.
+    if (
+        dismissed ||
+        (inPopup && interactive && !floating) ||
+        (!floating && answer !== null)
+    ) {
         return null;
     }
 

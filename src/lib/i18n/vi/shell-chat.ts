@@ -21,7 +21,7 @@ export const shellChatVietnamese: Record<string, string> = {
     'cli_options.ask_before_every_action': 'Hỏi trước mỗi thao tác',
     'cli_options.ask_each_time': 'Hỏi từng việc',
     'cli_options.auto_approve_safe_actions':
-        'Tự duyệt việc an toàn, hỏi các việc còn lại',
+        'Tự sửa file, hỏi các việc còn lại',
     'cli_options.auto_edit_files': 'Tự sửa file',
     'cli_options.automatically_accept_every_file':
         'Tự chấp nhận mọi lần sửa file',
@@ -32,9 +32,9 @@ export const shellChatVietnamese: Record<string, string> = {
         'Dùng cài đặt của Codex CLI, không hỏi từng việc',
     'cli_options.read_only': 'Chỉ đọc',
     'cli_options.codex_read_only_hint': 'Chặn ghi file trong sandbox',
-    'cli_options.workspace_write': 'Ghi trong workspace',
+    'cli_options.workspace_write': 'Auto',
     'cli_options.codex_workspace_write_hint':
-        'Cho phép ghi trong sandbox của workspace',
+        'Tự sửa file trong workspace, chặn việc ngoài sandbox',
     'cli_options.approve_for_me': 'Tự duyệt giúp tôi',
     'cli_options.codex_approve_for_me_hint': 'Tự xét các yêu cầu cấp quyền',
     'cli_options.codex_bypass_hint': 'Tắt yêu cầu cấp quyền và sandbox',

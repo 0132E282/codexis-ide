@@ -21,7 +21,7 @@ export const shellChatEnglish: Record<string, string> = {
     'cli_options.ask_before_every_action': 'Ask before every action',
     'cli_options.ask_each_time': 'Ask each time',
     'cli_options.auto_approve_safe_actions':
-        'Auto-approve safe actions, ask for the rest',
+        'Edit files automatically, ask for the rest',
     'cli_options.auto_edit_files': 'Auto-edit files',
     'cli_options.automatically_accept_every_file':
         'Automatically accept every file edit',
@@ -32,9 +32,9 @@ export const shellChatEnglish: Record<string, string> = {
         'Uses Codex CLI settings; it cannot ask per action',
     'cli_options.read_only': 'Read only',
     'cli_options.codex_read_only_hint': 'Prevent file writes in the sandbox',
-    'cli_options.workspace_write': 'Workspace write',
+    'cli_options.workspace_write': 'Auto',
     'cli_options.codex_workspace_write_hint':
-        'Allow writes in the workspace sandbox',
+        'Edit files in the workspace, block anything outside the sandbox',
     'cli_options.approve_for_me': 'Approve for me',
     'cli_options.codex_approve_for_me_hint':
         'Automatically review approval requests',
