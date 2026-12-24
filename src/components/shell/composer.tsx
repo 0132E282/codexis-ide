@@ -31,7 +31,10 @@ import type {
 import type { ToolEntry } from '@/lib/ide-tools';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
-import { CHAT_PROMPT_MAX_LENGTH } from '@/lib/limits';
+import {
+    CHAT_PASTE_FILE_THRESHOLD,
+    CHAT_PROMPT_MAX_LENGTH,
+} from '@/lib/limits';
 
 export { MODES, pastedPaths };
 export type { Attachment };
@@ -319,6 +322,13 @@ export const Composer = memo(function Composer({
                         } else if (paths.length > 0) {
                             event.preventDefault();
                             onPastePaths(paths);
+                        } else if (pastedText.length > CHAT_PASTE_FILE_THRESHOLD) {
+                            event.preventDefault();
+                            onPasteFiles([
+                                new File([pastedText], 'pasted-text.txt', {
+                                    type: 'text/plain',
+                                }),
+                            ]);
                         }
                     }}
                     onKeyDown={(event) => {

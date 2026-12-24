@@ -15,6 +15,8 @@ export const COMMIT_MESSAGE_MAX_LENGTH = 10_000;
 export const INLINE_QUESTION_MAX_LENGTH = 20_000;
 /** Longest prompt of a chat turn (backend: 200,000 bytes). */
 export const CHAT_PROMPT_MAX_LENGTH = 200_000;
+/** Pasted text longer than this becomes a text file attachment instead of filling the input. */
+export const CHAT_PASTE_FILE_THRESHOLD = 5000;
 /** Longest API key (backend: 500). */
 export const API_KEY_MAX_LENGTH = 500;
 /** Longest environment variable name. */
