@@ -1,28 +1,33 @@
-import {
-    ChevronDown,
-    Files,
-    GitCompareArrows,
-    History,
-    LayoutGrid,
-    ListChecks,
-    MessageSquare,
-    MessagesSquare,
-    Plus,
-    Database,
-    GitPullRequest,
-    Smartphone,
-    SquareTerminal,
-    X,
-    type LucideIcon,
-} from 'lucide-react';
+import { ChevronDown, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type {
     KeyboardEvent as ReactKeyboardEvent,
     PointerEvent as ReactPointerEvent,
 } from 'react';
-import { FileIcon } from '@/components/ai-chat/file-icon';
-import { CLI_ICONS, MODELS } from '@/components/shell/chat/cli-options';
+import { GroupTab } from '@/components/shell/titlebar/group-tab';
+import type { TabGroup } from '@/components/shell/titlebar/group-tab';
+import { NewTabMenu } from '@/components/shell/titlebar/new-tab-menu';
+import type { PanelChoice } from '@/components/shell/titlebar/panel-choices';
+import {
+    createProjectLookup,
+    type ProjectSource,
+} from '@/components/shell/titlebar/project-lookup';
+import type { ProjectLookup } from '@/components/shell/titlebar/project-lookup';
+import {
+    GROUP_KEY,
+    isInside,
+    TAB_ICON_BUTTON,
+    TAB_TRANSITION,
+} from '@/components/shell/titlebar/tab-constants';
+import { TabIcon } from '@/components/shell/titlebar/tab-icon';
+import {
+    fileName,
+    GIT_STYLES,
+    labelTabs,
+    splitChatOfTab,
+} from '@/components/shell/titlebar/tab-labels';
+import { useTabOverflow } from '@/components/shell/titlebar/use-tab-overflow';
 import { Button } from '@/components/ui/button';
 import {
     ContextMenu,
@@ -35,13 +40,9 @@ import {
     DropdownMenu,
     DropdownMenuContent,
     DropdownMenuItem,
-    DropdownMenuLabel,
-    DropdownMenuSeparator,
-    DropdownMenuShortcut,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { ide, type AgentCli, type GridTile } from '@/lib/ide';
-import { ideSettings } from '@/lib/ide-settings';
+import type { AgentCli } from '@/lib/ide';
 import { t } from '@/lib/i18n';
 import {
     beginSplitDrag,
@@ -49,480 +50,22 @@ import {
     subscribeSplitDrag,
 } from '@/lib/split-drag';
 import type { SplitDragSource } from '@/lib/split-drag';
-import { tileLabelKey } from '@/lib/split-layout';
 import type { SplitChat } from '@/lib/split-layout';
 import { cn } from '@/lib/utils';
 import {
     chatTabKey,
-    getChatSelection,
     getProjectTabs,
     listTabs,
     paneIdOfTab,
 } from '@/lib/workbench-tabs';
 import type { GitMark, WorkbenchTab } from '@/lib/workbench-tabs';
 
-const IS_MAC =
-    typeof navigator !== 'undefined' &&
-    /Mac|iPhone|iPad/.test(navigator.userAgent);
-const shortcut = (key: string, shift = false) =>
-    IS_MAC
-        ? `⌘${shift ? '⇧' : ''}${key}`
-        : `Ctrl+${shift ? 'Shift+' : ''}${key}`;
-
-export type PanelChoice =
-    | 'changes'
-    | 'files'
-    | 'plans'
-    | 'background'
-    | 'history'
-    | 'pull_requests'
-    | 'data'
-    | 'side_chat'
-    | 'mobile';
-
-const PANEL_CHOICES: {
-    id: PanelChoice;
-    icon: LucideIcon;
-    label: () => string;
-    shortcut?: string;
-}[] = [
-    {
-        id: 'changes',
-        icon: GitCompareArrows,
-        label: () => t('titlebar_tabs.changes'),
-    },
-    { id: 'files', icon: Files, label: () => t('common.files') },
-    { id: 'plans', icon: LayoutGrid, label: () => t('plans.title') },
-    {
-        id: 'background',
-        icon: ListChecks,
-        label: () => t('background_tasks.title'),
-    },
-    { id: 'history', icon: History, label: () => t('history.title') },
-    {
-        id: 'pull_requests',
-        icon: GitPullRequest,
-        label: () => t('github_pr.title'),
-    },
-    { id: 'data', icon: Database, label: () => t('data_pane.title') },
-    {
-        id: 'side_chat',
-        icon: MessagesSquare,
-        label: () => t('side_chat.title'),
-        shortcut: shortcut(';'),
-    },
-    {
-        id: 'mobile',
-        icon: Smartphone,
-        label: () => t('common.connect_phone'),
-    },
-];
-
-export const panelChoiceOf = (id: PanelChoice) =>
-    PANEL_CHOICES.find((choice) => choice.id === id) ?? PANEL_CHOICES[0];
-
-const CLI_NAMES: Record<AgentCli, string> = {
-    claude: 'Claude',
-    codex: 'Codex',
-    ollama: 'Ollama',
-    antigravity: 'Antigravity',
-    openclaw: 'OpenClaw',
-};
-
-export function shortProjectName(name: string) {
-    return name.length > 16 ? name.replace(/^[^-_\s]+[-_\s]/, '') : name;
-}
-
-const modelLabelOf = (cli: AgentCli, model: string | null) =>
-    model === null
-        ? CLI_NAMES[cli]
-        : (MODELS[cli].find((option) => option.value === model)?.label ??
-          model);
-
-const fileName = (path: string) => path.split('/').pop() ?? path;
-const parentFolder = (path: string) => path.split('/').slice(-2, -1)[0] ?? '';
-
-function labelTabs(
-    tabs: WorkbenchTab[],
-    projectNameOf: (root: string) => string,
-) {
-    const labels = new Map<
-        string,
-        { name: string; suffix: string; tooltip: string }
-    >();
-
-    for (const tab of tabs) {
-        if (tab.kind === 'chat') {
-            const projectName = projectNameOf(tab.root);
-            const project = shortProjectName(projectName);
-            const title = tab.title || t('titlebar_tabs.new_chat_title');
-            const model =
-                tab.cli === null ? title : modelLabelOf(tab.cli, tab.model);
-
-            labels.set(tab.key, {
-                name: `${project} – ${model}`,
-                suffix: '',
-                tooltip: t('titlebar_tabs.chat_tooltip', {
-                    project: projectName,
-                    title,
-                    model:
-                        tab.model ??
-                        (tab.cli === null
-                            ? t('titlebar_tabs.default_model')
-                            : `${CLI_NAMES[tab.cli]} (${t('titlebar_tabs.default_model')})`),
-                }),
-            });
-        } else if (tab.kind === 'terminal') {
-            labels.set(tab.key, {
-                name: t('titlebar_tabs.terminal_title', {
-                    number: tab.number,
-                }),
-                suffix: '',
-                tooltip: t('titlebar_tabs.terminal_tooltip', {
-                    number: tab.number,
-                    path: tab.root,
-                }),
-            });
-        } else {
-            labels.set(tab.key, {
-                name: fileName(tab.path),
-                suffix: '',
-                tooltip: tab.path,
-            });
-        }
-    }
-
-    const seen = new Map<string, WorkbenchTab[]>();
-
-    for (const tab of tabs) {
-        const name = labels.get(tab.key)?.name ?? '';
-
-        const same = seen.get(name);
-
-        if (same === undefined) {
-            seen.set(name, [tab]);
-        } else {
-            same.push(tab);
-        }
-    }
-
-    for (const same of seen.values()) {
-        if (same.length < 2) {
-            continue;
-        }
-
-        same.forEach((tab, index) => {
-            const label = labels.get(tab.key);
-
-            if (label === undefined) {
-                return;
-            }
-
-            if (tab.kind === 'file') {
-                label.suffix = parentFolder(tab.path);
-            } else if (tab.kind === 'chat' && index > 0) {
-                label.name = `${label.name} ${index + 1}`;
-            }
-        });
-    }
-
-    return labels;
-}
-
-const GIT_STYLES: Record<GitMark, { name: string; tooltip: string }> = {
-    M: {
-        name: 'text-amber-600 dark:text-amber-400',
-        tooltip: 'titlebar_tabs.git_modified',
-    },
-    D: {
-        name: 'text-red-600 line-through dark:text-red-400',
-        tooltip: 'titlebar_tabs.git_deleted',
-    },
-    A: {
-        name: 'text-green-600 dark:text-green-400',
-        tooltip: 'titlebar_tabs.git_added',
-    },
-    U: {
-        name: 'text-green-600 dark:text-green-400',
-        tooltip: 'titlebar_tabs.git_untracked',
-    },
-};
-
-export function splitChatOfTab(
-    tab: WorkbenchTab,
-    title: string,
-): SplitChat | null {
-    if (tab.kind === 'chat') {
-        return {
-            workspace: tab.root,
-            conversation: tab.conversation ?? 0,
-            title,
-        };
-    }
-
-    return {
-        workspace: tab.root,
-        conversation: paneIdOfTab(tab.root, tab.key),
-        title,
-    };
-}
-
-function TabIcon({ tab }: { tab: WorkbenchTab }) {
-    if (tab.kind === 'file') {
-        return <FileIcon name={fileName(tab.path)} className="size-4" />;
-    }
-
-    if (tab.kind === 'terminal') {
-        return (
-            <SquareTerminal
-                aria-hidden="true"
-                className="size-3.5 shrink-0 text-muted-foreground"
-            />
-        );
-    }
-
-    const Icon = tab.cli === null ? MessageSquare : CLI_ICONS[tab.cli];
-
-    return <Icon aria-hidden="true" className="size-3.5 shrink-0" />;
-}
-
-export type TabGroup = {
-    index: number;
-    members: { tab: WorkbenchTab; tile: GridTile }[];
-    isShown: boolean;
-};
-
-const GROUP_KEY = 'group';
-const TAB_TRANSITION =
-    'transition-[color,background-color,box-shadow] duration-150 ease-out motion-reduce:transition-none';
-const TAB_ICON_BUTTON =
-    'flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-[color,background-color,opacity] duration-150 hover:bg-accent hover:text-foreground motion-reduce:transition-none';
-
-const isInside = (element: Element | null, x: number, y: number) => {
-    const box = element?.getBoundingClientRect();
-
-    return (
-        box !== undefined &&
-        x >= box.left &&
-        x <= box.right &&
-        y >= box.top &&
-        y <= box.bottom
-    );
-};
-
-function GroupTab({
-    group,
-    labels,
-    projectNameOf,
-    groupKey,
-    isTabStop,
-    registerNode,
-    onFocusKey,
-    onTabKeyDown,
-    onOpen,
-    onClose,
-    onActivate,
-    onUngroup,
-    onDrop,
-    passive = false,
-}: {
-    group: TabGroup;
-    labels: ReturnType<typeof labelTabs>;
-    projectNameOf: (root: string) => string;
-    groupKey: string;
-    isTabStop: boolean;
-    registerNode: (node: HTMLDivElement | null) => void;
-    onFocusKey: (key: string) => void;
-    onTabKeyDown: (
-        event: ReactKeyboardEvent<HTMLDivElement>,
-        open: () => void,
-        close: () => void,
-    ) => void;
-    onOpen: () => void;
-    onClose: () => void;
-    onActivate: (tab: WorkbenchTab) => void;
-    onUngroup: (tab: WorkbenchTab) => void;
-    onDrop: (source: SplitDragSource) => void;
-    passive?: boolean;
-}) {
-    const nodeRef = useRef<HTMLDivElement | null>(null);
-    const [isOverGroup, setIsOverGroup] = useState(false);
-    const [isMemberListOpen, setMemberListOpen] = useState(false);
-    const latestDrop = useRef(onDrop);
-    const memberTabs = group.members.map((member) => member.tab);
-
-    useEffect(() => {
-        latestDrop.current = onDrop;
-    });
-
-    useEffect(() => {
-        if (passive) return;
-        return subscribeSplitDrag(() => {
-            const drag = getSplitDrag();
-            const over =
-                drag !== null &&
-                drag.source.kind !== 'project' &&
-                isInside(nodeRef.current, drag.x, drag.y);
-
-            setIsOverGroup(over && !drag.isDropped);
-
-            if (over && drag.isDropped) {
-                latestDrop.current(drag.source);
-            }
-        });
-    }, [passive]);
-
-    const groupNames = memberTabs.map((tab) => labels.get(tab.key)?.name ?? '');
-    const memberClis = new Set(
-        memberTabs.map((tab) =>
-            tab.kind === 'chat' ? `${tab.cli}:${tab.model}` : tab.kind,
-        ),
-    );
-    const isOneAi =
-        memberClis.size === 1 && memberTabs.every((tab) => tab.kind === 'chat');
-    const shortNames = memberTabs.map((tab, index) =>
-        isOneAi ? shortProjectName(projectNameOf(tab.root)) : groupNames[index],
-    );
-    const nameCounts = new Map<string, number>();
-
-    shortNames.forEach((name) =>
-        nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1),
-    );
-
-    const groupLabel = [...nameCounts]
-        .map(([name, count]) => (count > 1 ? `${name} \u00d7${count}` : name))
-        .join(' \u00b7 ');
-    const groupTooltip = [
-        t('titlebar_tabs.group_title', { count: groupNames.length }),
-        ...group.members.map(
-            (member, index) =>
-                `${groupNames[index]} \u2014 ${t(tileLabelKey(member.tile))}`,
-        ),
-    ].join('\n');
-
-    return (
-        <div
-            ref={(node) => {
-                nodeRef.current = node;
-                registerNode(node);
-            }}
-            role={passive ? undefined : 'tab'}
-            data-tab-key={passive ? undefined : groupKey}
-            data-testid={passive ? undefined : 'titlebar-group-tab'}
-            data-count={group.members.length}
-            aria-selected={group.isShown}
-            aria-label={`${t('titlebar_tabs.group_title', { count: memberTabs.length })}: ${groupLabel}`}
-            aria-haspopup="menu"
-            tabIndex={isTabStop ? 0 : -1}
-            title={groupTooltip}
-            onClick={onOpen}
-            onKeyDown={(event) => {
-                if (
-                    event.key === 'ArrowDown' ||
-                    (event.key === 'Enter' && group.isShown)
-                ) {
-                    event.preventDefault();
-                    setMemberListOpen(true);
-
-                    return;
-                }
-
-                onTabKeyDown(event, onOpen, onClose);
-            }}
-            onFocus={() => onFocusKey(groupKey)}
-            className={cn(
-                'group/tab relative flex h-full max-w-[220px] min-w-0 shrink-0 cursor-default items-center gap-1.5 border-r border-sidebar-border pr-1 pl-3 text-xs select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset',
-                TAB_TRANSITION,
-                group.isShown
-                    ? 'bg-background text-foreground before:absolute before:inset-x-0 before:top-0 before:h-0.5 before:bg-primary'
-                    : 'bg-primary/5 text-muted-foreground hover:bg-accent/40 hover:text-foreground',
-                isOverGroup && 'ring-2 ring-primary/60 ring-inset',
-            )}
-        >
-            <span className="flex shrink-0 -space-x-1">
-                {memberTabs.slice(0, 4).map((tab) => (
-                    <span
-                        key={`${tab.root}\n${tab.key}`}
-                        className="flex size-4 items-center justify-center rounded-full bg-sidebar ring-1 ring-sidebar-border"
-                    >
-                        <TabIcon tab={tab} />
-                    </span>
-                ))}
-            </span>
-            <span className="min-w-0 truncate">{groupLabel}</span>
-            <DropdownMenu
-                open={isMemberListOpen}
-                onOpenChange={setMemberListOpen}
-            >
-                <DropdownMenuTrigger asChild>
-                    <button
-                        type="button"
-                        tabIndex={-1}
-                        data-testid="titlebar-group-members"
-                        aria-label={t('titlebar_tabs.group_members')}
-                        title={t('titlebar_tabs.group_members')}
-                        onClick={(event) => event.stopPropagation()}
-                        className={TAB_ICON_BUTTON}
-                    >
-                        <ChevronDown aria-hidden="true" className="size-3" />
-                    </button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" className="min-w-64">
-                    <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
-                        {t('titlebar_tabs.group_title', {
-                            count: memberTabs.length,
-                        })}
-                    </DropdownMenuLabel>
-                    {group.members.map((member, index) => (
-                        <DropdownMenuItem
-                            key={`${member.tab.root}\n${member.tab.key}`}
-                            data-testid="titlebar-group-member"
-                            onSelect={() => onActivate(member.tab)}
-                        >
-                            <TabIcon tab={member.tab} />
-                            <span className="min-w-0 flex-1 truncate">
-                                {groupNames[index]}
-                            </span>
-                            <span className="shrink-0 text-xs text-muted-foreground">
-                                {t(tileLabelKey(member.tile))}
-                            </span>
-                            <button
-                                type="button"
-                                aria-label={t('titlebar_tabs.ungroup', {
-                                    title: groupNames[index],
-                                })}
-                                title={t('titlebar_tabs.ungroup', {
-                                    title: groupNames[index],
-                                })}
-                                onClick={(event) => {
-                                    event.stopPropagation();
-                                    setMemberListOpen(false);
-                                    onUngroup(member.tab);
-                                }}
-                                className={TAB_ICON_BUTTON}
-                            >
-                                <X aria-hidden="true" className="size-3" />
-                            </button>
-                        </DropdownMenuItem>
-                    ))}
-                </DropdownMenuContent>
-            </DropdownMenu>
-            <button
-                type="button"
-                tabIndex={-1}
-                aria-label={t('titlebar_tabs.close_group')}
-                title={t('titlebar_tabs.close_group')}
-                onClick={(event) => {
-                    event.stopPropagation();
-                    onClose();
-                }}
-                className={TAB_ICON_BUTTON}
-            >
-                <X aria-hidden="true" className="size-3" />
-            </button>
-        </div>
-    );
-}
+export type { PanelChoice, TabGroup };
+export { panelChoiceOf } from '@/components/shell/titlebar/panel-choices';
+export {
+    shortProjectName,
+    splitChatOfTab,
+} from '@/components/shell/titlebar/tab-labels';
 
 export function TitlebarTabs({
     root,
@@ -571,8 +114,6 @@ export function TitlebarTabs({
     const scroller = useRef<HTMLDivElement>(null);
     const [pickedKeys, setSelection] = useState<Set<string>>(new Set());
     const [focusKey, setFocusKey] = useState<string | null>(null);
-    const [edges, setEdges] = useState({ start: false, end: false });
-    const [hiddenKeys, setHiddenKeys] = useState<string[]>([]);
     const [dropBefore, setDropBefore] = useState<{
         key: string | null;
     } | null>(null);
@@ -614,105 +155,11 @@ export function TitlebarTabs({
     const isOverGroupNode = (x: number, y: number) =>
         [...groupNodes.current.values()].some((node) => isInside(node, x, y));
     const latestDropOnStrip = useRef(onDropOnStrip);
-    const projectLookups = useRef(
-        new WeakMap<
-            Extract<SplitDragSource, { kind: 'project' }>,
-            {
-                ready: boolean;
-                chat: SplitChat | null;
-                promise: Promise<SplitChat | null>;
-                preview: Promise<void>;
-                failed: boolean;
-                notified: boolean;
-                selection: { cli: AgentCli; model: string | null } | null;
-            }
-        >(),
-    );
-    const getProjectLookup = (
-        source: Extract<SplitDragSource, { kind: 'project' }>,
-    ) => {
+    const projectLookups = useRef(new WeakMap<ProjectSource, ProjectLookup>());
+    const getProjectLookup = (source: ProjectSource) => {
         const cached = projectLookups.current.get(source);
         if (cached !== undefined) return cached;
-        const entry: {
-            ready: boolean;
-            chat: SplitChat | null;
-            promise: Promise<SplitChat | null>;
-            preview: Promise<void>;
-            failed: boolean;
-            notified: boolean;
-            selection: { cli: AgentCli; model: string | null } | null;
-        } = {
-            ready: false,
-            chat: null,
-            promise: Promise.resolve(null),
-            preview: Promise.resolve(),
-            failed: false,
-            notified: false,
-            selection: null,
-        };
-        entry.promise = ide.chatList(source.root).then((conversations) => {
-            const latest = conversations[0];
-            entry.chat =
-                latest === undefined
-                    ? null
-                    : {
-                          workspace: source.root,
-                          conversation: latest.id,
-                          title: latest.title,
-                      };
-            return entry.chat;
-        });
-        entry.preview = entry.promise
-            .then(async (chat) => {
-                const saved = getChatSelection(
-                    source.root,
-                    chat?.conversation ?? null,
-                );
-                const registered = listTabs(
-                    getProjectTabs(source.root),
-                    source.root,
-                ).find(
-                    (tab) =>
-                        tab.kind === 'chat' &&
-                        tab.conversation === (chat?.conversation ?? null),
-                );
-                if (saved !== undefined) {
-                    entry.selection = saved;
-                    entry.ready = true;
-                    return;
-                }
-                if (registered?.kind === 'chat' && registered.cli !== null) {
-                    entry.selection = {
-                        cli: registered.cli,
-                        model: registered.model,
-                    };
-                    entry.ready = true;
-                    return;
-                }
-                const [settings, history] = await Promise.allSettled([
-                    ideSettings.get(),
-                    chat === null
-                        ? Promise.resolve(null)
-                        : ide.chatLoad(chat.conversation, source.root),
-                ]);
-                const lastCli =
-                    history.status === 'fulfilled'
-                        ? history.value?.turns.at(-1)?.cli
-                        : undefined;
-                const defaultCli =
-                    settings.status === 'fulfilled'
-                        ? settings.value.defaultCli || 'claude'
-                        : 'claude';
-                entry.selection = {
-                    cli: lastCli ?? defaultCli,
-                    model: null,
-                };
-                entry.ready = true;
-            })
-            .catch((error: unknown) => {
-                entry.failed = true;
-                throw error;
-            });
+        const entry = createProjectLookup(source);
         projectLookups.current.set(source, entry);
         return entry;
     };
@@ -903,56 +350,7 @@ export function TitlebarTabs({
         };
     }, []);
 
-    useLayoutEffect(() => {
-        const element = scroller.current;
-
-        if (element === null) {
-            return;
-        }
-
-        const measure = () => {
-            const bounds = element.getBoundingClientRect();
-            const start = element.scrollLeft > 1;
-            const end =
-                element.scrollLeft + element.clientWidth <
-                element.scrollWidth - 1;
-
-            setEdges((current) =>
-                current.start === start && current.end === end
-                    ? current
-                    : { start, end },
-            );
-
-            const hidden = [
-                ...element.querySelectorAll<HTMLElement>('[data-tab-key]'),
-            ]
-                .filter((node) => {
-                    const box = node.getBoundingClientRect();
-
-                    return (
-                        box.left < bounds.left - 1 ||
-                        box.right > bounds.right + 1
-                    );
-                })
-                .map((node) => node.dataset.tabKey ?? '');
-
-            setHiddenKeys((current) =>
-                current.join('\n') === hidden.join('\n') ? current : hidden,
-            );
-        };
-
-        measure();
-        element.addEventListener('scroll', measure, { passive: true });
-
-        const observer = new ResizeObserver(measure);
-
-        observer.observe(element);
-
-        return () => {
-            element.removeEventListener('scroll', measure);
-            observer.disconnect();
-        };
-    }, [tabKeys]);
+    const { edges, hiddenKeys } = useTabOverflow(scroller, tabKeys);
 
     useEffect(() => {
         if (activeKey === null) {
@@ -1663,66 +1061,13 @@ export function TitlebarTabs({
                 </div>
             </div>
             <div className="flex shrink-0 items-center gap-0.5 px-1">
-                <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                        <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            data-testid="titlebar-new-tab"
-                            aria-label={t('titlebar_tabs.new_tab')}
-                            title={t('titlebar_tabs.new_tab')}
-                            className="text-muted-foreground"
-                        >
-                            <Plus aria-hidden="true" className="size-4" />
-                        </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="start" className="min-w-56">
-                        <DropdownMenuItem
-                            disabled={!hasProject}
-                            title={needsProject}
-                            onSelect={onNewTerminal}
-                        >
-                            <SquareTerminal aria-hidden="true" />
-                            {t('titlebar_tabs.terminal')}
-                            <DropdownMenuShortcut>
-                                {shortcut('T')}
-                            </DropdownMenuShortcut>
-                        </DropdownMenuItem>
-                        <DropdownMenuItem onSelect={onNewChat}>
-                            <MessageSquare aria-hidden="true" />
-                            {t('titlebar_tabs.chat')}
-                            <DropdownMenuShortcut>
-                                {shortcut('J', true)}
-                            </DropdownMenuShortcut>
-                        </DropdownMenuItem>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
-                            {t('titlebar_tabs.open_in_right_pane')}
-                        </DropdownMenuLabel>
-                        {PANEL_CHOICES.map((choice) => (
-                            <DropdownMenuItem
-                                key={choice.id}
-                                data-testid={`titlebar-panel-${choice.id}`}
-                                disabled={!hasProject && choice.id !== 'mobile'}
-                                title={
-                                    choice.id === 'mobile'
-                                        ? undefined
-                                        : needsProject
-                                }
-                                onSelect={() => onOpenPanel(choice.id)}
-                            >
-                                <choice.icon aria-hidden="true" />
-                                {choice.label()}
-                                {choice.shortcut !== undefined && (
-                                    <DropdownMenuShortcut>
-                                        {choice.shortcut}
-                                    </DropdownMenuShortcut>
-                                )}
-                            </DropdownMenuItem>
-                        ))}
-                    </DropdownMenuContent>
-                </DropdownMenu>
+                <NewTabMenu
+                    hasProject={hasProject}
+                    needsProject={needsProject}
+                    onNewTerminal={onNewTerminal}
+                    onNewChat={onNewChat}
+                    onOpenPanel={onOpenPanel}
+                />
                 {hiddenKeys.length > 0 && (
                     <DropdownMenu>
                         <DropdownMenuTrigger asChild>

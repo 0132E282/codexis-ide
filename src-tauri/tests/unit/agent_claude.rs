@@ -72,18 +72,31 @@ fn blocked_dirs_become_deny_rules_and_a_prompt_note() {
     let at = args.iter().position(|arg| arg == "--settings").unwrap();
     let settings: serde_json::Value = serde_json::from_str(&args[at + 1]).unwrap();
 
-    assert_eq!(
-        settings["permissions"]["deny"],
-        serde_json::json!(["Read(//Users/a/b/**)", "Edit(//Users/a/b/**)"])
-    );
+    let rules = settings["permissions"]["deny"].as_array().unwrap();
+
+    assert!(rules.contains(&serde_json::json!("Read(//Users/a/b/**)")));
+    assert!(rules.contains(&serde_json::json!("Edit(//Users/a/b/**)")));
     assert!(args[6].contains("only in the current project"));
 }
 
 #[test]
-fn no_blocked_dirs_means_no_settings() {
+fn secret_files_are_always_denied_even_without_blocked_dirs() {
     let args = mode_args(None);
+    let at = args.iter().position(|arg| arg == "--settings").unwrap();
+    let settings: serde_json::Value = serde_json::from_str(&args[at + 1]).unwrap();
+    let rules = settings["permissions"]["deny"].as_array().unwrap();
 
-    assert!(!args.iter().any(|arg| arg == "--settings"));
+    for rule in [
+        "Read(**/.env)",
+        "Read(**/.env.*)",
+        "Edit(**/*.pem)",
+        "Read(**/id_rsa*)",
+    ] {
+        assert!(rules.contains(&serde_json::json!(rule)), "{rule}");
+    }
+    assert!(!rules
+        .iter()
+        .any(|rule| rule.as_str().unwrap().contains("//")));
     assert!(!args[6].contains("only in the current project"));
 }
 

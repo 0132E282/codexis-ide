@@ -29,7 +29,7 @@ const DENIED_DIRECTORIES: [&str; 4] = [".git", "storage", "vendor", "node_module
 const HIDDEN_FROM_TREE: [&str; 6] = [".git", ".svn", ".hg", "CVS", ".DS_Store", "Thumbs.db"];
 
 /// Shell-style patterns (`*` only) matched against the lower-cased file name: secrets, keys and macOS's `.DS_Store`.
-const DENIED_NAMES: [&str; 19] = [
+pub(crate) const DENIED_NAMES: [&str; 19] = [
     ".env",
     ".env.*",
     "*.pem",

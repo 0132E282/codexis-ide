@@ -13,7 +13,7 @@ import {
 } from '@/components/code-viewer/constants';
 import type { TreeNode } from '@/components/code-viewer/types/tree';
 
-/** One row of the tree. Memoized on primitives, so choosing a file re-renders only the row that lost the selection and the one that got it, not every row (each has a context menu and an icon). */
+/** One row of the tree. The button skips layout and paint while it is scrolled out of view (`content-visibility`), so a long tree scrolls and opens smoothly; its focus ring is inset because that containment clips anything outside the box. Memoized on primitives, so choosing a file re-renders only the row that lost the selection and the one that got it, not every row (each has a context menu and an icon). */
 const TreeRow = memo(function TreeRow({
     node,
     depth,
@@ -84,7 +84,7 @@ const TreeRow = memo(function TreeRow({
                 }
                 style={{ paddingLeft: `${depth * 12 + 8}px` }}
                 className={cn(
-                    'flex w-full items-center gap-1.5 rounded-sm py-1 pr-2 text-left text-sm hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                    'flex w-full [contain-intrinsic-size:auto_28px] [content-visibility:auto] items-center gap-1.5 rounded-sm py-1 pr-2 text-left text-sm hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:outline-none',
                     isSelected &&
                         'bg-accent text-accent-foreground ring-1 ring-inset ring-primary/20',
                     isMarked &&

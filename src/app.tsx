@@ -57,10 +57,8 @@ import type { SplitDragSource } from '@/lib/split-drag';
 import {
     fullPane,
     SPLIT_MAX_PANES,
-    layOutEvenly,
     planDrop,
     planGroupDrop,
-    readingOrder,
     removePane,
 } from '@/lib/split-layout';
 import type { DropPlan, SplitChat } from '@/lib/split-layout';
@@ -81,6 +79,20 @@ import {
     useProjectTabs,
 } from '@/lib/workbench-tabs';
 import type { WorkbenchTab } from '@/lib/workbench-tabs';
+import {
+    NEW_CHAT_PANE,
+    NO_PANES,
+    nextRequestId,
+    ONBOARDING_COMPLETED_STORAGE_KEY,
+    shouldShowOnboarding,
+    SIDEBAR_MIN_WIDTH,
+    SIDEBAR_OPEN_WIDTH,
+} from '@/lib/app-shell-constants';
+import {
+    readMixedSplit,
+    readOtherGroups,
+    saveMixedSplit,
+} from '@/lib/split-persistence';
 
 const SettingsPage = lazy(() =>
     import('@/components/shell/settings-dialog').then((module) => ({
@@ -92,157 +104,6 @@ const UsagePage = lazy(() =>
         default: module.UsagePage,
     })),
 );
-// * A split screen holding terminal or file tabs: the backend keeps chats only, so such a layout is kept here, whole.
-const MIXED_SPLIT_STORAGE_KEY = 'codexis.split-layout';
-const OTHER_GROUPS_STORAGE_KEY = 'codexis.split-other-groups';
-// * Requests to the editor (close, keep, reveal) carry a new id each, so the same file asked twice is acted on twice.
-let requestCounter = 0;
-const nextRequestId = () => ++requestCounter;
-// * The pane id of a new chat not saved yet (conversation ids start at 1, tab panes are negative).
-const NEW_CHAT_PANE = 0;
-
-type SavedPane = {
-    root: string;
-    /** A chat's conversation, or the key of a terminal or file tab. */
-    conversation?: number;
-    tab?: string;
-    title: string;
-    tile: GridMember['tile'];
-};
-
-function restorePanes(saved: SavedPane[]): GridMember[] {
-    const panes = saved.flatMap((pane): GridMember[] => {
-        if (typeof pane.root !== 'string') {
-            return [];
-        }
-
-        if (typeof pane.conversation === 'number') {
-            return [
-                {
-                    workspace: pane.root,
-                    conversation: pane.conversation,
-                    title: pane.title,
-                    tile: pane.tile,
-                },
-            ];
-        }
-
-        const key = pane.tab ?? '';
-        // * A terminal tab closed since is gone; a file pane only needs its path.
-        const isLive =
-            key.startsWith('file:') ||
-            getProjectTabs(pane.root).terminals.some(
-                (terminal) => terminal.key === key,
-            );
-
-        return isLive
-            ? [
-                  {
-                      workspace: pane.root,
-                      conversation: paneIdOfTab(pane.root, key),
-                      title: pane.title,
-                      tile: pane.tile,
-                  },
-              ]
-            : [];
-    });
-
-    return panes.length === saved.length
-        ? panes
-        : layOutEvenly(readingOrder(panes));
-}
-
-function serializePanes(panes: GridMember[]): SavedPane[] {
-    return panes.map((pane): SavedPane => {
-        const tab = tabOfPane(pane.conversation);
-
-        return tab === null
-            ? {
-                  root: pane.workspace,
-                  conversation: pane.conversation,
-                  title: pane.title,
-                  tile: pane.tile,
-              }
-            : {
-                  root: tab.root,
-                  tab: tab.key,
-                  title: pane.title,
-                  tile: pane.tile,
-              };
-    });
-}
-
-function readMixedSplit(): GridMember[] {
-    try {
-        const saved: unknown = JSON.parse(
-            localStorage.getItem(MIXED_SPLIT_STORAGE_KEY) ?? '[]',
-        );
-
-        return Array.isArray(saved) ? restorePanes(saved as SavedPane[]) : [];
-    } catch {
-        return [];
-    }
-}
-
-function readOtherGroups(): GridMember[][] {
-    try {
-        const saved: unknown = JSON.parse(
-            localStorage.getItem(OTHER_GROUPS_STORAGE_KEY) ?? '[]',
-        );
-
-        return Array.isArray(saved)
-            ? (saved as SavedPane[][])
-                  .filter(Array.isArray)
-                  .map(restorePanes)
-                  .filter((panes) => panes.length >= 2)
-            : [];
-    } catch {
-        return [];
-    }
-}
-
-function saveMixedSplit(panes: GridMember[], others: GridMember[][]) {
-    try {
-        if (panes.every((pane) => !isTabPane(pane.conversation))) {
-            localStorage.removeItem(MIXED_SPLIT_STORAGE_KEY);
-        } else {
-            localStorage.setItem(
-                MIXED_SPLIT_STORAGE_KEY,
-                JSON.stringify(serializePanes(panes)),
-            );
-        }
-
-        if (others.length === 0) {
-            localStorage.removeItem(OTHER_GROUPS_STORAGE_KEY);
-        } else {
-            localStorage.setItem(
-                OTHER_GROUPS_STORAGE_KEY,
-                JSON.stringify(others.map(serializePanes)),
-            );
-        }
-    } catch (caught) {
-        toast.error(errorText(caught));
-    }
-}
-const ONBOARDING_COMPLETED_STORAGE_KEY = 'codexis.onboarding.completed';
-
-function shouldShowOnboarding() {
-    try {
-        return (
-            localStorage.getItem(ONBOARDING_COMPLETED_STORAGE_KEY) !== 'true'
-        );
-    } catch {
-        return true;
-    }
-}
-
-// * The sidebar is either this wide or folded away; only the edge button changes it.
-const SIDEBAR_OPEN_WIDTH = 224;
-const SIDEBAR_MIN_WIDTH = 120;
-
-// * The start screen shows no chat: a drop there fills the screen.
-const NO_PANES: GridMember[] = [];
-
 export default function App() {
     const workspace = useWorkspace();
     const [workspaceTitlebarTarget, setWorkspaceTitlebarTarget] =

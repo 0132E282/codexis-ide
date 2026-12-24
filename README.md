@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/0132E282/codexis-ide/actions/workflows/build.yml"><img src="https://github.com/0132E282/codexis-ide/actions/workflows/build.yml/badge.svg" alt="CI" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="Giấy phép MIT" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-All%20rights%20reserved-red.svg" alt="Bản quyền độc quyền" /></a>
   <img src="https://img.shields.io/badge/platform-macOS%20(Apple%20Silicon)-lightgrey.svg" alt="Nền tảng macOS" />
   <img src="https://img.shields.io/badge/Tauri-2-24C8DB.svg" alt="Tauri 2" />
 </p>
@@ -176,4 +176,4 @@ Nếu có file `projects.json` cũ trong thư mục dữ liệu, các dự án t
 
 ## Giấy phép
 
-Mã nguồn mở theo giấy phép [MIT](LICENSE).
+Bản quyền độc quyền, giữ mọi quyền ([LICENSE](LICENSE)): không được sao chép, sửa đổi hay phân phối khi chưa có sự đồng ý bằng văn bản.

@@ -1,5 +1,12 @@
 import { FileDiff, HardDrive, Play, Undo2 } from 'lucide-react';
-import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import {
+    useCallback,
+    useContext,
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+} from 'react';
 import { toast } from 'sonner';
 import { FileIcon } from '@/components/ai-chat/file-icon';
 import { UnifiedDiff } from '@/components/ai-chat/unified-diff';
@@ -15,6 +22,8 @@ import { ide, onTerminalData, onTerminalExit } from '@/lib/ide';
 import type { ChangedFile, Step } from '@/lib/ide';
 import { findRunnableCommands } from '@/lib/runnable-files';
 import type { ProjectFileReader, RunnableCommand } from '@/lib/runnable-files';
+
+const PREFETCHED_DIFF_FILES = 30;
 
 const WORKTREE_PREFIX = /^.*\/worktrees\/[^/]+\/[^/]+\//;
 
@@ -36,48 +45,47 @@ function changesByPath(steps: Step[]) {
     return changes;
 }
 
-function GitFileDiff({ file }: { file: ChangedFile }) {
-    const root = useContext(ProjectRootContext);
-    const [sides, setSides] = useState<{
-        before: string;
-        after: string;
-    } | null>(null);
+type DiffSides = { before: string; after: string };
+
+function readGitSides(file: ChangedFile, root: string | undefined) {
+    const head =
+        file.status === 'A'
+            ? Promise.resolve('')
+            : api
+                  .get<{ content?: string }>('/ai-chat/local/head', {
+                      params: { path: file.path, root },
+                  })
+                  .then(({ data }) => data.content ?? '');
+    const current =
+        file.status === 'D'
+            ? Promise.resolve('')
+            : api
+                  .get<{ content?: string }>('/ai-chat/local/file', {
+                      params: { path: file.path, root },
+                  })
+                  .then(({ data }) => data.content ?? '');
+
+    return Promise.all([head, current])
+        .then(([before, after]): DiffSides => ({ before, after }))
+        .catch((): DiffSides => ({ before: '', after: '' }));
+}
+
+function GitFileDiff({ load }: { load: () => Promise<DiffSides> }) {
+    const [sides, setSides] = useState<DiffSides | null>(null);
 
     useEffect(() => {
         let cancelled = false;
-        const head =
-            file.status === 'A'
-                ? Promise.resolve('')
-                : api
-                      .get<{ content?: string }>('/ai-chat/local/head', {
-                          params: { path: file.path, root },
-                      })
-                      .then(({ data }) => data.content ?? '');
-        const current =
-            file.status === 'D'
-                ? Promise.resolve('')
-                : api
-                      .get<{ content?: string }>('/ai-chat/local/file', {
-                          params: { path: file.path, root },
-                      })
-                      .then(({ data }) => data.content ?? '');
 
-        Promise.all([head, current])
-            .then(([before, after]) => {
-                if (!cancelled) {
-                    setSides({ before, after });
-                }
-            })
-            .catch(() => {
-                if (!cancelled) {
-                    setSides({ before: '', after: '' });
-                }
-            });
+        void load().then((loaded) => {
+            if (!cancelled) {
+                setSides(loaded);
+            }
+        });
 
         return () => {
             cancelled = true;
         };
-    }, [file.path, file.status, root]);
+    }, [load]);
 
     return sides === null ? null : (
         <UnifiedDiff before={sides.before} after={sides.after} />
@@ -268,6 +276,33 @@ export function ChangedFilesCard({
     const root = useContext(ProjectRootContext);
     const changes = useMemo(() => changesByPath(steps), [steps]);
     const runnableCommands = useRunnableCommands(files, root);
+    const gitSides = useRef(new Map<string, Promise<DiffSides>>());
+    const filesKey = files
+        .map((file) => `${file.status} ${file.path}`)
+        .join('\n');
+
+    const loadGitSides = useCallback(
+        (file: ChangedFile) => {
+            const key = `${file.status} ${file.path}`;
+            let sides = gitSides.current.get(key);
+
+            if (sides === undefined) {
+                sides = readGitSides(file, root);
+                gitSides.current.set(key, sides);
+            }
+
+            return sides;
+        },
+        [root],
+    );
+
+    useEffect(() => {
+        files
+            .filter((file) => !changes.has(file.path))
+            .slice(0, PREFETCHED_DIFF_FILES)
+            .forEach((file) => void loadGitSides(file));
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the paths: `files` is a new array on every render
+    }, [filesKey, loadGitSides]);
 
     const toggleReview = (filePath: string) =>
         setReviewingPaths((current) =>
@@ -399,7 +434,9 @@ export function ChangedFilesCard({
                                             after={change.after}
                                         />
                                     ) : (
-                                        <GitFileDiff file={file} />
+                                        <GitFileDiff
+                                            load={() => loadGitSides(file)}
+                                        />
                                     )}
                                 </div>
                             )}

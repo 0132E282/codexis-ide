@@ -6,7 +6,6 @@ import {
     FileCode2,
     GitPullRequest,
     LoaderCircle,
-    MessageSquarePlus,
     Search,
     X,
 } from 'lucide-react';
@@ -35,551 +34,56 @@ import type {
     RailGithubPullRequest,
     RailGithubPullRequestBody,
     RailGithubPullRequestDiscussion,
-    RailGithubPullRequestDiscussionItem,
     RailGithubPullRequestFiles,
     RailGithubPullRequests,
     RailGithubInlineCommentSide,
-    RailGithubStatus,
 } from '@/lib/ide-session-rail';
 import { t } from '@/lib/i18n';
-
-type PullRequestFilter = 'not_merged' | 'merged';
-type PullRequestTab = 'summary' | 'changes';
-type PullRequestDiffMode = 'split' | 'unified';
-type InlineCommentSelection = {
-    path: string;
-    side: RailGithubInlineCommentSide;
-    startLine: number;
-    endLine: number;
-};
-type InlineCommentDrag = InlineCommentSelection & {
-    pointerId: number;
-    moved: boolean;
-};
-type ResourceRequest<Result> =
-    | { key: string; status: 'failed' }
-    | { key: string; status: 'loaded'; result: Result };
-type ChangedFile = RailGithubPullRequestFiles['files'][number];
-const EMPTY_PULL_REQUESTS: RailGithubPullRequest[] = [];
-const EMPTY_CHANGED_FILES: ChangedFile[] = [];
-const EMPTY_DISCUSSION_ITEMS: RailGithubPullRequestDiscussionItem[] = [];
-const SPINNER_CLASS = 'animate-spin motion-reduce:animate-none';
-const FADE_IN =
-    'animate-in duration-150 ease-out fade-in motion-reduce:animate-none';
-const DATE_FORMATTER = new Intl.DateTimeFormat(undefined, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-});
-const pullRequestCache = new Map<string, RailGithubPullRequests>();
-const MAX_CACHED_PULL_REQUEST_REPOSITORIES = 5;
-const PULL_REQUESTS_LIST_WIDTH_KEY = 'codexis.pull-requests.list-width';
-const CHANGED_FILES_WIDTH_KEY = 'codexis.pull-requests.changed-files-width';
-
-function maxPullRequestsListWidth(availableWidth: number) {
-    return Math.min(360, Math.max(280, availableWidth - 320));
-}
-
-function maxChangedFilesWidth() {
-    return Math.min(600, window.innerWidth * 0.5);
-}
-
-type DiffRow = {
-    id: number;
-    kind: 'context' | 'change' | 'hunk';
-    oldLine: number | null;
-    oldText: string;
-    newLine: number | null;
-    newText: string;
-};
-
-function parseDiffPatch(patch: string): DiffRow[] {
-    const rows: DiffRow[] = [];
-    let oldLine = 0;
-    let newLine = 0;
-    let rowId = 0;
-    let removed: { line: number; text: string }[] = [];
-    let added: { line: number; text: string }[] = [];
-
-    const flushChanges = () => {
-        const changedRows = Math.max(removed.length, added.length);
-        for (let index = 0; index < changedRows; index += 1) {
-            const old = removed[index];
-            const next = added[index];
-            rows.push({
-                id: rowId++,
-                kind: 'change',
-                oldLine: old?.line ?? null,
-                oldText: old?.text ?? '',
-                newLine: next?.line ?? null,
-                newText: next?.text ?? '',
-            });
-        }
-        removed = [];
-        added = [];
-    };
-
-    for (const line of patch.split('\n')) {
-        if (line.startsWith('@@')) {
-            flushChanges();
-            const range = line.match(/@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
-            if (range) {
-                oldLine = Number(range[1]);
-                newLine = Number(range[2]);
-            }
-            rows.push({
-                id: rowId++,
-                kind: 'hunk',
-                oldLine: null,
-                oldText: line,
-                newLine: null,
-                newText: line,
-            });
-            continue;
-        }
-
-        if (line.startsWith('+')) {
-            added.push({ line: newLine, text: line.slice(1) });
-            newLine += 1;
-            continue;
-        }
-
-        if (line.startsWith('-')) {
-            removed.push({ line: oldLine, text: line.slice(1) });
-            oldLine += 1;
-            continue;
-        }
-
-        if (line.startsWith(' ')) {
-            flushChanges();
-            const text = line.slice(1);
-            rows.push({
-                id: rowId++,
-                kind: 'context',
-                oldLine,
-                oldText: text,
-                newLine,
-                newText: text,
-            });
-            oldLine += 1;
-            newLine += 1;
-        }
-    }
-
-    flushChanges();
-    return rows;
-}
-
-function PullRequestStatus({
-    pullRequest,
-}: {
-    pullRequest: RailGithubPullRequest;
-}) {
-    const state = pullRequest.state.toLowerCase();
-    const label = pullRequest.isDraft
-        ? 'github_pr.draft'
-        : state === 'merged'
-          ? 'github_pr.merged'
-          : state === 'closed'
-            ? 'github_pr.closed'
-            : 'github_pr.open';
-    const color =
-        state === 'merged'
-            ? 'bg-violet-500/15 text-violet-300'
-            : state === 'closed'
-              ? 'bg-rose-500/10 text-rose-400'
-              : 'bg-emerald-500/15 text-emerald-400';
-    return (
-        <span
-            className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium ${color}`}
-        >
-            {t(label)}
-        </span>
-    );
-}
-
-function updatedLabel(updatedAt: string): string | null {
-    const date = new Date(updatedAt);
-
-    if (Number.isNaN(date.getTime())) {
-        return null;
-    }
-
-    return DATE_FORMATTER.format(date);
-}
-
-function githubStatusError(
-    status: RailGithubStatus,
-    fallbackKey = 'github_pr.action_failed',
-): string {
-    if (status === 'no_cli') return t('github_pr.no_cli');
-    if (status === 'signed_out') return t('github_pr.signed_out');
-    if (status === 'no_remote') return t('github_pr.no_remote');
-    return t(fallbackKey);
-}
-
-function requestErrorMessage(
-    request: ResourceRequest<{ status: RailGithubStatus }> | null,
-    failedKey: string,
-): string | null {
-    if (request === null) return null;
-    if (request.status === 'failed') return t(failedKey);
-    return request.result.status === 'ok'
-        ? null
-        : githubStatusError(request.result.status, failedKey);
-}
-
-function fileName(path: string): string {
-    return path.split('/').at(-1) ?? path;
-}
-
-function groupFilesByDirectory(files: ChangedFile[]) {
-    const groups = new Map<string, ChangedFile[]>();
-
-    for (const file of files) {
-        const directory = file.path.includes('/')
-            ? file.path.slice(0, file.path.lastIndexOf('/'))
-            : t('github_pr.root_files');
-        const group = groups.get(directory);
-
-        if (group === undefined) {
-            groups.set(directory, [file]);
-        } else {
-            group.push(file);
-        }
-    }
-
-    return [...groups.entries()];
-}
-
-function groupDiffComments(
-    rows: DiffRow[],
-    comments: RailGithubPullRequestDiscussionItem[],
-) {
-    const indicesByLine = new Map<number, number[]>();
-
-    comments.forEach((item, index) => {
-        if (item.line === null) return;
-        const indices = indicesByLine.get(item.line);
-
-        if (indices === undefined) {
-            indicesByLine.set(item.line, [index]);
-        } else {
-            indices.push(index);
-        }
-    });
-
-    const byRow = new Map<number, RailGithubPullRequestDiscussionItem[]>();
-    const shownLines = new Set<number>();
-
-    for (const row of rows) {
-        const indices = new Set<number>();
-
-        for (const line of [row.oldLine, row.newLine]) {
-            if (line === null) continue;
-            shownLines.add(line);
-            indicesByLine.get(line)?.forEach((index) => indices.add(index));
-        }
-
-        if (indices.size > 0) {
-            byRow.set(
-                row.id,
-                [...indices]
-                    .sort((first, second) => first - second)
-                    .map((index) => comments[index]),
-            );
-        }
-    }
-
-    return {
-        byRow,
-        withoutLine: comments.filter(
-            (item) => item.line === null || !shownLines.has(item.line),
-        ),
-    };
-}
-
-function usePullRequestResource<Result>(
-    root: string | null,
-    number: number | null,
-    load: (root: string, number: number) => Promise<Result>,
-    refreshSequence = 0,
-): ResourceRequest<Result> | null {
-    const [request, setRequest] = useState<ResourceRequest<Result> | null>(
-        null,
-    );
-    const key = root && number !== null ? `${root}:${number}` : null;
-
-    useEffect(() => {
-        let isCurrent = true;
-        if (!root || number === null) return;
-
-        const requestKey = `${root}:${number}`;
-        void load(root, number)
-            .then((result) => {
-                if (isCurrent) {
-                    setRequest({ key: requestKey, status: 'loaded', result });
-                }
-            })
-            .catch(() => {
-                if (isCurrent) {
-                    setRequest({ key: requestKey, status: 'failed' });
-                }
-            });
-
-        return () => {
-            isCurrent = false;
-        };
-    }, [load, number, refreshSequence, root]);
-
-    return key !== null && request?.key === key ? request : null;
-}
-
-const loadPullRequestFiles = (root: string, number: number) =>
-    ideSessionRail.githubPullRequestFiles(root, number);
-const loadPullRequestBody = (root: string, number: number) =>
-    ideSessionRail.githubPullRequestBody(root, number);
-const loadPullRequestDiscussion = (root: string, number: number) =>
-    ideSessionRail.githubPullRequestDiscussion(root, number);
-
-function EmptyLineNumber() {
-    return (
-        <span className="select-none border-r border-border/50 pr-2 text-right text-muted-foreground" />
-    );
-}
-
-function PullRequestDiscussionList({
-    kind,
-    items,
-    isLoading,
-    errorMessage,
-}: {
-    kind: RailGithubPullRequestDiscussionItem['kind'];
-    items: RailGithubPullRequestDiscussionItem[];
-    isLoading: boolean;
-    errorMessage: string | null;
-}) {
-    const visibleItems = items.filter((item) => item.kind === kind);
-    const titleKey =
-        kind === 'review' ? 'github_pr.reviews' : 'github_pr.comments';
-    const emptyKey =
-        kind === 'review'
-            ? 'github_pr.reviews_empty'
-            : 'github_pr.comments_empty';
-
-    return (
-        <section
-            aria-label={t(titleKey)}
-            className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-md border border-border bg-background/30"
-        >
-            <h3 className="flex items-center border-b border-border px-3 py-2 text-xs font-semibold">
-                {t(titleKey)}
-                <span className="ml-2 rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground">
-                    {visibleItems.length}
-                </span>
-            </h3>
-            {isLoading ? (
-                <p
-                    role="status"
-                    className="px-3 py-3 text-xs text-muted-foreground"
-                >
-                    {t('github_pr.discussion_loading')}
-                </p>
-            ) : errorMessage !== null ? (
-                <p role="alert" className="px-3 py-3 text-xs text-destructive">
-                    {errorMessage}
-                </p>
-            ) : visibleItems.length === 0 ? (
-                <p className="px-3 py-3 text-xs text-muted-foreground">
-                    {t(emptyKey)}
-                </p>
-            ) : (
-                <ul className="max-h-72 divide-y divide-border overflow-y-auto">
-                    {visibleItems.map((item, index) => {
-                        const stateLabel =
-                            item.state === 'APPROVED'
-                                ? t('github_pr.review_mode_approve')
-                                : item.state === 'CHANGES_REQUESTED'
-                                  ? t('github_pr.review_mode_request_changes')
-                                  : item.state === 'COMMENTED'
-                                    ? t('github_pr.review_mode_comment')
-                                    : item.state;
-                        const dateLabel = updatedLabel(item.createdAt);
-
-                        return (
-                            <li
-                                key={`${item.kind}:${item.author}:${item.createdAt}:${index}`}
-                            >
-                                <article className="px-3 py-2">
-                                    <header className="flex flex-wrap items-center gap-1.5 text-[10px]">
-                                        <span className="font-medium">
-                                            {item.author ||
-                                                t('github_pr.unknown_author')}
-                                        </span>
-                                        {item.state && (
-                                            <span className="rounded-full bg-muted px-1.5 py-0.5 text-muted-foreground">
-                                                {stateLabel}
-                                            </span>
-                                        )}
-                                        {dateLabel && (
-                                            <time
-                                                dateTime={item.createdAt}
-                                                className="ml-auto text-muted-foreground"
-                                            >
-                                                {dateLabel}
-                                            </time>
-                                        )}
-                                    </header>
-                                    {item.body && (
-                                        <p className="mt-1.5 whitespace-pre-wrap break-words text-xs leading-5 text-muted-foreground">
-                                            {item.body}
-                                        </p>
-                                    )}
-                                    {item.path && (
-                                        <p className="mt-1 text-[10px] text-muted-foreground">
-                                            <code>
-                                                {item.path}
-                                                {item.line
-                                                    ? `:${item.line}`
-                                                    : ''}
-                                            </code>
-                                        </p>
-                                    )}
-                                    {item.url?.startsWith(
-                                        'https://github.com/',
-                                    ) && (
-                                        <a
-                                            href={item.url}
-                                            target="_blank"
-                                            rel="noreferrer"
-                                            className="mt-1 inline-flex text-[10px] text-primary hover:underline"
-                                        >
-                                            {t('github_pr.open_on_github')}
-                                        </a>
-                                    )}
-                                </article>
-                            </li>
-                        );
-                    })}
-                </ul>
-            )}
-        </section>
-    );
-}
-
-function PullRequestInlineComments({
-    items,
-}: {
-    items: RailGithubPullRequestDiscussionItem[];
-}) {
-    if (items.length === 0) return null;
-
-    return (
-        <div
-            aria-label={t('github_pr.comments')}
-            role="list"
-            className="space-y-2 bg-card/40 px-3 py-2 font-sans"
-        >
-            {items.map((item, index) => {
-                const dateLabel = updatedLabel(item.createdAt);
-
-                return (
-                    <article
-                        key={`${item.author}:${item.createdAt}:${index}`}
-                        role="listitem"
-                        className="rounded-md border border-border bg-background/80 px-3 py-2"
-                    >
-                        <header className="flex flex-wrap items-center gap-1.5 text-[10px]">
-                            <span className="font-medium">
-                                {item.author || t('github_pr.unknown_author')}
-                            </span>
-                            {dateLabel && (
-                                <time
-                                    dateTime={item.createdAt}
-                                    className="ml-auto text-muted-foreground"
-                                >
-                                    {dateLabel}
-                                </time>
-                            )}
-                            {item.path && (
-                                <code className="w-full truncate text-muted-foreground">
-                                    {item.path}
-                                    {item.line ? `:${item.line}` : ''}
-                                </code>
-                            )}
-                        </header>
-                        {item.body && (
-                            <p className="mt-1 whitespace-pre-wrap break-words text-xs leading-5 text-muted-foreground">
-                                {item.body}
-                            </p>
-                        )}
-                        {item.url?.startsWith('https://github.com/') && (
-                            <a
-                                href={item.url}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="mt-1 inline-flex text-[10px] text-primary hover:underline"
-                            >
-                                {t('github_pr.open_on_github')}
-                            </a>
-                        )}
-                    </article>
-                );
-            })}
-        </div>
-    );
-}
-
-function DiffLineCommentButton({
-    line,
-    side,
-    selected,
-    disabled,
-    onSelect,
-    onPointerDown,
-    onPointerEnter,
-}: {
-    line: number;
-    side: RailGithubInlineCommentSide;
-    selected: boolean;
-    disabled: boolean;
-    onSelect: () => void;
-    onPointerDown: (event: ReactPointerEvent<HTMLButtonElement>) => void;
-    onPointerEnter: () => void;
-}) {
-    const sideLabel = t(
-        side === 'LEFT'
-            ? 'github_pr.inline_side_left'
-            : 'github_pr.inline_side_right',
-    );
-    const label = t('github_pr.add_inline_comment_line', {
-        line,
-        side: sideLabel,
-    });
-
-    return (
-        <button
-            type="button"
-            aria-label={label}
-            title={label}
-            aria-pressed={selected}
-            disabled={disabled}
-            onPointerDown={onPointerDown}
-            onPointerEnter={onPointerEnter}
-            onClick={onSelect}
-            className={`group relative flex h-full w-full select-none items-center justify-end border-r border-border/50 pr-2 text-right text-muted-foreground hover:text-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:hover:text-muted-foreground ${selected ? 'bg-primary/20 text-primary' : ''}`}
-        >
-            <span className="transition-opacity group-hover:opacity-0 group-focus-visible:opacity-0">
-                {line}
-            </span>
-            {!disabled && (
-                <MessageSquarePlus
-                    aria-hidden="true"
-                    className="absolute right-1 top-1/2 size-3 -translate-y-1/2 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
-                />
-            )}
-        </button>
-    );
-}
+import {
+    CHANGED_FILES_WIDTH_KEY,
+    EMPTY_CHANGED_FILES,
+    EMPTY_DISCUSSION_ITEMS,
+    EMPTY_PULL_REQUESTS,
+    FADE_IN,
+    MAX_CACHED_PULL_REQUEST_REPOSITORIES,
+    PULL_REQUESTS_LIST_WIDTH_KEY,
+    SPINNER_CLASS,
+    maxChangedFilesWidth,
+    maxPullRequestsListWidth,
+    pullRequestCache,
+} from '@/components/shell/pull-requests/types';
+import type {
+    DiffRow,
+    InlineCommentDrag,
+    InlineCommentSelection,
+    PullRequestDiffMode,
+    PullRequestFilter,
+    PullRequestTab,
+} from '@/components/shell/pull-requests/types';
+import {
+    fileName,
+    groupDiffComments,
+    groupFilesByDirectory,
+    parseDiffPatch,
+} from '@/components/shell/pull-requests/diff';
+import {
+    githubStatusError,
+    requestErrorMessage,
+    updatedLabel,
+} from '@/components/shell/pull-requests/helpers';
+import {
+    loadPullRequestBody,
+    loadPullRequestDiscussion,
+    loadPullRequestFiles,
+    usePullRequestResource,
+} from '@/components/shell/pull-requests/use-pull-request-resource';
+import { PullRequestStatus } from '@/components/shell/pull-requests/pull-request-status';
+import {
+    DiffLineCommentButton,
+    EmptyLineNumber,
+    PullRequestDiscussionList,
+    PullRequestInlineComments,
+} from '@/components/shell/pull-requests/pull-request-comments';
 
 export function PullRequestsScreen({
     root,

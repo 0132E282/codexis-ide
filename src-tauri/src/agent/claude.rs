@@ -26,16 +26,17 @@ const PLAN_ROLE: &str = include_str!("../../../prompts/chat/plan.md");
 /// What the chat prompt gets when some saved projects are closed (`prompts/chat/selected-projects.md`): the CLI stays in the selected projects.
 const SELECTED_PROJECTS_ROLE: &str = include_str!("../../../prompts/chat/selected-projects.md");
 
-/// The `--settings` JSON that denies reading and editing `dirs`: each absolute folder gets a `Read` and an `Edit` rule, where `//` marks an absolute path.
+/// The `--settings` JSON that always denies reading and editing secret files (`.env`, keys, credentials) in any folder, and `dirs`: each absolute folder gets a `Read` and an `Edit` rule, where `//` marks an absolute path.
 fn deny_settings(dirs: &[String]) -> String {
-    let rules: Vec<String> = dirs
+    let secrets = crate::workspace::DENIED_NAMES
         .iter()
-        .flat_map(|dir| {
-            let path = dir.trim_matches('/');
+        .flat_map(|name| ["Read", "Edit"].map(|tool| format!("{tool}(**/{name})")));
+    let folders = dirs.iter().flat_map(|dir| {
+        let path = dir.trim_matches('/');
 
-            ["Read", "Edit"].map(|tool| format!("{tool}(//{path}/**)"))
-        })
-        .collect();
+        ["Read", "Edit"].map(|tool| format!("{tool}(//{path}/**)"))
+    });
+    let rules: Vec<String> = secrets.chain(folders).collect();
 
     serde_json::json!({ "permissions": { "deny": rules } }).to_string()
 }
@@ -127,11 +128,9 @@ impl AgentCli for ClaudeAgent {
             args.push(dir.clone());
         }
 
-        // * The saved projects the chat has not selected stay closed to the CLI.
-        if !options.blocked_dirs.is_empty() {
-            args.push("--settings".to_string());
-            args.push(deny_settings(options.blocked_dirs));
-        }
+        // * Secret files are always closed to the CLI, and so are the saved projects the chat has not selected.
+        args.push("--settings".to_string());
+        args.push(deny_settings(options.blocked_dirs));
 
         args
     }

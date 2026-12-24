@@ -322,7 +322,9 @@ export const Composer = memo(function Composer({
                         } else if (paths.length > 0) {
                             event.preventDefault();
                             onPastePaths(paths);
-                        } else if (pastedText.length > CHAT_PASTE_FILE_THRESHOLD) {
+                        } else if (
+                            pastedText.length > CHAT_PASTE_FILE_THRESHOLD
+                        ) {
                             event.preventDefault();
                             onPasteFiles([
                                 new File([pastedText], 'pasted-text.txt', {
