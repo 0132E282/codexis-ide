@@ -1,7 +1,6 @@
 name: Tag
 
 on:
-    push:
     workflow_dispatch:
         inputs:
             release_tag:
@@ -17,7 +16,7 @@ concurrency:
     cancel-in-progress: false
 
 jobs:
-    # * Tags the pushed commit as v<next patch> (0.1.0 -> v0.1.1) when a push to the default branch changes frontend or backend code. It creates no commit, only a tag. It does not create a GitHub Release (that needs signing and latest.json). Pushes made with GITHUB_TOKEN do not trigger other workflows.
+    # * Tags the pushed commit as v<next patch> (0.1.0 -> v0.1.1) only when this workflow is run manually on the default branch (a push no longer tags). It creates no commit, only a tag. It does not create a GitHub Release (that needs signing and latest.json). Pushes made with GITHUB_TOKEN do not trigger other workflows.
     tag:
         # * `on.push.branches` cannot read the default branch, so the branch is checked here.
         if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && inputs.release_tag == ''
