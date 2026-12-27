@@ -4,7 +4,11 @@ use super::{text, AgentCli, Event, TurnOptions};
 use crate::cli::CliKind;
 use crate::context::ContextUsage;
 
-const CODEX_AGENT_TEAM_PROMPT: &str = concat!(
+const CODEX_CHAT_PROMPT: &str = concat!(
+    include_str!("../../../prompts/chat/role.md"),
+    "\n\n",
+    include_str!("../../../prompts/chat/choices.md"),
+    "\n\n",
     "For complex tasks, split independent work into parallel streams and spawn every ready subagent before waiting. ",
     "Keep working on independent tasks while agents run; serialize only real dependencies. Assign each agent separate file ownership. ",
     "Wait only for results needed for integration, merge the work, then run relevant integration tests and report the outcome. ",
@@ -60,7 +64,7 @@ impl AgentCli for CodexAgent {
     }
 
     fn prompt_prefix(&self) -> &'static str {
-        CODEX_AGENT_TEAM_PROMPT
+        CODEX_CHAT_PROMPT
     }
 
     fn parse_line(&self, line: &str) -> Vec<Event> {

@@ -1,6 +1,16 @@
 use super::*;
 
 #[test]
+fn codex_prompt_includes_chat_guidance_and_choices() {
+    let prompt = CodexAgent.prompt_prefix();
+
+    assert!(prompt.contains("A short follow-up such as “do it” or “làm đi”"));
+    assert!(prompt.contains("currently selected project or worktree"));
+    assert!(prompt.contains("filesystem and CLI tools"));
+    assert!(prompt.contains("When the user needs to choose between directions"));
+}
+
+#[test]
 fn codex_lines_map_to_events() {
     let thread = r#"{"type":"thread.started","thread_id":"t1"}"#;
     let message = r#"{"type":"item.completed","item":{"type":"agent_message","text":"Hi"}}"#;
