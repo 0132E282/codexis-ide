@@ -52,12 +52,6 @@ type ModeOption = {
 export const MODES: Record<AgentCli, ModeOption[]> = {
     claude: [
         {
-            value: 'auto',
-            label: 'Auto',
-            hint: 'cli_options.auto_approve_safe_actions',
-            recommended: true,
-        },
-        {
             value: 'manual',
             label: 'cli_options.ask_each_time',
             hint: 'cli_options.ask_before_every_action',
