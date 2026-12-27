@@ -279,17 +279,6 @@ export const TurnView = memo(function TurnView({
                         <p className="max-h-80 min-w-0 overflow-x-hidden overflow-y-auto rounded-2xl bg-muted px-4 py-2.5 whitespace-pre-wrap [overflow-wrap:anywhere]">
                             <HighlightedText text={text} />
                         </p>
-                        {onReply && (
-                            <button
-                                type="button"
-                                aria-label={t('turn_view.reply_message')}
-                                title={t('turn_view.reply_message')}
-                                className="shrink-0 text-muted-foreground hover:text-foreground"
-                                onClick={() => onReply(turn.prompt)}
-                            >
-                                <Reply aria-hidden="true" className="size-4" />
-                            </button>
-                        )}
                     </div>
                 )}
             </div>

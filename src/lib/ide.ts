@@ -252,7 +252,7 @@ export const ide = {
         model: string | null,
         /** Selected CLI's execution mode; null keeps its own settings. */
         mode: string | null,
-        /** Switches on the Claude CLI's experimental agent teams for this turn. */
+        /** Enables subagents for this turn in Claude or Codex. */
         agentTeam: boolean,
         /** Folder of the project the turn runs in (its `root`). */
         root?: string,

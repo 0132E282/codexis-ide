@@ -87,7 +87,7 @@ export function ProjectRow({
     const settingsLabel = t('project_row.settings');
     const settingsSummary =
         modes.length > 0 ? `${settingsLabel} · ${modeLabel}` : settingsLabel;
-    const canUseAgentTeam = cli === 'claude';
+    const canUseAgentTeam = cli === 'claude' || cli === 'codex';
     const [projectSearch, setProjectSearch] = useState('');
     const projectNeedle = projectSearch.trim().toLowerCase();
     const extraRootSet = new Set(extraRoots);
@@ -338,11 +338,17 @@ export function ProjectRow({
                                 onSelect={(event) => event.preventDefault()}
                                 onCheckedChange={onAgentTeamChange}
                                 title={t(
-                                    'project_row.enable_agent_team_experimental',
+                                    cli === 'codex'
+                                        ? 'project_row.enable_codex_subagents'
+                                        : 'project_row.enable_claude_agent_team',
                                 )}
                             >
                                 <Users aria-hidden="true" />
-                                Agent team
+                                {t(
+                                    cli === 'codex'
+                                        ? 'project_row.codex_subagents'
+                                        : 'project_row.claude_agent_team',
+                                )}
                             </DropdownMenuCheckboxItem>
                         )}
                         {modes.length > 0 && (

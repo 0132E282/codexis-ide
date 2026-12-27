@@ -7,12 +7,16 @@ use crate::context::ContextUsage;
 const CODEX_CHAT_PROMPT: &str = concat!(
     include_str!("../../../prompts/chat/role.md"),
     "\n\n",
-    include_str!("../../../prompts/chat/choices.md"),
-    "\n\n",
-    "For complex tasks, split independent work into parallel streams and spawn every ready subagent before waiting. ",
-    "Keep working on independent tasks while agents run; serialize only real dependencies. Assign each agent separate file ownership. ",
-    "Wait only for results needed for integration, merge the work, then run relevant integration tests and report the outcome. ",
-    "Skip delegation for small tasks or work with overlapping files."
+    include_str!("../../../prompts/chat/choices.md")
+);
+
+const CODEX_AGENT_TEAM_INSTRUCTIONS: &str = concat!(
+    "For a complex coding request, you are the coordinator and must implement the requested change yourself. ",
+    "Delegate only bounded read-only investigation or review questions to subagents; do not delegate implementation or give them overlapping file ownership. ",
+    "After starting useful independent investigations, immediately inspect the relevant files and begin your own implementation without waiting for every subagent. ",
+    "Wait for a child only when its specific answer is necessary to avoid a correctness error; if it is slow or stalled, proceed with available evidence and mention the missing result. ",
+    "Integrate useful findings, make the final changes in the current repository, and report what you changed. ",
+    "Skip delegation for small tasks or work with no useful independent investigation."
 );
 
 pub struct CodexAgent;
@@ -63,8 +67,28 @@ impl AgentCli for CodexAgent {
         args
     }
 
+    fn turn_args_for_turn(&self, options: &TurnOptions<'_>, agent_team: bool) -> Vec<String> {
+        let mut args = self.turn_args(options);
+        args.splice(
+            1..1,
+            [
+                "--config".to_string(),
+                format!("agents.enabled={agent_team}"),
+            ],
+        );
+        args
+    }
+
     fn prompt_prefix(&self) -> &'static str {
         CODEX_CHAT_PROMPT
+    }
+
+    fn prompt_prefix_for_turn(&self, agent_team: bool) -> String {
+        if agent_team {
+            format!("{CODEX_CHAT_PROMPT}\n\n{CODEX_AGENT_TEAM_INSTRUCTIONS}")
+        } else {
+            CODEX_CHAT_PROMPT.to_string()
+        }
     }
 
     fn parse_line(&self, line: &str) -> Vec<Event> {
@@ -79,6 +103,9 @@ impl AgentCli for CodexAgent {
                 .collect(),
             Some("item.started") if value["item"]["type"] == "collab_tool_call" => {
                 started_subagents(&value["item"])
+            }
+            Some("item.completed") if value["item"]["type"] == "collab_tool_call" => {
+                completed_subagents(&value["item"])
             }
             Some("item.started" | "item.completed")
                 if value["item"]["type"] == "sub_agent_activity" =>
@@ -120,6 +147,23 @@ fn started_subagents(item: &serde_json::Value) -> Vec<Event> {
         .filter_map(|thread_id| thread_id.as_str())
         .map(|id| {
             Event::Subagent(serde_json::json!({"id": id, "label": "Codex subagent"}).to_string())
+        })
+        .collect()
+}
+
+fn completed_subagents(item: &serde_json::Value) -> Vec<Event> {
+    item["agents_states"]
+        .as_object()
+        .into_iter()
+        .flat_map(|states| states.iter())
+        .filter_map(|(id, state)| {
+            let status = state.as_str().or_else(|| state["status"].as_str())?;
+
+            matches!(
+                status,
+                "completed" | "interrupted" | "errored" | "shutdown" | "not_found"
+            )
+            .then(|| Event::SubagentDone(id.clone()))
         })
         .collect()
 }

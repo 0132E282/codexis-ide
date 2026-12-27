@@ -481,7 +481,8 @@ export const shellMainEnglish: Record<string, string> = {
     'changed_files.run_finished': 'Finished {command}',
     'turn_steps.edited_count_files': 'Edited {count} files',
     'turn_steps.working': 'Working…',
-    'turn_steps.waiting_subagents': 'Waiting for sub-agents ({count})…',
+    'turn_steps.waiting_subagents':
+        'The main AI turn is still running · {count} sub-agent(s) not finished…',
     'turn_steps.recent_tool_failure': 'Recent tool failure: {tool}',
     'turn_steps.repeated_tool_call': 'Repeated tool call ({count}×): {tool}',
     'usage_page.ai_statistics': 'AI statistics',

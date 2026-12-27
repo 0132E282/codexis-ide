@@ -587,7 +587,8 @@ impl HopRunner for TauriHopRunner<'_> {
     fn run_hop(&mut self, target: CliKind, prompt: &str) -> Option<String> {
         let cli = target.agent()?;
         let own = target == self.chat_cli;
-        let environment = turn_environment(self.app, cli, self.agent_team);
+        let agent_team = self.agent_team && target == self.chat_cli;
+        let environment = turn_environment(self.app, cli, agent_team);
         let observer = HopObserver::new(self.chat, own);
 
         self.chat
@@ -606,6 +607,7 @@ impl HopRunner for TauriHopRunner<'_> {
                 blocked_dirs: self.blocked_dirs,
                 fork: false,
             },
+            agent_team,
             language: self.language,
             environment: &environment,
             responder: None,
@@ -776,6 +778,7 @@ pub async fn agent_send(
                 blocked_dirs: &blocked_dirs,
                 fork,
             },
+            agent_team,
             language: &language,
             environment: &environment,
             responder: responder.as_ref(),

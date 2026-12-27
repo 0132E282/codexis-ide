@@ -77,11 +77,6 @@ export const MODES: Record<AgentCli, ModeOption[]> = {
     ],
     codex: [
         {
-            value: 'default',
-            label: 'cli_options.cli_default',
-            hint: 'cli_options.codex_cli_default_hint',
-        },
-        {
             value: 'read-only',
             label: 'cli_options.read_only',
             hint: 'cli_options.codex_read_only_hint',
@@ -136,8 +131,8 @@ export const MODES: Record<AgentCli, ModeOption[]> = {
 };
 
 export const DEFAULT_MODES: Record<AgentCli, string> = {
-    claude: 'auto',
-    codex: 'default',
+    claude: 'manual',
+    codex: 'workspace-write',
     ollama: 'default',
     antigravity: 'default',
     openclaw: 'default',

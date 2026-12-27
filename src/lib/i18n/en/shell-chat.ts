@@ -71,7 +71,8 @@ export const shellChatEnglish: Record<string, string> = {
     'chat_panel.starter_next_steps': 'Suggest next steps for {project}',
     'chat_panel.starter_instructions': 'Improve the agent instructions',
     'model_menu.choose_ai_and_model': 'Choose AI and model',
-    'model_menu.agent_team_requires_claude': 'Choose Claude to use Agent team',
+    'model_menu.agent_team_requires_claude':
+        'Choose Claude or Codex to use subagents',
     'model_menu.agent_team_shared': 'Managed by shared chat settings',
     'reasoning_effort.choose': 'Choose thinking effort',
     'reasoning_effort.current': 'Thinking: {level}',
@@ -94,8 +95,12 @@ export const shellChatEnglish: Record<string, string> = {
     'project_row.switch_project': 'Switch project',
     'project_row.ai_access': 'AI access',
     'project_row.choose_working_projects': 'Choose working projects',
-    'project_row.enable_agent_team_experimental':
-        'Enable agent team (experimental Claude feature)',
+    'project_row.codex_subagents': 'Codex subagents',
+    'project_row.claude_agent_team': 'Claude agent team',
+    'project_row.enable_codex_subagents':
+        'Codex remains responsible for coding; subagents help with bounded investigation',
+    'project_row.enable_claude_agent_team':
+        'Enable Claude subagents for this turn',
     'project_row.no_other_projects_yet':
         'No other projects yet. Add them in the sidebar.',
     'project_row.projects_the_ai_works':

@@ -127,9 +127,19 @@ pub trait AgentCli: Sync {
     /// Arguments of one turn; the prompt itself goes through stdin, so it can never be read as a flag.
     fn turn_args(&self, options: &TurnOptions<'_>) -> Vec<String>;
 
+    /// Arguments for this turn, including any CLI-specific agent-team setting.
+    fn turn_args_for_turn(&self, options: &TurnOptions<'_>, _agent_team: bool) -> Vec<String> {
+        self.turn_args(options)
+    }
+
     /// Instructions supplied by the IDE before the user's prompt.
     fn prompt_prefix(&self) -> &'static str {
         ""
+    }
+
+    /// Instructions for this turn, including optional subagent guidance.
+    fn prompt_prefix_for_turn(&self, _agent_team: bool) -> String {
+        self.prompt_prefix().to_string()
     }
 
     /// The prompt as arguments, for a CLI that cannot read it from stdin; empty keeps the default (stdin).
@@ -562,6 +572,8 @@ pub struct TurnRequest<'a> {
     pub root: &'a Path,
     pub prompt: &'a str,
     pub options: TurnOptions<'a>,
+    /// Whether this turn may use its CLI's multi-agent tools.
+    pub agent_team: bool,
     pub language: &'a str,
     pub environment: &'a [(&'static str, String)],
     /// Set when the CLI asks the person before each tool use.
@@ -571,7 +583,7 @@ pub struct TurnRequest<'a> {
 impl TurnRequest<'_> {
     fn prompt(&self) -> String {
         let prompt = with_language(self.prompt, self.language);
-        let prefix = self.cli.prompt_prefix();
+        let prefix = self.cli.prompt_prefix_for_turn(self.agent_team);
 
         if prefix.is_empty() {
             prompt
@@ -623,7 +635,7 @@ impl TurnRequest<'_> {
             command.process_group(0);
         }
         command
-            .args(self.cli.turn_args(&self.options))
+            .args(self.cli.turn_args_for_turn(&self.options, self.agent_team))
             .args(self.cli.prompt_args(&prompt))
             .current_dir(self.root)
             .stdin(Stdio::piped())

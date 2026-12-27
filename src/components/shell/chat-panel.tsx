@@ -758,23 +758,23 @@ export function ChatPanel({
                 <div className="absolute inset-x-0 bottom-full z-30 mb-2 animate-in duration-150 ease-out fade-in-0 slide-in-from-bottom-1 motion-reduce:animate-none">
                     <div
                         role="status"
-                        className="max-h-[40vh] overflow-y-auto rounded-xl border border-border bg-background px-4 py-3 shadow-xl"
+                        className="max-h-[32vh] overflow-y-auto rounded-2xl border border-border/70 bg-popover/95 px-3 py-2.5 shadow-lg backdrop-blur-sm"
                     >
-                        <p className="pb-2 text-xs font-medium text-muted-foreground">
+                        <p className="px-1 pb-1.5 text-xs font-semibold tracking-wide text-muted-foreground">
                             {t('chat_panel.waiting_title', {
                                 count: waitingPrompts.length,
                             })}
                         </p>
-                        <ol className="space-y-1">
+                        <ol className="space-y-0.5">
                             {waitingPrompts.map((prompt, index) => {
                                 const { text, files } = splitPrompt(prompt);
 
                                 return (
                                     <li
                                         key={`${index}-${prompt}`}
-                                        className="flex items-start gap-3 border-t border-border py-2 text-sm"
+                                        className="flex items-start gap-2.5 rounded-lg px-1 py-1.5 text-sm transition-colors hover:bg-muted/50"
                                     >
-                                        <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-muted text-xs text-muted-foreground">
+                                        <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-[11px] font-medium text-muted-foreground">
                                             {index + 1}
                                         </span>
                                         <span className="line-clamp-3 min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]">

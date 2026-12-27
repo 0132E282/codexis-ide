@@ -479,7 +479,8 @@ export const shellMainVietnamese: Record<string, string> = {
     'changed_files.run_finished': 'Đã chạy xong {command}',
     'turn_steps.edited_count_files': 'Đã sửa {count} tệp',
     'turn_steps.working': 'Đang làm việc…',
-    'turn_steps.waiting_subagents': 'Đang chờ subagent ({count})…',
+    'turn_steps.waiting_subagents':
+        'Lượt AI chính vẫn đang chạy · còn {count} subagent chưa xong…',
     'turn_steps.recent_tool_failure': 'Lần gọi công cụ lỗi gần nhất: {tool}',
     'turn_steps.repeated_tool_call':
         'Lặp lại lời gọi công cụ ({count} lần): {tool}',

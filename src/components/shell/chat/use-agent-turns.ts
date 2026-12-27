@@ -525,7 +525,7 @@ export function useAgentTurns({
                     session,
                     models[target] ?? null,
                     modes[target] === 'default' ? null : modes[target],
-                    target === 'claude' && agentTeam,
+                    (target === 'claude' || target === 'codex') && agentTeam,
                     root,
                     extraRoots.filter((extra) =>
                         projects.some((project) => project.root === extra),
