@@ -15,9 +15,13 @@ const readStorage = (key: string): string | null => {
 function readVoiceReply(): boolean {
     const saved = readStorage(VOICE_REPLY_KEY);
 
-    return saved === null
-        ? readStorage(LEGACY_VOICE_REPLY_KEY) === 'true'
-        : saved === 'on';
+    if (saved !== null) {
+        return saved === 'on';
+    }
+
+    const legacySaved = readStorage(LEGACY_VOICE_REPLY_KEY);
+
+    return legacySaved === null ? true : legacySaved === 'true';
 }
 
 type UiState = {

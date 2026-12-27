@@ -8,7 +8,6 @@ import {
 } from 'react';
 import { Code2, GitCompareArrows } from 'lucide-react';
 import { ChatGrid } from '@/components/shell/chat-grid';
-import { RightPane } from '@/components/shell/right-pane';
 import { FilePane } from '@/components/shell/tab-pane';
 import {
     TerminalSlot,
@@ -114,7 +113,6 @@ export default function App() {
     const isCompactWindow = windowWidth <= 900;
     const [mobileProjectsVisible, setMobileProjectsVisible] = useState(false);
     const { paneStates, patchPane } = usePaneState();
-    const [rightPaneOpen, setRightPaneOpen] = useState(false);
     const activeRootRef = useRef<string | undefined>(undefined);
 
     // * The Terminal menu of the menu bar: a new terminal tab, or (Split Terminal) one added to the split screen; set after the tab helpers exist, so the one-time listener never holds old state.
@@ -1393,38 +1391,32 @@ export default function App() {
             return;
         }
 
-        if (panel === 'changes' || panel === 'files') {
-            if (showGrid) {
-                if (panel === 'files') {
-                    setGridFilesRequest((count) => count + 1);
+        if (showGrid) {
+            if (panel === 'files') {
+                setGridFilesRequest((count) => count + 1);
 
-                    return;
-                }
-
-                openWorkspaceChanges();
                 return;
             }
 
-            // * The files sit beside the chat: a terminal shown on its own gives way to it.
-            if (isTerminalShown && activeRoot !== null) {
-                setActiveTab(activeRoot, chatTabKey(activeState.conversation));
-            }
-
-            patchPane(
-                activeKey,
-                panel === 'files'
-                    ? {
-                          filesHidden: !(
-                              activeState.filesHidden || isTerminalShown
-                          ),
-                      }
-                    : { changesShown: activeState.changesShown + 1 },
-            );
-
+            openWorkspaceChanges();
             return;
         }
 
-        setRightPaneOpen(true);
+        // * The files sit beside the chat: a terminal shown on its own gives way to it.
+        if (isTerminalShown && activeRoot !== null) {
+            setActiveTab(activeRoot, chatTabKey(activeState.conversation));
+        }
+
+        patchPane(
+            activeKey,
+            panel === 'files'
+                ? {
+                      filesHidden: !(
+                          activeState.filesHidden || isTerminalShown
+                      ),
+                  }
+                : { changesShown: activeState.changesShown + 1 },
+        );
     };
     const openTerminalInSplit = () => {
         if (activeRoot === null) {
@@ -2316,15 +2308,6 @@ export default function App() {
                             </>
                         )}
                     </main>
-                    {rightPaneOpen &&
-                        settingsTab === null &&
-                        !usageOpen &&
-                        (showPanel || showGrid) && (
-                            <RightPane
-                                root={activeRoot ?? undefined}
-                                onClose={() => setRightPaneOpen(false)}
-                            />
-                        )}
                 </div>
                 <TerminalTabsHost />
                 {tabDialog}

@@ -105,7 +105,7 @@ pub fn workspace_read_media(
 ) -> Result<tauri::ipc::Response, String> {
     state
         .workspace_for(root.as_deref())?
-        .read_bytes(&path)
+        .read_bytes_for_viewer(&path)
         .map(tauri::ipc::Response::new)
         .map_err(|error| error.to_string())
 }

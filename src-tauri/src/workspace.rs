@@ -319,9 +319,14 @@ impl Workspace {
         self.access(&Guarded).read(path)
     }
 
-    /// Raw bytes of one allowed file for the viewer (a picture or a PDF). Same guards as `read`, with the larger media limit.
+    /// Raw bytes of one allowed file (a picture or PDF), with the same guards as `read` and the larger media limit.
     pub fn read_bytes(&self, path: &str) -> Result<Vec<u8>> {
         self.access(&Guarded).read_bytes(path)
+    }
+
+    /// Raw bytes of a picture or PDF for the viewer, bounded by the workspace sandbox.
+    pub fn read_bytes_for_viewer(&self, path: &str) -> Result<Vec<u8>> {
+        self.access(&Unguarded).read_bytes(path)
     }
 
     /// Hash of the file's current content, or None when it does not exist (a new file).

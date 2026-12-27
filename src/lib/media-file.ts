@@ -22,16 +22,16 @@ export function isPdfSource(source: string): boolean {
     return source.startsWith('data:application/pdf');
 }
 
-/** A picture or PDF of the open project as a data URL the page can show. */
+/** A picture or PDF of the open project or a saved chat attachment as a data URL. */
 export async function readMedia(
     path: string,
     mime: string,
     root?: string,
 ): Promise<string> {
-    const bytes = await invoke<ArrayBuffer>('workspace_read_media', {
-        path,
-        root,
-    });
+    const isAbsolutePath = /^(?:\/|[A-Za-z]:[\\/]|\\\\)/.test(path);
+    const bytes = isAbsolutePath
+        ? await invoke<ArrayBuffer>('attachment_read', { path })
+        : await invoke<ArrayBuffer>('workspace_read_media', { path, root });
 
     return new Promise((resolve, reject) => {
         const reader = new FileReader();
