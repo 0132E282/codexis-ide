@@ -25,6 +25,20 @@ export const ideSpeech = {
             text,
             speedPercent: speedPercent ?? null,
         }),
+    synthesizeOpenAi: (
+        requestId: string,
+        text: string,
+        voice: string,
+        speedPercent: number,
+    ) =>
+        invoke<{ wavBase64: string }>('speech_openai_synthesize', {
+            requestId,
+            text,
+            voice,
+            speedPercent,
+        }),
+    cancelOpenAi: (requestId: string) =>
+        invoke<void>('speech_openai_cancel', { requestId }),
     /** The first voice of the server that says it speaks the northern accent; empty when none says so (the server's own default stays). */
     northernVoice(baseUrl: string): Promise<string> {
         const known = northernVoices.get(baseUrl);

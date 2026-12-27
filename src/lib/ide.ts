@@ -321,24 +321,12 @@ export const ide = {
         input: unknown,
     ) => invoke<void>('agent_permission', { runId, requestId, allow, input }),
     /** Saves a pasted image or file in the app cache; resolves to the path to put in the message as `@path`. */
-    saveAttachment: async (
-        file: File,
-        /** A picture is also kept in the database for this project (the open one when absent) and conversation. */
-        keep?: { root?: string; conversation?: number },
-    ) =>
+    saveAttachment: async (file: File) =>
         invoke<string>(
             'attachment_save',
             new Uint8Array(await file.arrayBuffer()),
             {
-                headers: {
-                    'x-name': encodeURIComponent(file.name),
-                    ...(keep?.root === undefined
-                        ? {}
-                        : { 'x-root': encodeURIComponent(keep.root) }),
-                    ...(keep?.conversation === undefined
-                        ? {}
-                        : { 'x-conversation': String(keep.conversation) }),
-                },
+                headers: { 'x-name': encodeURIComponent(file.name) },
             },
         ),
     /** Bytes of a saved attachment (only files of the attachments folder), to show it in the chat. */

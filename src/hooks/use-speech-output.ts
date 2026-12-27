@@ -30,16 +30,19 @@ let generation = 0;
 // * The one element VieNeu audio plays through (a media element gets one Web Audio source for good), and what the running run holds to be released when it stops.
 let player: HTMLAudioElement | null = null;
 let releaseRun: (() => void) | null = null;
+let openAiRequestSequence = 0;
 
 /** The number of the run that is current: a run is over when this no longer is its number. */
 export const currentRun = () => generation;
 
 /** A VieNeu-TTS server to read Vietnamese with. */
 export type VieneuEngine = { url: string; voice: string };
+export type OpenAiSpeechEngine = { voice: string };
 
 /** How an answer is read: the VieNeu-TTS server for Vietnamese (null: system voices only) and the speed in percent. */
 export type ReadingOptions = {
     vieneu: VieneuEngine | null;
+    openai: OpenAiSpeechEngine | null;
     ratePercent: number;
 };
 
@@ -101,6 +104,7 @@ export function speakAloud(
         onStart: () => void;
         /** VieNeu-TTS failed (the reason is translated): the rest of the run is read by the system voice. */
         onVieneuFailed: (reason: string) => void;
+        onOpenAiFailed: (reason: string) => void;
         onEnd: (failure: string | null) => void;
         /** No installed voice speaks this language (called once per language); the default voice reads it instead. */
         onMissingVoice: (lang: string) => void;
@@ -114,13 +118,21 @@ export function speakAloud(
     );
     stopSpeaking();
 
-    const { vieneu, ratePercent } = options;
+    const { vieneu, openai, ratePercent } = options;
     const own = generation;
     const missing = new Set<string>();
     let started = false;
     let vieneuFailed = false;
+    let openAiFailed = false;
     const prefetched = new Map<number, Promise<string>>();
     const blobUrls = new Set<string>();
+    const openAiRequests = new Set<string>();
+    const cancelOpenAiRequests = () => {
+        openAiRequests.forEach((requestId) => {
+            void ideSpeech.cancelOpenAi(requestId).catch(() => undefined);
+        });
+        openAiRequests.clear();
+    };
     const markStarted = () => {
         if (!started) {
             started = true;
@@ -144,7 +156,7 @@ export function speakAloud(
         window.speechSynthesis.resume();
     }
 
-    if (vieneu !== null) {
+    if (vieneu !== null || openai !== null) {
         // * Inside the click, so the audio context is allowed to run.
         prepareAudio();
     }
@@ -152,11 +164,16 @@ export function speakAloud(
     releaseRun = () => {
         blobUrls.forEach((url) => URL.revokeObjectURL(url));
         blobUrls.clear();
+        cancelOpenAiRequests();
         prefetched.clear();
     };
 
     const usesVieneu = (index: number) =>
-        vieneu !== null && !vieneuFailed && queue[index]?.lang === 'vi-VN';
+        openai === null &&
+        vieneu !== null &&
+        !vieneuFailed &&
+        queue[index]?.lang === 'vi-VN';
+    const usesOpenAi = () => openai !== null && !openAiFailed;
     const fetchPiece = (index: number): Promise<string> => {
         const known = prefetched.get(index);
 
@@ -164,12 +181,26 @@ export function speakAloud(
             return known;
         }
 
-        const pending = ideSpeech
-            .synthesize(
-                vieneu?.url ?? '',
-                vieneu?.voice ?? '',
-                queue[index].text,
-            )
+        let requestId = '';
+        const request =
+            openai !== null
+                ? (() => {
+                      requestId = `${Date.now()}-${++openAiRequestSequence}`;
+                      openAiRequests.add(requestId);
+
+                      return ideSpeech.synthesizeOpenAi(
+                          requestId,
+                          queue[index].text,
+                          openai.voice,
+                          ratePercent,
+                      );
+                  })()
+                : ideSpeech.synthesize(
+                      vieneu?.url ?? '',
+                      vieneu?.voice ?? '',
+                      queue[index].text,
+                  );
+        const pending = request
             .then((reply) => {
                 if (own !== generation) {
                     return '';
@@ -180,6 +211,11 @@ export function speakAloud(
                 blobUrls.add(url);
 
                 return url;
+            })
+            .finally(() => {
+                if (requestId !== '') {
+                    openAiRequests.delete(requestId);
+                }
             });
 
         prefetched.set(index, pending);
@@ -188,14 +224,23 @@ export function speakAloud(
 
         return pending;
     };
-    const playVieneu = (index: number) => {
+    const playRemote = (index: number) => {
+        const isOpenAi = usesOpenAi();
+        let failed = false;
         const fallBack = (reason: string) => {
-            if (own !== generation) {
+            if (own !== generation || failed) {
                 return;
             }
+            failed = true;
 
-            vieneuFailed = true;
-            handlers.onVieneuFailed(reason);
+            if (isOpenAi) {
+                openAiFailed = true;
+                cancelOpenAiRequests();
+                handlers.onOpenAiFailed(reason);
+            } else {
+                vieneuFailed = true;
+                handlers.onVieneuFailed(reason);
+            }
             speakNext(index);
         };
 
@@ -221,15 +266,23 @@ export function speakAloud(
                     prefetched.delete(index);
                     speakNext(index + 1);
                 };
-                audio.onerror = () => fallBack('audio');
+                audio.onerror = () => {
+                    URL.revokeObjectURL(url);
+                    blobUrls.delete(url);
+                    fallBack('audio');
+                };
                 audio.src = url;
 
                 // * Fetch the next piece while this one plays.
-                if (usesVieneu(index + 1)) {
+                if (usesVieneu(index + 1) || usesOpenAi()) {
                     void fetchPiece(index + 1);
                 }
 
-                return audio.play().catch(() => fallBack('audio'));
+                return audio.play().catch(() => {
+                    URL.revokeObjectURL(url);
+                    blobUrls.delete(url);
+                    fallBack('audio');
+                });
             })
             .catch((caught: unknown) =>
                 fallBack(
@@ -250,8 +303,8 @@ export function speakAloud(
             return;
         }
 
-        if (usesVieneu(index)) {
-            playVieneu(index);
+        if (usesVieneu(index) || usesOpenAi()) {
+            playRemote(index);
 
             return;
         }
@@ -351,6 +404,7 @@ export function useSpeechOutput(text: string) {
     const voices = useRef<SpeechSynthesisVoice[]>([]);
     const preferredVoice = useRef('');
     const vieneu = useRef<VieneuEngine | null>(null);
+    const openai = useRef<OpenAiSpeechEngine | null>(null);
     const ratePercent = useRef(100);
 
     useEffect(() => {
@@ -363,6 +417,10 @@ export function useSpeechOutput(text: string) {
             preferredVoice.current = settings.voice;
             ratePercent.current = settings.voiceRate;
             vieneu.current = settings.voiceEngine === 'vieneu' ? engine : null;
+            openai.current =
+                settings.voiceEngine === 'openai'
+                    ? { voice: settings.openaiVoice }
+                    : null;
 
             // * No voice chosen: a voice the server says is northern, else the server's own default.
             if (vieneu.current !== null && engine.voice === '') {
@@ -426,11 +484,17 @@ export function useSpeechOutput(text: string) {
                 spoken,
                 voices.current,
                 preferredVoice.current,
-                { vieneu: vieneu.current, ratePercent: ratePercent.current },
+                {
+                    vieneu: vieneu.current,
+                    openai: openai.current,
+                    ratePercent: ratePercent.current,
+                },
                 {
                     onStart: () => setSpeaking(true),
                     onVieneuFailed: (reason) =>
                         toast.warning(t('composer.vieneu_failed', { reason })),
+                    onOpenAiFailed: (reason) =>
+                        toast.error(t('composer.openai_failed', { reason })),
                     onMissingVoice: (lang) =>
                         toast.warning(
                             lang === 'vi-VN'

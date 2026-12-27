@@ -50,8 +50,6 @@ export const ACTIVITY_EVENTS = {
     planSavedToProject: 'plan-saved-to-project',
     /** `{error}`: saving a plan to the project on its own failed. */
     planSaveFailed: 'plan-save-failed',
-    /** `{error}`: a pasted picture could not be kept in the database. */
-    chatImageStoreFailed: 'chat-image-store-failed',
 } as const;
 
 /** `root` is the project folder; absent = the open project. Deleting here only removes database rows, never a file of the project. */

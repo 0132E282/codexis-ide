@@ -16,6 +16,7 @@ pub fn register(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(terminal::Terminals::default());
     app.manage(git_history::HistoryCache::default());
     app.manage(commands::agent::TurnRegistry::default());
+    app.manage(commands::speech::SpeechRequests::default());
     app.manage(commands::background::BackgroundStore::new(
         app.path().app_data_dir()?,
     ));

@@ -306,8 +306,6 @@ export const shellMainEnglish: Record<string, string> = {
     'activity.plan_saved': 'Plan saved to the project: {path}',
     'activity.plan_save_failed':
         'Could not save the plan to the project: {error}',
-    'activity.chat_image_store_failed':
-        'Could not keep the picture in the database.',
     'composer.record': 'Record',
     'connect_phone_dialog.anyone_who_scans_this':
         'Anyone who scans this code can send messages to the AI on this machine; use it only on a trusted Wi-Fi network.',
@@ -701,8 +699,19 @@ export const shellMainEnglish: Record<string, string> = {
         'The VieNeu-TTS server sent an unexpected answer.',
     'errors.speech.too_large': 'The audio from VieNeu-TTS is too large.',
     'errors.speech.text_too_long': 'The text to read is too long.',
+    'errors.speech.openai_key_missing':
+        'Add an OpenAI API key in speech settings before using this voice.',
+    'errors.speech.openai_unavailable':
+        'Could not connect to OpenAI. Check the API key and network, then try again.',
+    'errors.speech.openai_timeout': 'OpenAI speech timed out. Try again.',
+    'errors.speech.openai_response':
+        'OpenAI returned an unsupported speech response.',
+    'errors.speech.openai_too_large': 'The OpenAI audio response is too large.',
+    'errors.speech.openai_cancelled': 'OpenAI speech was stopped.',
     'composer.vieneu_failed':
         'VieNeu-TTS could not read it ({reason}), so the system voice reads it.',
+    'composer.openai_failed':
+        'OpenAI could not read it ({reason}), so the system voice reads it.',
     'composer.voice_reply': 'Voice replies',
     'composer.read_again': 'Read again',
     'composer.stop_reading': 'Stop reading',

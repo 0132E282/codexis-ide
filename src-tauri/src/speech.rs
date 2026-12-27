@@ -1,14 +1,26 @@
-//! Client of a local VieNeu-TTS server (OpenAI-compatible speech API) that reads Vietnamese aloud.
+//! Speech clients for local VieNeu-TTS and OpenAI Realtime.
 //!
-//! The app never installs or starts the server: the person runs it. Only loopback addresses over plain
-//! HTTP are reachable, redirects are refused, the answer is capped and nothing is written to disk. The
-//! HTTP/1.1 client is the minimum needed (Content-Length and chunked bodies) over `std::net::TcpStream`.
+//! The app never installs or starts VieNeu-TTS: the person runs it. Its client only reaches loopback
+//! addresses over plain HTTP. OpenAI is reached through verified TLS using a key held by the backend.
+//! Both responses are bounded and nothing is written to disk.
 
+use futures_util::{SinkExt, StreamExt};
 use serde::Serialize;
 use std::fmt;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream};
 use std::time::Duration;
+use tokio::sync::watch;
+use tokio_tungstenite::tungstenite::{
+    client::IntoClientRequest, http::header::AUTHORIZATION, http::HeaderValue, Message,
+};
+
+const OPENAI_MODEL: &str = "gpt-realtime-2.1-mini";
+const OPENAI_TIMEOUT: Duration = Duration::from_secs(45);
+const MAX_OPENAI_EVENT_BYTES: usize = 1024 * 1024;
+const OPENAI_VOICES: [&str; 10] = [
+    "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse", "marin", "cedar",
+];
 
 /// Longest text sent in one request, in characters.
 pub const MAX_TEXT_CHARS: usize = 500;
@@ -77,6 +89,37 @@ pub struct Status {
 pub struct Synthesized {
     pub wav_base64: String,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpenAiSpeechError {
+    Unreachable,
+    Timeout,
+    BadResponse,
+    TooLarge,
+    TextTooLong,
+    Cancelled,
+}
+
+impl OpenAiSpeechError {
+    pub fn message(self) -> &'static str {
+        match self {
+            Self::Unreachable => "speech.openai_unavailable",
+            Self::Timeout => "speech.openai_timeout",
+            Self::BadResponse => "speech.openai_response",
+            Self::TooLarge => "speech.openai_too_large",
+            Self::TextTooLong => "speech.text_too_long",
+            Self::Cancelled => "speech.openai_cancelled",
+        }
+    }
+}
+
+impl fmt::Display for OpenAiSpeechError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.message())
+    }
+}
+
+impl std::error::Error for OpenAiSpeechError {}
 
 /// A parsed loopback address: where to connect and what to put in the `Host` header.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -522,6 +565,225 @@ fn synthesize_limited(
     }
 
     Ok(response.body)
+}
+
+/// Reads one bounded text response from OpenAI Realtime and returns a PCM16 WAV.
+pub async fn synthesize_openai(
+    key: &str,
+    text: &str,
+    voice: &str,
+    speed_percent: u32,
+    cancelled: &mut watch::Receiver<bool>,
+) -> Result<Vec<u8>, OpenAiSpeechError> {
+    if text.trim().is_empty() || text.chars().count() > MAX_TEXT_CHARS {
+        return Err(OpenAiSpeechError::TextTooLong);
+    }
+    if !OPENAI_VOICES.contains(&voice)
+        || !(MIN_SPEED_PERCENT..=MAX_SPEED_PERCENT).contains(&speed_percent)
+    {
+        return Err(OpenAiSpeechError::BadResponse);
+    }
+
+    let url = format!("wss://api.openai.com/v1/realtime?model={OPENAI_MODEL}");
+    let mut request = url
+        .into_client_request()
+        .map_err(|_| OpenAiSpeechError::BadResponse)?;
+    let authorization = HeaderValue::from_str(&format!("Bearer {key}"))
+        .map_err(|_| OpenAiSpeechError::BadResponse)?;
+    request.headers_mut().insert(AUTHORIZATION, authorization);
+
+    let exchange = async {
+        let (mut socket, _) = tokio::time::timeout(
+            Duration::from_secs(10),
+            tokio_tungstenite::connect_async(request),
+        )
+        .await
+        .map_err(|_| OpenAiSpeechError::Timeout)?
+        .map_err(|_| OpenAiSpeechError::Unreachable)?;
+        let speed = f64::from(speed_percent) / 100.0;
+        let session = serde_json::json!({
+            "type": "session.update",
+            "session": {
+                "type": "realtime",
+                "instructions": "Read the user's text aloud without adding commentary.",
+                "output_modalities": ["audio"],
+                "audio": {
+                    "output": {
+                        "format": { "type": "audio/pcm", "rate": 24000 },
+                        "voice": voice,
+                        "speed": speed
+                    }
+                }
+            }
+        });
+        socket
+            .send(Message::text(session.to_string()))
+            .await
+            .map_err(|_| OpenAiSpeechError::Unreachable)?;
+
+        let mut session_ready = false;
+        for _ in 0..16 {
+            let event = receive_openai_event(&mut socket).await?;
+            match event["type"].as_str() {
+                Some("session.updated") => {
+                    session_ready = true;
+                    break;
+                }
+                Some("error") => return Err(openai_event_error(&event)),
+                _ => {}
+            }
+        }
+        if !session_ready {
+            return Err(OpenAiSpeechError::BadResponse);
+        }
+
+        let item = serde_json::json!({
+            "type": "conversation.item.create",
+            "item": {
+                "type": "message",
+                "role": "user",
+                "content": [{ "type": "input_text", "text": text }]
+            }
+        });
+        socket
+            .send(Message::text(item.to_string()))
+            .await
+            .map_err(|_| OpenAiSpeechError::Unreachable)?;
+        socket
+            .send(Message::text(r#"{"type":"response.create"}"#))
+            .await
+            .map_err(|_| OpenAiSpeechError::Unreachable)?;
+
+        let mut pcm = Vec::new();
+        let mut complete = false;
+        while !complete {
+            let event = receive_openai_event(&mut socket).await?;
+            match event["type"].as_str() {
+                Some("response.output_audio.delta") => {
+                    let delta = event["delta"]
+                        .as_str()
+                        .ok_or(OpenAiSpeechError::BadResponse)?;
+                    let bytes = decode_base64(delta).ok_or(OpenAiSpeechError::BadResponse)?;
+                    if pcm.len().saturating_add(bytes.len()) > MAX_AUDIO_BYTES {
+                        return Err(OpenAiSpeechError::TooLarge);
+                    }
+                    pcm.extend(bytes);
+                }
+                Some("response.done") => {
+                    if event["response"]["status"].as_str() != Some("completed") {
+                        return Err(OpenAiSpeechError::BadResponse);
+                    }
+                    complete = true;
+                }
+                Some("error") | Some("response.failed") => {
+                    return Err(openai_event_error(&event));
+                }
+                _ => {}
+            }
+        }
+        if pcm.is_empty() || pcm.len() % 2 != 0 {
+            return Err(OpenAiSpeechError::BadResponse);
+        }
+        pcm_to_wav(&pcm)
+    };
+
+    tokio::select! {
+        result = tokio::time::timeout(OPENAI_TIMEOUT, exchange) => {
+            result.map_err(|_| OpenAiSpeechError::Timeout)?
+        }
+        _ = wait_for_cancellation(cancelled) => Err(OpenAiSpeechError::Cancelled),
+    }
+}
+
+async fn wait_for_cancellation(cancelled: &mut watch::Receiver<bool>) {
+    if *cancelled.borrow() {
+        return;
+    }
+    let _ = cancelled.changed().await;
+}
+
+async fn receive_openai_event<S>(
+    socket: &mut tokio_tungstenite::WebSocketStream<S>,
+) -> Result<serde_json::Value, OpenAiSpeechError>
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
+    loop {
+        match socket.next().await {
+            Some(Ok(Message::Text(text))) => {
+                if text.len() > MAX_OPENAI_EVENT_BYTES {
+                    return Err(OpenAiSpeechError::TooLarge);
+                }
+                return serde_json::from_str(text.as_str())
+                    .map_err(|_| OpenAiSpeechError::BadResponse);
+            }
+            Some(Ok(Message::Close(_))) | None => return Err(OpenAiSpeechError::BadResponse),
+            Some(Err(_)) => return Err(OpenAiSpeechError::Unreachable),
+            Some(Ok(_)) => {}
+        }
+    }
+}
+
+fn openai_event_error(event: &serde_json::Value) -> OpenAiSpeechError {
+    let code = event["error"]["code"].as_str().unwrap_or_default();
+    match code {
+        "invalid_api_key" | "authentication_error" => OpenAiSpeechError::Unreachable,
+        _ => OpenAiSpeechError::BadResponse,
+    }
+}
+
+fn decode_base64(text: &str) -> Option<Vec<u8>> {
+    let mut decoded = Vec::with_capacity(text.len() / 4 * 3);
+    let mut chunk = [0u8; 4];
+    let mut used = 0;
+    for byte in text.bytes().filter(|byte| !byte.is_ascii_whitespace()) {
+        chunk[used] = match byte {
+            b'A'..=b'Z' => byte - b'A',
+            b'a'..=b'z' => byte - b'a' + 26,
+            b'0'..=b'9' => byte - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            b'=' => 64,
+            _ => return None,
+        };
+        used += 1;
+        if used == 4 {
+            if chunk[0] == 64 || chunk[1] == 64 || (chunk[2] == 64 && chunk[3] != 64) {
+                return None;
+            }
+            decoded.push((chunk[0] << 2) | (chunk[1] >> 4));
+            if chunk[2] != 64 {
+                decoded.push((chunk[1] << 4) | (chunk[2] >> 2));
+            }
+            if chunk[3] != 64 {
+                decoded.push((chunk[2] << 6) | chunk[3]);
+            }
+            used = 0;
+        }
+    }
+    (used == 0).then_some(decoded)
+}
+
+fn pcm_to_wav(pcm: &[u8]) -> Result<Vec<u8>, OpenAiSpeechError> {
+    let data_length = u32::try_from(pcm.len()).map_err(|_| OpenAiSpeechError::TooLarge)?;
+    let riff_length = data_length
+        .checked_add(36)
+        .ok_or(OpenAiSpeechError::TooLarge)?;
+    let mut wav = Vec::with_capacity(pcm.len() + 44);
+    wav.extend_from_slice(b"RIFF");
+    wav.extend_from_slice(&riff_length.to_le_bytes());
+    wav.extend_from_slice(b"WAVEfmt ");
+    wav.extend_from_slice(&16u32.to_le_bytes());
+    wav.extend_from_slice(&1u16.to_le_bytes());
+    wav.extend_from_slice(&1u16.to_le_bytes());
+    wav.extend_from_slice(&24_000u32.to_le_bytes());
+    wav.extend_from_slice(&48_000u32.to_le_bytes());
+    wav.extend_from_slice(&2u16.to_le_bytes());
+    wav.extend_from_slice(&16u16.to_le_bytes());
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&data_length.to_le_bytes());
+    wav.extend_from_slice(pcm);
+    Ok(wav)
 }
 
 const BASE64_ALPHABET: &[u8; 64] =

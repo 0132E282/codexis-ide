@@ -21,7 +21,7 @@ function readVoiceReply(): boolean {
 
     const legacySaved = readStorage(LEGACY_VOICE_REPLY_KEY);
 
-    return legacySaved === null ? true : legacySaved === 'true';
+    return legacySaved === null ? false : legacySaved === 'true';
 }
 
 type UiState = {

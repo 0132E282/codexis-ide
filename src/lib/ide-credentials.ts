@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 
-export type CredentialName = 'anthropic_api_key';
+export type CredentialName = 'anthropic_api_key' | 'openai_api_key';
 
 /** Whether a saved key is set. The key itself never comes back, only its last characters. */
 export type CredentialStatus = {

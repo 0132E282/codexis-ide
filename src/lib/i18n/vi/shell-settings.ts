@@ -178,8 +178,14 @@ export const shellSettingsVietnamese: Record<string, string> = {
     'speech_engine.label': 'Công cụ đọc',
     'speech_engine.system': 'Hệ thống',
     'speech_engine.vieneu': 'VieNeu-TTS (máy local)',
+    'speech_engine.openai': 'OpenAI API',
     'speech_engine.hint':
-        'Giọng hệ thống thường không đọc được tiếng Việt. VieNeu-TTS đọc tiếng Việt; các ngôn ngữ khác vẫn dùng giọng hệ thống.',
+        'Giọng hệ thống thường không đọc được tiếng Việt. Chọn VieNeu-TTS để đọc tiếng Việt trên máy hoặc OpenAI để đọc mọi ngôn ngữ.',
+    'speech_engine.openai_voice': 'Giọng OpenAI',
+    'speech_engine.openai_api_key': 'API key OpenAI',
+    'speech_engine.openai_key_saved': 'Đã lưu key kết thúc bằng {hint}',
+    'speech_engine.openai_note':
+        'Đoạn văn bạn chọn để đọc sẽ được gửi tới OpenAI. Lượt dùng API có thể bị tính phí vào tài khoản OpenAI API; gói ChatGPT không bao gồm tiền API.',
     'speech_engine.url': 'Địa chỉ máy chủ VieNeu-TTS',
     'speech_engine.check': 'Kiểm tra kết nối',
     'speech_engine.checking': 'Đang kiểm tra…',

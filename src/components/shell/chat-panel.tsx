@@ -348,13 +348,7 @@ export function ChatPanel({
         identityNewChat.current = newChat;
         conversationId.current = isNewChat ? undefined : openConversation?.id;
     }, [selectionKey, openConversation?.id, newChat]);
-    const getConversationId = useCallback(() => conversationId.current, []);
-    const attachmentState = useAttachments(
-        root,
-        attachFile,
-        selectedFile,
-        getConversationId,
-    );
+    const attachmentState = useAttachments(root, attachFile, selectedFile);
     const { attachments, attachError } = attachmentState;
     const session = useChatSession({
         root,

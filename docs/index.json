@@ -16,6 +16,12 @@
     "path": "docs/system/architecture.md"
   },
   {
+    "title": "Thiết kế giọng đọc OpenAI trực tiếp",
+    "description": "Thêm engine đọc OpenAI Realtime qua WSS trực tiếp từ Rust; credential API key, voice settings, PCM/WAV playback, cancellation, timeout và bảo mật. Đọc khi thêm hoặc sửa giọng OpenAI/VieNeu/System trong chat.",
+    "tags": ["system", "speech", "openai", "realtime", "credentials"],
+    "path": "docs/system/openai-speech.md"
+  },
+  {
     "title": "Thiết kế cơ sở dữ liệu",
     "description": "ERD SQLite rynox.db: bảng, chủ sở hữu theo module, chỉ mục, di trú, quyền truy cập dữ liệu. Đọc khi đổi schema hoặc store.",
     "tags": ["system", "database", "erd", "sqlite"],

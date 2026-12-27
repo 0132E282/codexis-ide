@@ -33,12 +33,14 @@ export type ChatSettings = {
     /** Colors of the code in the editor; empty = follow the interface. */
     codeColors:
         '' | 'auto' | 'light' | 'dark' | 'light-colorblind' | 'dark-colorblind';
-    /** Who reads answers aloud: the device voice or a local VieNeu-TTS server. */
-    voiceEngine: 'system' | 'vieneu';
+    /** Who reads answers aloud: system, local VieNeu-TTS or OpenAI. */
+    voiceEngine: 'system' | 'vieneu' | 'openai';
     /** Loopback address of the VieNeu-TTS server. */
     vieneuUrl: string;
     /** VieNeu-TTS voice id; empty = the server's default. */
     vieneuVoice: string;
+    /** OpenAI Realtime voice id. */
+    openaiVoice: OpenAiSpeechVoice;
     /** Reading speed in percent (80 to 125). */
     voiceRate: number;
     /** Also save the plans the AI writes in the chat as files in the project (off: nothing is written to the project). */
@@ -108,6 +110,19 @@ const THEME_ID = /^[0-9a-f]{16}$/;
 export const DEFAULT_PLANS_DIR = 'docs/plans';
 
 export const DEFAULT_VIENEU_URL = 'http://127.0.0.1:8000';
+export const OPENAI_SPEECH_VOICES = [
+    'alloy',
+    'ash',
+    'ballad',
+    'coral',
+    'echo',
+    'sage',
+    'shimmer',
+    'verse',
+    'marin',
+    'cedar',
+] as const;
+export type OpenAiSpeechVoice = (typeof OPENAI_SPEECH_VOICES)[number];
 
 export const MIN_VOICE_RATE = 80;
 export const MAX_VOICE_RATE = 125;
@@ -132,6 +147,7 @@ export const defaultChatSettings: ChatSettings = {
     voiceEngine: 'system',
     vieneuUrl: DEFAULT_VIENEU_URL,
     vieneuVoice: '',
+    openaiVoice: 'alloy',
     voiceRate: 100,
     savePlansToProject: false,
     plansDir: DEFAULT_PLANS_DIR,
@@ -180,8 +196,14 @@ export const CLI_PLANS = {
 /** Settings saved before the speech fields existed come back with them empty. */
 const withSpeechDefaults = (settings: ChatSettings): ChatSettings => ({
     ...settings,
-    voiceEngine: settings.voiceEngine === 'vieneu' ? 'vieneu' : 'system',
+    voiceEngine:
+        settings.voiceEngine === 'vieneu' || settings.voiceEngine === 'openai'
+            ? settings.voiceEngine
+            : 'system',
     vieneuUrl: settings.vieneuUrl || DEFAULT_VIENEU_URL,
+    openaiVoice: isOneOf(OPENAI_SPEECH_VOICES, settings.openaiVoice)
+        ? settings.openaiVoice
+        : 'alloy',
     voiceRate: settings.voiceRate || 100,
     savePlansToProject: settings.savePlansToProject === true,
     plansDir: settings.plansDir || DEFAULT_PLANS_DIR,

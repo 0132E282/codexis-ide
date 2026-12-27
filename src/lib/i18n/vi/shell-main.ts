@@ -307,7 +307,6 @@ export const shellMainVietnamese: Record<string, string> = {
     'activity.file_event_log_failed': 'Không ghi được nhật ký sửa tệp {path}.',
     'activity.plan_saved': 'Đã lưu plan vào dự án: {path}',
     'activity.plan_save_failed': 'Không lưu được plan vào dự án: {error}',
-    'activity.chat_image_store_failed': 'Không lưu được ảnh vào cơ sở dữ liệu.',
     'composer.record': 'Ghi âm',
     'connect_phone_dialog.anyone_who_scans_this':
         'Ai quét được mã này sẽ gửi được tin nhắn cho AI trên máy này; chỉ dùng trên mạng Wi-Fi tin cậy.',
@@ -699,8 +698,20 @@ export const shellMainVietnamese: Record<string, string> = {
         'Máy chủ VieNeu-TTS trả về dữ liệu không đúng.',
     'errors.speech.too_large': 'Âm thanh từ VieNeu-TTS quá lớn.',
     'errors.speech.text_too_long': 'Đoạn văn cần đọc quá dài.',
+    'errors.speech.openai_key_missing':
+        'Hãy thêm OpenAI API key trong cài đặt giọng đọc trước khi dùng giọng này.',
+    'errors.speech.openai_unavailable':
+        'Không kết nối được OpenAI. Hãy kiểm tra API key và mạng rồi thử lại.',
+    'errors.speech.openai_timeout':
+        'OpenAI đọc quá thời gian chờ. Hãy thử lại.',
+    'errors.speech.openai_response':
+        'OpenAI trả về dữ liệu giọng nói không hỗ trợ.',
+    'errors.speech.openai_too_large': 'Âm thanh OpenAI trả về quá lớn.',
+    'errors.speech.openai_cancelled': 'Đã dừng giọng đọc OpenAI.',
     'composer.vieneu_failed':
         'VieNeu-TTS không đọc được ({reason}), đang dùng giọng hệ thống.',
+    'composer.openai_failed':
+        'OpenAI không đọc được ({reason}), đang dùng giọng hệ thống.',
     'composer.voice_reply': 'Trả lời bằng giọng nói',
     'composer.read_again': 'Đọc lại',
     'composer.stop_reading': 'Dừng đọc',

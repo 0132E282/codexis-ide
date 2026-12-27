@@ -183,8 +183,14 @@ export const shellSettingsEnglish: Record<string, string> = {
     'speech_engine.label': 'Reading engine',
     'speech_engine.system': 'System',
     'speech_engine.vieneu': 'VieNeu-TTS (local)',
+    'speech_engine.openai': 'OpenAI API',
     'speech_engine.hint':
-        'System voices often cannot read Vietnamese. VieNeu-TTS reads Vietnamese; other languages still use the system voice.',
+        'System voices often cannot read Vietnamese. Choose VieNeu-TTS for local Vietnamese speech or OpenAI to read every language.',
+    'speech_engine.openai_voice': 'OpenAI voice',
+    'speech_engine.openai_api_key': 'OpenAI API key',
+    'speech_engine.openai_key_saved': 'Saved key ending in {hint}',
+    'speech_engine.openai_note':
+        'The text you choose to read is sent to OpenAI. API usage may be billed to your OpenAI API account; a ChatGPT subscription does not include API credit.',
     'speech_engine.url': 'VieNeu-TTS server address',
     'speech_engine.check': 'Check connection',
     'speech_engine.checking': 'Checking…',

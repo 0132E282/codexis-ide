@@ -227,6 +227,8 @@ pub fn run() {
             commands::speech::speech_status,
             commands::agent::agent_models,
             commands::speech::speech_synthesize,
+            commands::speech::speech_openai_synthesize,
+            commands::speech::speech_openai_cancel,
             tools::tools_skills,
             tools::tools_agents,
             tools::tools_mcp,

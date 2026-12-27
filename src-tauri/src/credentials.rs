@@ -12,9 +12,11 @@ use std::path::Path;
 use std::sync::Mutex;
 use tauri::{Manager, State};
 
-/// Names that can be saved; each maps to the environment variable the CLI reads.
+/// Credentials passed to their matching CLI process as environment variables.
 pub const ANTHROPIC_API_KEY: &str = "anthropic_api_key";
+pub const OPENAI_API_KEY: &str = "openai_api_key";
 const NAMES: [(&str, &str); 1] = [(ANTHROPIC_API_KEY, "ANTHROPIC_API_KEY")];
+const INTERNAL_NAMES: [&str; 1] = [OPENAI_API_KEY];
 const HINT_CHARS: usize = 4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,6 +71,7 @@ impl CredentialStore {
             .iter()
             .any(|(known, _)| *known == name)
             .then_some(())
+            .or_else(|| INTERNAL_NAMES.contains(&name).then_some(()))
             .ok_or(CredentialError::Invalid)
     }
 
@@ -145,7 +148,9 @@ impl CredentialStore {
     pub fn status(&self) -> Result<Vec<CredentialStatus>, CredentialError> {
         NAMES
             .iter()
-            .map(|(name, _)| {
+            .map(|(name, _)| *name)
+            .chain(INTERNAL_NAMES)
+            .map(|name| {
                 let value = self.get(name)?;
 
                 Ok(CredentialStatus {
@@ -172,6 +177,11 @@ impl CredentialStore {
                     .map(|value| (*variable, value))
             })
             .collect()
+    }
+
+    /// Returns the OpenAI key only to the internal speech service; it is never added to CLI environments.
+    pub fn openai_api_key(&self) -> Result<Option<String>, CredentialError> {
+        self.get(OPENAI_API_KEY)
     }
 }
 

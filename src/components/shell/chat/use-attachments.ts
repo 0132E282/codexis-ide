@@ -14,39 +14,32 @@ export function useAttachments(
     root: string,
     attachFile: { path: string; n: number } | null,
     selectedFile: string | null = null,
-    getConversation?: () => number | undefined,
 ) {
     const [attachments, setAttachments] = useState<Attachment[]>([]);
     const [attachError, setAttachError] = useState<string | null>(null);
     const attachmentCounter = useRef(0);
 
-    const pasteFiles = useCallback(
-        (files: File[]) => {
-            setAttachError(null);
-            files.forEach((file) =>
-                ide
-                    .saveAttachment(file, {
-                        root,
-                        conversation: getConversation?.(),
-                    })
-                    .then((path) =>
-                        setAttachments((current) => [
-                            ...current,
-                            {
-                                id: `attachment-${attachmentCounter.current++}`,
-                                name: file.name || t('use_attachments.file'),
-                                path,
-                                preview: file.type.startsWith('image/')
-                                    ? URL.createObjectURL(file)
-                                    : null,
-                            },
-                        ]),
-                    )
-                    .catch((caught) => setAttachError(errorText(caught))),
-            );
-        },
-        [root, getConversation],
-    );
+    const pasteFiles = useCallback((files: File[]) => {
+        setAttachError(null);
+        files.forEach((file) =>
+            ide
+                .saveAttachment(file)
+                .then((path) =>
+                    setAttachments((current) => [
+                        ...current,
+                        {
+                            id: `attachment-${attachmentCounter.current++}`,
+                            name: file.name || t('use_attachments.file'),
+                            path,
+                            preview: file.type.startsWith('image/')
+                                ? URL.createObjectURL(file)
+                                : null,
+                        },
+                    ]),
+                )
+                .catch((caught) => setAttachError(errorText(caught))),
+        );
+    }, []);
 
     const pastePaths = useCallback((paths: string[]) => {
         setAttachError(null);

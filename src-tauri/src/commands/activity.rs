@@ -18,8 +18,6 @@ pub const FILE_EVENT_LOG_FAILED: &str = "file-event-log-failed";
 pub const PLAN_SAVED_TO_PROJECT: &str = "plan-saved-to-project";
 /// Event sent when saving a plan to the project on its own failed: `{error}`.
 pub const PLAN_SAVE_FAILED: &str = "plan-save-failed";
-/// Event sent when a pasted picture could not be kept in the database: `{error}`. The attachment itself was saved.
-pub const CHAT_IMAGE_STORE_FAILED: &str = "chat-image-store-failed";
 
 /// Stores a file event after the operation it describes succeeded. A failure is reported to the front end as [`FILE_EVENT_LOG_FAILED`], never swallowed and never turned into a failure of the operation.
 pub(super) fn log_file_event(app: &AppHandle, event: &NewFileEvent) {

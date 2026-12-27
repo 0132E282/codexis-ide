@@ -36,10 +36,6 @@ export function useActivityEvents() {
                             }),
                         ),
                 ),
-                listen<{ error: string }>(
-                    ACTIVITY_EVENTS.chatImageStoreFailed,
-                    () => toast.warning(t('activity.chat_image_store_failed')),
-                ),
             );
         } catch {
             // * Not inside the app (a plain browser): there are no events.
