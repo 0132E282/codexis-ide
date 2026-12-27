@@ -1,11 +1,11 @@
 import { ArrowUp, ChevronDown, ChevronRight, Loader2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { CommitFiles } from '@/components/shell/git-history-commit-files';
+import { CommitFiles } from '@/components/shell/commit-files';
 import {
     CommitAvatar,
     isProfileAuthor,
-} from '@/components/shell/git-history-commit-row';
+} from '@/components/shell/commit-avatar';
 import { Button } from '@/components/ui/button';
 import { t } from '@/lib/i18n';
 import { ide } from '@/lib/ide';

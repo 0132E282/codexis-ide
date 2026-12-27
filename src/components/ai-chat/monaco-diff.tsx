@@ -16,11 +16,13 @@ export default function MonacoDiff({
     path,
     original,
     modified,
+    renderSideBySide = false,
     typingLine = null,
 }: {
     path: string;
     original: string;
     modified: string;
+    renderSideBySide?: boolean;
     /** * While the AI "types" the edit: the line being written, kept in view (null: the diff starts from the top). */
     typingLine?: number | null;
 }) {
@@ -37,7 +39,7 @@ export default function MonacoDiff({
         () => ({
             ...READ_ONLY_OPTIONS,
             ...editorMonacoOptions(typography),
-            renderSideBySide: false,
+            renderSideBySide,
             // * Removed lines are drawn inside the one editor (not in a separate box), so selecting text shows the highlight on them too.
             experimental: { useTrueInlineView: true },
             // * The whole file, changed lines highlighted in place (not just the hunks).
@@ -46,7 +48,7 @@ export default function MonacoDiff({
             renderOverviewRuler: false,
             originalEditable: false,
         }),
-        [typography],
+        [renderSideBySide, typography],
     );
 
     follow.current = typingLine;

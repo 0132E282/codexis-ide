@@ -33,6 +33,13 @@ fn unknown_model_has_no_percent() {
     assert_eq!((context.window, context.percent), (None, None));
     let claude = ContextUsage::from_usage(CliKind::Claude, "x", &usage, Some(0)).unwrap();
     assert_eq!(claude.percent, None);
+    assert_eq!(window_of(CliKind::Github, "gpt-5", None), None);
+}
+
+#[test]
+fn github_has_no_usage() {
+    let usage = json!({"input_tokens": 1, "output_tokens": 2});
+    assert!(ContextUsage::from_usage(CliKind::Github, "m", &usage, Some(1000)).is_none());
 }
 
 #[test]
@@ -89,7 +96,6 @@ fn zero_window_never_divides() {
 #[test]
 fn window_of_by_cli_and_model() {
     assert_eq!(window_of(CliKind::Claude, "gpt-5", None), None);
-    assert_eq!(window_of(CliKind::Github, "gpt-5", None), None);
     assert_eq!(window_of(CliKind::Codex, "", None), None);
     assert_eq!(window_of(CliKind::Codex, "GPT-5", None), None);
     assert_eq!(
@@ -101,12 +107,6 @@ fn window_of_by_cli_and_model() {
         Some(1_000_000)
     );
     assert_eq!(window_of(CliKind::Codex, "gpt-5", Some(123)), Some(123));
-}
-
-#[test]
-fn github_has_no_usage() {
-    let usage = json!({"input_tokens": 10, "output_tokens": 1});
-    assert!(ContextUsage::from_usage(CliKind::Github, "m", &usage, Some(1000)).is_none());
 }
 
 #[test]

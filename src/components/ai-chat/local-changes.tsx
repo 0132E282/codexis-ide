@@ -1,5 +1,5 @@
 import { ArrowUpRight, Undo2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { FileContextMenu } from '@/components/ai-chat/file-context-menu';
 import type { FileActions } from '@/components/ai-chat/file-context-menu';
 import { FileIcon } from '@/components/ai-chat/file-icon';
@@ -13,6 +13,15 @@ import { requestErrorMessage } from '@/lib/ai-error';
 import { useConfirm } from '@/hooks/use-confirm';
 import { cn } from '@/lib/utils';
 import { t } from '@/lib/i18n';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
+
+const MonacoDiff = lazy(() => import('@/components/ai-chat/monaco-diff'));
 
 export type Change = {
     path: string;
@@ -36,7 +45,10 @@ export type LocalChangeList = {
 };
 
 /** * The files of a local project that differ from git `HEAD`; follows the working tree while the tab is visible. */
-export function useLocalChanges(root: string | null): LocalChangeList {
+export function useLocalChanges(
+    root: string | null,
+    pollingEnabled = true,
+): LocalChangeList {
     const [files, setFiles] = useState<Change[] | null>(() =>
         root ? (cache.get(root)?.files ?? null) : null,
     );
@@ -47,7 +59,7 @@ export function useLocalChanges(root: string | null): LocalChangeList {
     const [reload, setReload] = useState(0);
 
     useEffect(() => {
-        if (root === null) {
+        if (root === null || !pollingEnabled) {
             return;
         }
 
@@ -103,7 +115,7 @@ export function useLocalChanges(root: string | null): LocalChangeList {
             cancelled = true;
             window.clearInterval(timer);
         };
-    }, [root, reload]);
+    }, [root, reload, pollingEnabled]);
 
     return {
         files,
@@ -118,6 +130,7 @@ export function LocalChanges({
     root,
     list: { files, git, error, refresh },
     onOpenFile,
+    onRevealInExplorer,
     actions,
     selectedPath: controlledSelectedPath,
     onSelectedPathChange,
@@ -125,6 +138,7 @@ export function LocalChanges({
     root: string;
     list: LocalChangeList;
     onOpenFile: (path: string) => void;
+    onRevealInExplorer: (path: string) => void;
     actions: FileActions;
     /** Controlled selection used by the Changes panel's file navigation. */
     selectedPath?: string | null;
@@ -133,6 +147,11 @@ export function LocalChanges({
     // * The file whose diff opens right under its row; the first of the list until one is picked (or when the picked one is gone); picking it again closes it.
     const [internalPicked, setInternalPicked] = useState<string | null>(null);
     const [closedPath, setClosedPath] = useState<string | null>(null);
+    const [diffMode, setDiffMode] = useState<'unified' | 'split'>('unified');
+    const [headPreview, setHeadPreview] = useState<{
+        path: string;
+        content: string;
+    } | null>(null);
     const isSelectionControlled = onSelectedPathChange !== undefined;
     const picked = isSelectionControlled
         ? (controlledSelectedPath ?? null)
@@ -159,10 +178,145 @@ export function LocalChanges({
         setClosedPath(null);
     };
 
-    const show = (path: string) => {
+    const showChanges = (path: string, mode: 'unified' | 'split') => {
         selectPath(path);
         setClosedPath(null);
+        setDiffMode(mode);
     };
+
+    const previewHead = async (path: string) => {
+        try {
+            const { data } = await api.get<{ content: string }>(
+                '/ai-chat/local/head',
+                { params: { root, path } },
+            );
+            setHeadPreview({ path, content: data.content });
+        } catch (caught) {
+            toast.error(
+                requestErrorMessage(
+                    caught,
+                    t('local_changes.could_not_view_the'),
+                ),
+            );
+        }
+    };
+
+    const runFileAction = async (
+        route: string,
+        path: string,
+        successKey: string,
+        errorKey: string,
+    ) => {
+        try {
+            await api.post(route, { root, path });
+            toast.success(t(successKey, { path }));
+            refresh();
+        } catch (caught) {
+            toast.error(requestErrorMessage(caught, t(errorKey)));
+        }
+    };
+
+    const copyPatch = async (path: string) => {
+        try {
+            const { data } = await api.get<string>(
+                '/ai-chat/local/file-patch',
+                { params: { root, path } },
+            );
+            await navigator.clipboard.writeText(data);
+            toast.success(t('local_changes.patch_copied'));
+        } catch (caught) {
+            toast.error(
+                requestErrorMessage(
+                    caught,
+                    t('local_changes.could_not_copy_patch'),
+                ),
+            );
+        }
+    };
+
+    const copyRemoteUrl = async (path: string, remote?: string) => {
+        try {
+            const { data } = await api.get<string | null>(
+                '/ai-chat/local/remote-file-url',
+                {
+                    params: {
+                        root,
+                        path,
+                        remote: remote ?? getDefaultRemote(),
+                    },
+                },
+            );
+            if (data === null) {
+                toast.error(t('local_changes.remote_url_unavailable'));
+                return;
+            }
+
+            await navigator.clipboard.writeText(data);
+            toast.success(t('local_changes.remote_url_copied'));
+        } catch (caught) {
+            toast.error(
+                requestErrorMessage(
+                    caught,
+                    t('local_changes.could_not_copy_remote_url'),
+                ),
+            );
+        }
+    };
+
+    const openRemote = async (path: string, selectedRemote?: string) => {
+        const remote = selectedRemote ?? getDefaultRemote();
+
+        if (remote === undefined) {
+            toast.error(t('local_changes.remote_url_unavailable'));
+            return;
+        }
+
+        try {
+            await api.post('/ai-chat/local/open-remote-file', {
+                root,
+                path,
+                remote,
+            });
+        } catch (caught) {
+            toast.error(
+                requestErrorMessage(
+                    caught,
+                    t('local_changes.could_not_open_remote_file'),
+                ),
+            );
+        }
+    };
+
+    const [gitRemotes, setGitRemotes] = useState<string[]>([]);
+    const getDefaultRemote = () =>
+        gitRemotes.includes('origin') ? 'origin' : gitRemotes[0];
+
+    useEffect(() => {
+        let cancelled = false;
+
+        api.get<string[]>('/ai-chat/local/git-remotes', {
+            params: { root },
+        })
+            .then(({ data }) => {
+                if (!cancelled) {
+                    setGitRemotes(data);
+                }
+            })
+            .catch((caught) => {
+                if (!cancelled) {
+                    toast.error(
+                        requestErrorMessage(
+                            caught,
+                            t('local_changes.could_not_load_remotes'),
+                        ),
+                    );
+                }
+            });
+
+        return () => {
+            cancelled = true;
+        };
+    }, [root]);
 
     const { confirm, dialog } = useConfirm();
 
@@ -234,6 +388,28 @@ export function LocalChanges({
     return (
         <>
             {dialog}
+            <Dialog
+                open={headPreview !== null}
+                onOpenChange={(open) => !open && setHeadPreview(null)}
+            >
+                <DialogContent className="flex h-[80vh] max-w-5xl flex-col">
+                    <DialogHeader>
+                        <DialogTitle>
+                            {t('local_changes.open_file_head')}
+                        </DialogTitle>
+                        <DialogDescription className="break-all">
+                            {headPreview?.path}
+                        </DialogDescription>
+                    </DialogHeader>
+                    {headPreview !== null && (
+                        <div className="min-h-0 flex-1 overflow-auto rounded-md border bg-background">
+                            <pre className="min-w-max whitespace-pre p-3 font-mono text-xs leading-5">
+                                {headPreview.content}
+                            </pre>
+                        </div>
+                    )}
+                </DialogContent>
+            </Dialog>
             <ul className="min-h-0 flex-1 animate-in overflow-auto border-b duration-200 fade-in motion-reduce:animate-none">
                 {files.map((file) => {
                     const name = file.path.split('/').pop() ?? file.path;
@@ -249,10 +425,41 @@ export function LocalChanges({
                             <FileContextMenu
                                 path={file.path}
                                 actions={actions}
+                                copyPathLabel={t(
+                                    'local_changes.copy_relative_path',
+                                )}
                                 items={[
                                     {
-                                        label: t('local_changes.show_changes'),
-                                        onSelect: () => show(file.path),
+                                        label: t('local_changes.open_changes'),
+                                        onSelect: () =>
+                                            showChanges(file.path, 'unified'),
+                                    },
+                                    {
+                                        label: t(
+                                            'local_changes.open_changes_with',
+                                        ),
+                                        children: [
+                                            {
+                                                label: t(
+                                                    'local_changes.unified_diff',
+                                                ),
+                                                onSelect: () =>
+                                                    showChanges(
+                                                        file.path,
+                                                        'unified',
+                                                    ),
+                                            },
+                                            {
+                                                label: t(
+                                                    'local_changes.split_diff',
+                                                ),
+                                                onSelect: () =>
+                                                    showChanges(
+                                                        file.path,
+                                                        'split',
+                                                    ),
+                                            },
+                                        ],
                                     },
                                     {
                                         label: t('common.open_file'),
@@ -261,9 +468,127 @@ export function LocalChanges({
                                     },
                                     {
                                         label: t(
+                                            'local_changes.open_file_head',
+                                        ),
+                                        onSelect: () =>
+                                            void previewHead(file.path),
+                                    },
+                                    {
+                                        label: t(
                                             'local_changes.discard_changes',
                                         ),
                                         onSelect: () => void discard(file),
+                                    },
+                                    {
+                                        label: t('local_changes.stage_changes'),
+                                        onSelect: () =>
+                                            void runFileAction(
+                                                '/ai-chat/local/stage',
+                                                file.path,
+                                                'local_changes.staged_path',
+                                                'local_changes.could_not_stage_changes',
+                                            ),
+                                    },
+                                    {
+                                        label: t('local_changes.stash_changes'),
+                                        onSelect: () =>
+                                            void runFileAction(
+                                                '/ai-chat/local/stash',
+                                                file.path,
+                                                'local_changes.stashed_path',
+                                                'local_changes.could_not_stash_changes',
+                                            ),
+                                    },
+                                    {
+                                        label: t(
+                                            'local_changes.add_to_gitignore',
+                                        ),
+                                        onSelect: () =>
+                                            void runFileAction(
+                                                '/ai-chat/local/add-to-gitignore',
+                                                file.path,
+                                                'local_changes.added_to_gitignore',
+                                                'local_changes.could_not_add_to_gitignore',
+                                            ),
+                                    },
+                                    {
+                                        label: t(
+                                            'local_changes.open_on_remote_web',
+                                        ),
+                                        disabled: gitRemotes.length === 0,
+                                        ...(gitRemotes.length === 1
+                                            ? {
+                                                  onSelect: () =>
+                                                      void openRemote(
+                                                          file.path,
+                                                          gitRemotes[0],
+                                                      ),
+                                              }
+                                            : {
+                                                  children: gitRemotes.map(
+                                                      (remote) => ({
+                                                          label: remote,
+                                                          onSelect: () =>
+                                                              void openRemote(
+                                                                  file.path,
+                                                                  remote,
+                                                              ),
+                                                      }),
+                                                  ),
+                                              }),
+                                    },
+                                    {
+                                        label: t(
+                                            'local_changes.reveal_in_finder',
+                                        ),
+                                        onSelect: () =>
+                                            void runFileAction(
+                                                '/ai-chat/local/reveal-file',
+                                                file.path,
+                                                'local_changes.revealed_path',
+                                                'local_changes.could_not_reveal_path',
+                                            ),
+                                    },
+                                    {
+                                        label: t(
+                                            'local_changes.reveal_in_explorer',
+                                        ),
+                                        onSelect: () =>
+                                            onRevealInExplorer(file.path),
+                                    },
+                                    {
+                                        label: t('local_changes.share'),
+                                        children: [
+                                            {
+                                                label: t(
+                                                    'local_changes.copy_remote_file_url',
+                                                ),
+                                                disabled:
+                                                    gitRemotes.length === 0,
+                                                onSelect: () =>
+                                                    void copyRemoteUrl(
+                                                        file.path,
+                                                    ),
+                                            },
+                                            ...gitRemotes.map((remote) => ({
+                                                label: t(
+                                                    'local_changes.copy_remote_file_url_from',
+                                                    { remote },
+                                                ),
+                                                onSelect: () =>
+                                                    void copyRemoteUrl(
+                                                        file.path,
+                                                        remote,
+                                                    ),
+                                            })),
+                                        ],
+                                    },
+                                    {
+                                        label: t(
+                                            'local_changes.copy_changes_patch',
+                                        ),
+                                        onSelect: () =>
+                                            void copyPatch(file.path),
                                     },
                                 ]}
                             >
@@ -358,7 +683,11 @@ export function LocalChanges({
                                 </div>
                             </FileContextMenu>
                             {isSelected && (
-                                <ChangeDiff root={root} change={file} />
+                                <ChangeDiff
+                                    root={root}
+                                    change={file}
+                                    mode={diffMode}
+                                />
                             )}
                         </li>
                     );
@@ -369,7 +698,15 @@ export function LocalChanges({
 }
 
 /** * One file's diff against `HEAD`: loaded when the row opens, only the changed lines with a little context around them. */
-function ChangeDiff({ root, change }: { root: string; change: Change }) {
+function ChangeDiff({
+    root,
+    change,
+    mode,
+}: {
+    root: string;
+    change: Change;
+    mode: 'unified' | 'split';
+}) {
     const [sides, setSides] = useState<{
         before: string;
         after: string;
@@ -445,7 +782,27 @@ function ChangeDiff({ root, change }: { root: string; change: Change }) {
 
     return (
         <div className="animate-in border-t duration-200 fade-in motion-reduce:animate-none">
-            <UnifiedDiff before={sides.before} after={sides.after} />
+            {mode === 'unified' ? (
+                <UnifiedDiff before={sides.before} after={sides.after} />
+            ) : (
+                <div className="h-[32rem] max-h-[70vh] min-h-64">
+                    <Suspense
+                        fallback={
+                            <LoadingRows
+                                rows={3}
+                                className="border-t px-4 py-3"
+                            />
+                        }
+                    >
+                        <MonacoDiff
+                            path={change.path}
+                            original={sides.before}
+                            modified={sides.after}
+                            renderSideBySide
+                        />
+                    </Suspense>
+                </div>
+            )}
         </div>
     );
 }

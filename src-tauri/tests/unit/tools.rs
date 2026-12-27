@@ -17,7 +17,9 @@ fn pair_bases(project: &tempfile::TempDir, home: &tempfile::TempDir) -> ToolScan
 
 #[test]
 fn front_matter_reads_plain_folded_and_list_values() {
-    let meta = front_matter("---\nname: \"demo\"\ndescription: >\n  one\n  two\ntools:\n  - Read\n  - Bash\nmodel: opus\n---\nbody");
+    let meta = front_matter(
+        "---\nname: \"demo\"\ndescription: >\n  one\n  two\ntools:\n  - Read\n  - Bash\nmodel: opus\n---\nbody",
+    );
 
     assert_eq!(meta.name.as_deref(), Some("demo"));
     assert_eq!(meta.description.as_deref(), Some("one two"));
@@ -134,7 +136,11 @@ fn mcp_never_returns_secrets() {
             root.display()
         ),
     );
-    write(home.path(), ".codex/config.toml", "[mcp_servers.c]\ncommand = \"codex-mcp\"\n[mcp_servers.c.env]\nTOKEN = \"SECRET6\"\n[mcp_servers.w]\nurl = \"https://x.dev/y?t=SECRET7\"\n");
+    write(
+        home.path(),
+        ".codex/config.toml",
+        "[mcp_servers.c]\ncommand = \"codex-mcp\"\n[mcp_servers.c.env]\nTOKEN = \"SECRET6\"\n[mcp_servers.w]\nurl = \"https://x.dev/y?t=SECRET7\"\n",
+    );
 
     let listing = pair_bases(&project, &home).mcp();
     let json = serde_json::to_string(&listing).unwrap();

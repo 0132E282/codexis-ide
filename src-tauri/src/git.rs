@@ -6,8 +6,9 @@ use serde::Serialize;
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitStatus, Output, Stdio};
 
 pub const MAX_CHANGES: usize = 300;
 
@@ -104,7 +105,14 @@ const PULL_ARGS: [&str; 2] = ["pull", "--ff-only"];
 
 /// Stdout of `git <args>` in `dir`; None when git is missing or the command fails.
 fn run(dir: &Path, args: &[&str]) -> Option<Vec<u8>> {
-    let output = Command::new("git")
+    let output = git_output(dir, args).ok()?;
+
+    output.status.success().then_some(output.stdout)
+}
+
+/// Runs Git with literal pathspecs. Callers pass each argument separately; no shell is involved.
+fn git_output(dir: &Path, args: &[&str]) -> std::io::Result<Output> {
+    Command::new("git")
         .arg("--no-optional-locks")
         .args(args)
         .current_dir(dir)
@@ -112,9 +120,47 @@ fn run(dir: &Path, args: &[&str]) -> Option<Vec<u8>> {
         // * File names are data: `*`, `[a]` or `:(top)x` must never act as pathspec magic.
         .env("GIT_LITERAL_PATHSPECS", "1")
         .output()
-        .ok()?;
+}
 
-    output.status.success().then_some(output.stdout)
+/// Reads at most `limit + 1` bytes so oversized command output is stopped before it is buffered in full.
+fn git_output_bounded(
+    dir: &Path,
+    args: &[&str],
+    limit: usize,
+) -> Result<(ExitStatus, Vec<u8>), String> {
+    let mut child = Command::new("git")
+        .arg("--no-optional-locks")
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_LITERAL_PATHSPECS", "1")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| "git.not_installed".to_string())?;
+    let Some(stdout) = child.stdout.take() else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err("git.diff_failed".to_string());
+    };
+    let mut patch = Vec::with_capacity(limit.min(64 * 1024));
+    let read_result = stdout.take(limit as u64 + 1).read_to_end(&mut patch);
+
+    if read_result.is_err() {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err("git.diff_failed".to_string());
+    }
+
+    if patch.len() > limit {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err("git.diff_too_large".to_string());
+    }
+
+    let status = child.wait().map_err(|_| "git.diff_failed".to_string())?;
+
+    Ok((status, patch))
 }
 
 fn text(bytes: &[u8]) -> Cow<'_, str> {
@@ -122,7 +168,11 @@ fn text(bytes: &[u8]) -> Cow<'_, str> {
 }
 
 /// Paths of the submodules the root declares in `.gitmodules`.
-fn submodules(root: &Path) -> Vec<String> {
+fn submodules(root: &Path) -> Vec<(String, Option<PathBuf>)> {
+    let Ok(canonical_root) = fs::canonicalize(root) else {
+        return Vec::new();
+    };
+
     if !root.join(".gitmodules").is_file() {
         return Vec::new();
     }
@@ -143,23 +193,33 @@ fn submodules(root: &Path) -> Vec<String> {
     text(&out)
         .lines()
         .filter_map(|row| row.split_once(char::is_whitespace))
-        .filter_map(|(_, path)| workspace::normalise(path.trim()))
-        .filter(|path| root.join(path).is_dir())
+        .filter_map(|(_, path)| {
+            let relative = workspace::normalise(path.trim())?;
+            let repository = fs::canonicalize(root.join(&relative))
+                .ok()
+                .filter(|repository| {
+                    repository.is_dir() && repository.starts_with(&canonical_root)
+                });
+
+            Some((relative, repository))
+        })
         .collect()
 }
 
 /// The git folder a file belongs to (its submodule, else the root) and its path in there.
-fn repo_of(root: &Path, relative: &str) -> (PathBuf, String) {
-    for module in submodules(root) {
+fn repo_of(root: &Path, relative: &str) -> Result<(PathBuf, String), WorkspaceError> {
+    for (module, repository) in submodules(root) {
         if let Some(inner) = relative
             .strip_prefix(module.as_str())
             .and_then(|rest| rest.strip_prefix('/'))
         {
-            return (root.join(&module), inner.to_string());
+            return repository
+                .map(|repository| (repository, inner.to_string()))
+                .ok_or(WorkspaceError::BadPath);
         }
     }
 
-    (root.to_path_buf(), relative.to_string())
+    Ok((root.to_path_buf(), relative.to_string()))
 }
 
 /// Lines of a small new text file; None when it is large, binary or unreadable.
@@ -187,7 +247,11 @@ fn line_count(full: &Path) -> Option<u32> {
 }
 
 /// Changed files of one git folder (`prefix` is its path under the root, "" for the root); None when it is not a git folder.
-fn git_changes(dir: &Path, prefix: &str, submodules: &[String]) -> Option<Vec<Change>> {
+fn git_changes(
+    dir: &Path,
+    prefix: &str,
+    submodules: &[(String, Option<PathBuf>)],
+) -> Option<Vec<Change>> {
     // * `status` names files from the top of the repository, so a folder inside a larger repository (this one's `src-tauri`) gets only its own files, with this prefix cut off.
     let inside = run(dir, &["rev-parse", "--show-prefix"])
         .map(|out| text(&out).trim().to_string())
@@ -252,10 +316,11 @@ fn git_changes(dir: &Path, prefix: &str, submodules: &[String]) -> Option<Vec<Ch
             continue;
         }
 
-        if prefix.is_empty() && submodules.contains(&relative) {
-            for file in
-                git_changes(&dir.join(&relative), &format!("{relative}/"), &[]).unwrap_or_default()
-            {
+        if let Some((_, Some(repository))) = submodules
+            .iter()
+            .find(|(module, _)| prefix.is_empty() && module == &relative)
+        {
+            for file in git_changes(repository, &format!("{relative}/"), &[]).unwrap_or_default() {
                 files.push(Change {
                     repo: Some(relative.clone()),
                     ..file
@@ -314,7 +379,7 @@ impl<'a> GitRepo<'a> {
     /// The file as `HEAD` has it; None for a file that is not in it. Same guards as reading the file.
     pub fn head_content(&self, path: &str) -> Result<Option<String>, WorkspaceError> {
         let relative = self.workspace.allowed_relative(path)?;
-        let (dir, inner) = repo_of(self.workspace.root(), &relative);
+        let (dir, inner) = repo_of(self.workspace.root(), &relative)?;
 
         let object = format!("HEAD:./{inner}");
 
@@ -360,6 +425,218 @@ impl<'a> GitRepo<'a> {
             }
             None => self.workspace.delete(path),
         }
+    }
+
+    /// Stages exactly one allowed project path.
+    pub fn stage(&self, path: &str) -> Result<(), String> {
+        let relative = self
+            .workspace
+            .allowed_relative(path)
+            .map_err(|error| error.to_string())?;
+        let (dir, inner) =
+            repo_of(self.workspace.root(), &relative).map_err(|error| error.to_string())?;
+        let output = git_output(&dir, &["add", "--", &inner])
+            .map_err(|_| "git.not_installed".to_string())?;
+
+        output
+            .status
+            .success()
+            .then_some(())
+            .ok_or_else(|| "git.stage_failed".to_string())
+    }
+
+    /// Stashes exactly one path, including an untracked file at that path.
+    pub fn stash(&self, path: &str) -> Result<(), String> {
+        let relative = self
+            .workspace
+            .allowed_relative(path)
+            .map_err(|error| error.to_string())?;
+        let (dir, inner) =
+            repo_of(self.workspace.root(), &relative).map_err(|error| error.to_string())?;
+        let message = format!("Codexis IDE: {relative}");
+        let output = git_output(
+            &dir,
+            &[
+                "stash",
+                "push",
+                "--include-untracked",
+                "--message",
+                &message,
+                "--",
+                &inner,
+            ],
+        )
+        .map_err(|_| "git.not_installed".to_string())?;
+
+        output
+            .status
+            .success()
+            .then_some(())
+            .ok_or_else(|| "git.stash_failed".to_string())
+    }
+
+    /// Adds an anchored, escaped entry for one project path to the root `.gitignore`.
+    pub fn add_to_gitignore(&self, path: &str) -> Result<(), String> {
+        let relative = self
+            .workspace
+            .allowed_relative(path)
+            .map_err(|error| error.to_string())?;
+        let (dir, inner) =
+            repo_of(self.workspace.root(), &relative).map_err(|error| error.to_string())?;
+        let pattern = format!("/{}", escape_gitignore_path(&inner));
+        let ignore_path = if dir == self.workspace.root() {
+            ".gitignore".to_string()
+        } else {
+            let prefix = relative
+                .strip_suffix(&inner)
+                .and_then(|prefix| prefix.strip_suffix('/'))
+                .ok_or_else(|| "workspace.bad_path".to_string())?;
+            format!("{prefix}/.gitignore")
+        };
+        let current_hash = self
+            .workspace
+            .current_hash(&ignore_path)
+            .map_err(|error| error.to_string())?;
+        let current = if current_hash.is_some() {
+            self.workspace
+                .read(&ignore_path)
+                .map_err(|error| error.to_string())?
+        } else {
+            String::new()
+        };
+
+        if current.lines().any(|line| line == pattern) {
+            return Ok(());
+        }
+
+        // * Detect a concurrent edit between the read and write, including a new `.gitignore`.
+        if self
+            .workspace
+            .current_hash(&ignore_path)
+            .map_err(|error| error.to_string())?
+            != current_hash
+        {
+            return Err("workspace.conflict".to_string());
+        }
+
+        let mut updated = current;
+
+        if !updated.is_empty() && !updated.ends_with('\n') {
+            updated.push('\n');
+        }
+
+        updated.push_str(&pattern);
+        updated.push('\n');
+
+        self.workspace
+            .write(&ignore_path, &updated, current_hash.as_deref())
+            .map_err(|error| error.to_string())?;
+
+        Ok(())
+    }
+
+    /// Names of configured remotes; URLs are deliberately fetched only for the selected remote.
+    pub fn remote_names(&self) -> Vec<String> {
+        let Some(output) = run(self.workspace.root(), &["remote"]) else {
+            return Vec::new();
+        };
+
+        text(&output)
+            .lines()
+            .filter(|name| !name.is_empty())
+            .map(str::to_string)
+            .collect()
+    }
+
+    /// A browser URL for the selected GitHub remote and current file, if supported.
+    pub fn remote_file_url(
+        &self,
+        path: &str,
+        remote: Option<&str>,
+    ) -> Result<Option<String>, String> {
+        let relative = self
+            .workspace
+            .allowed_relative(path)
+            .map_err(|error| error.to_string())?;
+        let (dir, inner) =
+            repo_of(self.workspace.root(), &relative).map_err(|error| error.to_string())?;
+        let remote = remote.unwrap_or("origin");
+
+        if !run(&dir, &["remote"])
+            .is_some_and(|output| text(&output).lines().any(|name| name == remote))
+        {
+            return Ok(None);
+        }
+
+        let Some(url) = run(&dir, &["remote", "get-url", remote]) else {
+            return Ok(None);
+        };
+        let Some(repository) = crate::session_rail::parse_github_remote(text(&url).trim()) else {
+            return Ok(None);
+        };
+        let revision = run(&dir, &["rev-parse", "--abbrev-ref", "HEAD"])
+            .map(|output| text(&output).trim().to_string())
+            .filter(|branch| !branch.is_empty() && branch != "HEAD")
+            .or_else(|| {
+                run(&dir, &["rev-parse", "--short", "HEAD"])
+                    .map(|output| text(&output).trim().to_string())
+                    .filter(|revision| !revision.is_empty())
+            });
+        let Some(revision) = revision else {
+            return Ok(None);
+        };
+
+        Ok(Some(format!(
+            "{}/blob/{}/{}",
+            repository.url,
+            encode_url_component(&revision),
+            encode_url_path(&inner),
+        )))
+    }
+
+    /// Patch for a single changed path; untracked files are diffed against `/dev/null`.
+    pub fn file_patch(&self, path: &str) -> Result<String, String> {
+        const MAX_PATCH_BYTES: usize = 512 * 1024;
+
+        let relative = self
+            .workspace
+            .allowed_relative(path)
+            .map_err(|error| error.to_string())?;
+        let (dir, inner) =
+            repo_of(self.workspace.root(), &relative).map_err(|error| error.to_string())?;
+        let tracked = run(&dir, &["ls-files", "--error-unmatch", "--", &inner]).is_some();
+        let args = if tracked {
+            vec![
+                "diff",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--no-color",
+                "--unified=3",
+                "HEAD",
+                "--",
+                inner.as_str(),
+            ]
+        } else {
+            vec![
+                "diff",
+                "--no-index",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--no-color",
+                "--unified=3",
+                "--",
+                "/dev/null",
+                inner.as_str(),
+            ]
+        };
+        let (status, patch) = git_output_bounded(&dir, &args, MAX_PATCH_BYTES)?;
+
+        // * `--no-index` exits 1 when it found the expected diff; every other failure is an error.
+        if !status.success() && !(!tracked && status.code() == Some(1)) {
+            return Err("git.diff_failed".to_string());
+        }
+
+        String::from_utf8(patch).map_err(|_| "git.diff_not_text".to_string())
     }
 
     /// Paths of the main repo's changed files (a submodule's files are shown but committed with its own repo).
@@ -457,13 +734,6 @@ impl<'a> GitRepo<'a> {
         })
     }
 
-    /// The URL of the `origin` remote; None when there is none.
-    pub fn origin_url(&self) -> Option<String> {
-        let output = run(self.workspace.root(), &["remote", "get-url", "origin"])?;
-
-        Some(text(&output).trim().to_string()).filter(|url| !url.is_empty())
-    }
-
     /// Local branches and worktrees (a worktree shows its folder name, never its full path).
     pub fn branches(&self) -> Branches {
         let root = self.workspace.root();
@@ -524,6 +794,48 @@ impl<'a> GitRepo<'a> {
             worktrees,
         }
     }
+
+    /// The URL of the `origin` remote; None when there is none.
+    pub fn origin_url(&self) -> Option<String> {
+        let output = run(self.workspace.root(), &["remote", "get-url", "origin"])?;
+
+        Some(text(&output).trim().to_string()).filter(|url| !url.is_empty())
+    }
+}
+
+fn escape_gitignore_path(path: &str) -> String {
+    let mut escaped = String::with_capacity(path.len());
+
+    for character in path.chars() {
+        if matches!(character, '\\' | '*' | '?' | '[' | ']' | '#' | '!' | ' ') {
+            escaped.push('\\');
+        }
+
+        escaped.push(character);
+    }
+
+    escaped
+}
+
+fn encode_url_component(value: &str) -> String {
+    let mut encoded = String::new();
+
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            encoded.push(char::from(byte));
+        } else {
+            encoded.push_str(&format!("%{byte:02X}"));
+        }
+    }
+
+    encoded
+}
+
+fn encode_url_path(path: &str) -> String {
+    path.split('/')
+        .map(encode_url_component)
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 /// Worktree names are 1–64 letters, digits or dashes, so a name never leaves `base`.

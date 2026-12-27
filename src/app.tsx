@@ -9,18 +9,18 @@ import {
 import { Code2, GitCompareArrows } from 'lucide-react';
 import { ChatGrid } from '@/components/shell/chat-grid';
 import { RightPane } from '@/components/shell/right-pane';
-import type { RightPanel } from '@/components/shell/right-pane';
-import { FileBreadcrumb, FilePane } from '@/components/shell/tab-pane';
+import { FilePane } from '@/components/shell/tab-pane';
 import {
     TerminalSlot,
     TerminalTabsHost,
 } from '@/components/shell/terminal-tabs-host';
+import { LinkedProjectTabs } from '@/components/shell/linked-project-tabs';
+import { useChatExtraRoots } from '@/lib/chat-extra-roots';
 import { TitlebarTabs, splitChatOfTab } from '@/components/shell/titlebar-tabs';
 import type { PanelChoice } from '@/components/shell/titlebar-tabs';
 import { SplitDropTarget } from '@/components/shell/split-drop-target';
 import type { SplitDrop } from '@/components/shell/split-drop-target';
 import { AppRail, HomeScreen } from '@/components/shell/home-screen';
-import { GitHistoryPane } from '@/components/shell/git-history-pane';
 import { OnboardingScreen } from '@/components/shell/onboarding';
 import { PullRequestsScreen } from '@/components/shell/pull-requests-screen';
 import { LoginScreen } from '@/components/shell/accounts';
@@ -40,13 +40,10 @@ import { useFileDropGuard } from '@/hooks/use-file-drop-guard';
 import { FRESH, usePaneState } from '@/hooks/use-pane-state';
 import { canChat, useAuthStatus } from '@/hooks/use-auth-status';
 import { useResizableWidth } from '@/hooks/use-resizable-width';
-import { useBackgroundTasks } from '@/components/shell/chat/use-background-tasks';
 import { useWorkspace } from '@/hooks/use-workspace';
 import {
     errorText,
     ide,
-    emitBottomState,
-    onBottomAction,
     onFileMenu,
     onTerminalMenu,
     onCodeWindowClosed,
@@ -111,33 +108,13 @@ export default function App() {
     const [initialOnboardingOpen] = useState(shouldShowOnboarding);
     const [homeVisible, setHomeVisible] = useState(initialOnboardingOpen);
     const [gitWorkspaceOpen, setGitWorkspaceOpen] = useState(false);
-    const [gitWorkspaceTab, setGitWorkspaceTab] = useState<
-        'pull_requests' | 'history'
-    >('pull_requests');
     const [onboardingOpen, setOnboardingOpen] = useState(initialOnboardingOpen);
     const [windowWidth, setWindowWidth] = useState(() => window.innerWidth);
     const isNarrowWindow = windowWidth <= 600;
     const isCompactWindow = windowWidth <= 900;
     const [mobileProjectsVisible, setMobileProjectsVisible] = useState(false);
     const { paneStates, patchPane } = usePaneState();
-    // * The right pane: the panels open in it as tabs (they lived in the bottom panel before), and the one shown.
-    const [rightTabs, setRightTabs] = useState<RightPanel[]>([]);
-    const [rightActive, setRightActive] = useState<RightPanel>('plans');
-    const openRightPanel = useCallback((panel: RightPanel) => {
-        setRightTabs((current) =>
-            current.includes(panel) ? current : [...current, panel],
-        );
-        setRightActive(panel);
-    }, []);
-    const closeRightPanel = (panel: RightPanel) => {
-        const rest = rightTabs.filter((item) => item !== panel);
-
-        setRightTabs(rest);
-
-        if (rightActive === panel && rest.length > 0) {
-            setRightActive(rest[Math.max(0, rightTabs.indexOf(panel) - 1)]);
-        }
-    };
+    const [rightPaneOpen, setRightPaneOpen] = useState(false);
     const activeRootRef = useRef<string | undefined>(undefined);
 
     // * The Terminal menu of the menu bar: a new terminal tab, or (Split Terminal) one added to the split screen; set after the tab helpers exist, so the one-time listener never holds old state.
@@ -225,13 +202,6 @@ export default function App() {
             )
             .catch((caught) => toast.error(errorText(caught)));
     };
-    // * The file whose history the Lịch sử tab shows (null: the whole project).
-    const [historyPath, setHistoryPath] = useState<string | null>(null);
-    const showFileHistory = (path: string | null = null) => {
-        setHistoryPath(path);
-        openRightPanel('history');
-    };
-
     useFileDropGuard();
     useActivityEvents();
     const isFullscreen = useFullscreen();
@@ -293,54 +263,16 @@ export default function App() {
         refreshConversations,
     } = workspace;
     const activeState = paneStates[activeKey] ?? FRESH;
-    // * One table of background tasks for the open project: the bottom panel lists it (shell commands and sub-agents in their own tabs).
-    const background = useBackgroundTasks(activePane?.root);
-
-    useEffect(() => {
-        activeRootRef.current = activeRoot ?? undefined;
-    }, [activeRoot]);
-
-    // * The code window (its own panel of terminals, plans and data): what it needs from the chats and the editor comes back here, acting on the pane active now, and it is told the prompts running.
     const windowBridge = useRef({ patchPane, activeKey, paneStates, panes });
 
     useEffect(() => {
         windowBridge.current = { patchPane, activeKey, paneStates, panes };
     });
-    const runningPromptsKey = JSON.stringify(activeState.runningPrompts);
 
     useEffect(() => {
-        const stopAction = onBottomAction((action) => {
-            const {
-                patchPane: patch,
-                activeKey: key,
-                paneStates: states,
-            } = windowBridge.current;
+        activeRootRef.current = activeRoot ?? undefined;
+    }, [activeRoot]);
 
-            if (action.kind === 'ready') {
-                void emitBottomState(JSON.parse(runningPromptsKey) as string[]);
-            } else if (action.kind === 'open-file') {
-                patch(key, {
-                    filesHidden: false,
-                    openFile: {
-                        path: action.path,
-                        n: (states[key]?.openFile?.n ?? 0) + 1,
-                    },
-                });
-            } else if (action.kind === 'send-prompt') {
-                patch(key, {
-                    sendPrompt: {
-                        text: action.text,
-                        n: (states[key]?.sendPrompt?.n ?? 0) + 1,
-                    },
-                });
-            } else {
-                patch(key, { viewSubagent: action.id });
-            }
-        });
-        return () => {
-            void stopAction.then((unlisten) => unlisten());
-        };
-    }, [runningPromptsKey]);
     // * Chat settings (the open tab) and the AI statistics, both opened from the sidebar's ⋮ menu.
     const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
     const [usageOpen, setUsageOpen] = useState(false);
@@ -667,6 +599,63 @@ export default function App() {
     };
     // * The tabs of the open project, in strip order.
     const projectTabs = useProjectTabs(activeRoot);
+    const extraRoots = useChatExtraRoots(activeRoot, activeState.conversation);
+    const [linkedRoots, setLinkedRoots] = useState<string[]>([]);
+
+    const savedRoots = new Set(
+        projects.flatMap((project) => project.folders.slice(0, 1)),
+    );
+    const linkedExtras = extraRoots.filter(
+        (extra) => extra !== activeRoot && savedRoots.has(extra),
+    );
+
+    if (activeRoot !== null) {
+        const nextLinked =
+            linkedExtras.length > 0
+                ? [activeRoot, ...linkedExtras]
+                : linkedRoots.includes(activeRoot)
+                  ? linkedRoots
+                  : [];
+
+        if (
+            nextLinked.length !== linkedRoots.length ||
+            nextLinked.some((root, index) => root !== linkedRoots[index])
+        ) {
+            setLinkedRoots(nextLinked);
+        }
+    }
+    const selectLinkedRoot = (root: string) => {
+        const project = projects.find(
+            (candidate) => candidate.folders[0] === root,
+        );
+
+        if (project !== undefined && root !== activeRoot) {
+            leaveGrid();
+            void workspace.selectProject(project.id);
+        }
+    };
+    const selectChatProject = (root: string) => {
+        const project = projects.find(
+            (candidate) => candidate.folders[0] === root,
+        );
+
+        if (project === undefined) {
+            return;
+        }
+
+        setSettingsTab(null);
+        setUsageOpen(false);
+        setGitWorkspaceOpen(false);
+        setHomeVisible(false);
+        setMobileProjectsVisible(false);
+        leaveGrid();
+
+        if (project.id !== workspace.activeId) {
+            void workspace
+                .selectProject(project.id)
+                .catch((caught) => toast.error(errorText(caught)));
+        }
+    };
     const stripTabs =
         activeRoot === null ? [] : listTabs(projectTabs, activeRoot);
     const activeTab = stripTabs.find((tab) => tab.key === projectTabs.active);
@@ -1386,7 +1375,17 @@ export default function App() {
         setActiveTab(tab.root, tab.key);
     };
     const [gridFilesRequest, setGridFilesRequest] = useState(0);
-    const [gridChangesRequest, setGridChangesRequest] = useState(0);
+    const openWorkspaceChanges = () => {
+        if (isTerminalShown && activeRoot !== null) {
+            setActiveTab(activeRoot, chatTabKey(activeState.conversation));
+        }
+
+        leaveGrid();
+        patchPane(activeKey, {
+            filesHidden: false,
+            changesShown: activeState.changesShown + 1,
+        });
+    };
     const openPanel = (panel: PanelChoice) => {
         if (panel === 'mobile') {
             setPhoneOpen(true);
@@ -1398,10 +1397,11 @@ export default function App() {
             if (showGrid) {
                 if (panel === 'files') {
                     setGridFilesRequest((count) => count + 1);
-                } else {
-                    setGridChangesRequest((count) => count + 1);
+
+                    return;
                 }
 
+                openWorkspaceChanges();
                 return;
             }
 
@@ -1424,23 +1424,7 @@ export default function App() {
             return;
         }
 
-        if (panel === 'side_chat') {
-            leaveGrid();
-
-            if (isTerminalShown && activeRoot !== null) {
-                setActiveTab(activeRoot, chatTabKey(activeState.conversation));
-            }
-
-            // * The side chat sits under the files: they are shown with it.
-            patchPane(activeKey, {
-                filesHidden: false,
-                sideChatShown: activeState.sideChatShown + 1,
-            });
-
-            return;
-        }
-
-        openRightPanel(panel);
+        setRightPaneOpen(true);
     };
     const openTerminalInSplit = () => {
         if (activeRoot === null) {
@@ -1720,6 +1704,12 @@ export default function App() {
                         }
                     }}
                 />
+                <LinkedProjectTabs
+                    roots={linkedRoots}
+                    activeRoot={activeRoot}
+                    projectNameOf={projectNameOf}
+                    onSelect={selectLinkedRoot}
+                />
             </div>
             {/* * The empty room between the tabs and the actions keeps the window draggable. */}
             <span
@@ -1780,11 +1770,7 @@ export default function App() {
                             : sidebarOverlayOpen
                     }
                     isGitOpen={
-                        settingsTab === null &&
-                        !usageOpen &&
-                        (gitWorkspaceOpen ||
-                            (rightTabs.includes('history') &&
-                                rightActive === 'history'))
+                        settingsTab === null && !usageOpen && gitWorkspaceOpen
                     }
                     isUsageOpen={settingsTab === null && usageOpen}
                     github={auth.statuses?.find(
@@ -1806,7 +1792,6 @@ export default function App() {
                         setSettingsTab(null);
                         setUsageOpen(false);
                         setGitWorkspaceOpen(true);
-                        setGitWorkspaceTab('pull_requests');
                         setHomeVisible(false);
                         setMobileProjectsVisible(false);
                         leaveGrid();
@@ -2021,83 +2006,11 @@ export default function App() {
                             <>
                                 {gitWorkspaceOpen && (
                                     <section className="flex min-h-0 min-w-0 flex-1 flex-col">
-                                        <div
-                                            role="tablist"
-                                            aria-label={t('app.git')}
-                                            className="flex h-10 shrink-0 items-center gap-1 border-b bg-sidebar/40 px-2"
-                                        >
-                                            {(
-                                                [
-                                                    {
-                                                        id: 'pull_requests',
-                                                        label: t(
-                                                            'github_pr.title',
-                                                        ),
-                                                    },
-                                                    {
-                                                        id: 'history',
-                                                        label: t(
-                                                            'history.title',
-                                                        ),
-                                                    },
-                                                ] as const
-                                            ).map((tab) => (
-                                                <button
-                                                    key={tab.id}
-                                                    type="button"
-                                                    role="tab"
-                                                    aria-selected={
-                                                        gitWorkspaceTab ===
-                                                        tab.id
-                                                    }
-                                                    onClick={() => {
-                                                        setGitWorkspaceTab(
-                                                            tab.id,
-                                                        );
-
-                                                        if (
-                                                            tab.id === 'history'
-                                                        ) {
-                                                            setHistoryPath(
-                                                                null,
-                                                            );
-                                                        }
-                                                    }}
-                                                    className={cn(
-                                                        'h-full border-b-2 px-3 text-sm text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
-                                                        gitWorkspaceTab ===
-                                                            tab.id &&
-                                                            'border-primary font-medium text-foreground',
-                                                        gitWorkspaceTab !==
-                                                            tab.id &&
-                                                            'border-transparent',
-                                                    )}
-                                                >
-                                                    {tab.label}
-                                                </button>
-                                            ))}
-                                        </div>
                                         <div className="flex min-h-0 min-w-0 flex-1">
-                                            {gitWorkspaceTab ===
-                                            'pull_requests' ? (
-                                                <PullRequestsScreen
-                                                    root={activeRoot}
-                                                    refreshSequence={0}
-                                                />
-                                            ) : activeRoot === null ? (
-                                                <p className="m-auto px-6 text-center text-sm text-muted-foreground">
-                                                    {t('app.pick_aproject_to')}
-                                                </p>
-                                            ) : (
-                                                <GitHistoryPane
-                                                    root={activeRoot}
-                                                    filePath={historyPath}
-                                                    fullWorkspace
-                                                    onClearFile={() =>
-                                                        setHistoryPath(null)
-                                                    }
-                                                />
-                                            )}
+                                            <PullRequestsScreen
+                                                root={activeRoot}
+                                                refreshSequence={0}
+                                            />
                                         </div>
                                     </section>
                                 )}
@@ -2113,13 +2026,13 @@ export default function App() {
                                         <ChatGrid
                                             key={activeGroup}
                                             members={grid}
+                                            isVisible={showGrid}
                                             codeDetachedRoots={detachedRoots}
                                             onOpenInVscode={(root) =>
                                                 void openInVscode(root)
                                             }
                                             onNewTerminal={newTerminalTab}
                                             filesRequest={gridFilesRequest}
-                                            changesShown={gridChangesRequest}
                                             renderTabPane={(member) => {
                                                 const owner = tabOfPane(
                                                     member.conversation,
@@ -2149,9 +2062,8 @@ export default function App() {
                                             onOpenSettings={() =>
                                                 setSettingsTab('chat')
                                             }
-                                            onShowHistory={() =>
-                                                showFileHistory()
-                                            }
+                                            onOpenChanges={openWorkspaceChanges}
+                                            onSelectProject={selectChatProject}
                                             projects={chatProjects}
                                             onChanged={refreshConversations}
                                             onDropChat={dropOnSplit}
@@ -2295,21 +2207,6 @@ export default function App() {
                                                 : 'hidden'
                                         }
                                     >
-                                        {isSingleView &&
-                                            activeTab?.kind === 'file' && (
-                                                <FileBreadcrumb
-                                                    path={activeTab.path}
-                                                    onRevealFolder={(path) =>
-                                                        patchPane(activeKey, {
-                                                            filesHidden: false,
-                                                            revealFolder: {
-                                                                path,
-                                                                id: nextRequestId(),
-                                                            },
-                                                        })
-                                                    }
-                                                />
-                                            )}
                                         {/* * A terminal tab shown on its own covers the chat; the chat and its files stay mounted under it. */}
                                         {isTerminalAlone &&
                                             activeTab?.kind === 'terminal' && (
@@ -2343,6 +2240,27 @@ export default function App() {
                                                                 pane.key
                                                             ] ?? FRESH
                                                         }
+                                                        pollLocalChanges={
+                                                            view.includes(
+                                                                pane.key,
+                                                            ) &&
+                                                            !(
+                                                                paneStates[
+                                                                    pane.key
+                                                                ] ?? FRESH
+                                                            ).filesHidden &&
+                                                            !isCodeDetached(
+                                                                pane.root,
+                                                            ) &&
+                                                            !(
+                                                                showGrid &&
+                                                                grid.some(
+                                                                    (member) =>
+                                                                        member.workspace ===
+                                                                        pane.root,
+                                                                )
+                                                            )
+                                                        }
                                                         active={
                                                             pane.key ===
                                                             activeKey
@@ -2356,6 +2274,9 @@ export default function App() {
                                                                 : undefined
                                                         }
                                                         projects={chatProjects}
+                                                        onSelectProject={
+                                                            selectChatProject
+                                                        }
                                                         phoneOpen={phoneOpen}
                                                         codeDetached={isCodeDetached(
                                                             pane.root,
@@ -2383,9 +2304,6 @@ export default function App() {
                                                             void openInVscode()
                                                         }
                                                         onPatch={patchPane}
-                                                        onShowHistory={
-                                                            showFileHistory
-                                                        }
                                                         onRefreshConversations={
                                                             refreshConversations
                                                         }
@@ -2398,49 +2316,13 @@ export default function App() {
                             </>
                         )}
                     </main>
-                    {rightTabs.length > 0 &&
+                    {rightPaneOpen &&
                         settingsTab === null &&
                         !usageOpen &&
                         (showPanel || showGrid) && (
                             <RightPane
                                 root={activeRoot ?? undefined}
-                                tabs={rightTabs}
-                                active={
-                                    rightTabs.includes(rightActive)
-                                        ? rightActive
-                                        : rightTabs[0]
-                                }
-                                background={background}
-                                historyPath={historyPath}
-                                runningPrompts={activeState.runningPrompts}
-                                onActivate={setRightActive}
-                                onClose={closeRightPanel}
-                                onAdd={openRightPanel}
-                                onClearHistoryPath={() => setHistoryPath(null)}
-                                onOpenFile={(path) =>
-                                    patchPane(activeKey, {
-                                        filesHidden: false,
-                                        openFile: {
-                                            path,
-                                            n:
-                                                (paneStates[activeKey]?.openFile
-                                                    ?.n ?? 0) + 1,
-                                        },
-                                    })
-                                }
-                                onSendPrompt={(text) =>
-                                    patchPane(activeKey, {
-                                        sendPrompt: {
-                                            text,
-                                            n:
-                                                (paneStates[activeKey]
-                                                    ?.sendPrompt?.n ?? 0) + 1,
-                                        },
-                                    })
-                                }
-                                onOpenSubagent={(id) =>
-                                    patchPane(activeKey, { viewSubagent: id })
-                                }
+                                onClose={() => setRightPaneOpen(false)}
                             />
                         )}
                 </div>

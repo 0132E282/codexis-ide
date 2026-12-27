@@ -61,6 +61,7 @@ export function TreePanel({
     onViewRepo,
     headerActions,
     isLocal,
+    showChangesView = true,
     view,
     onViewChange,
     changedFileCount,
@@ -114,6 +115,7 @@ export function TreePanel({
     headerActions?: ReactNode;
     /** * Local projects also have the Changes view. */
     isLocal: boolean;
+    showChangesView?: boolean;
     view: 'files' | 'changes';
     onViewChange: (view: 'files' | 'changes') => void;
     /** * How many files git sees as changed (local projects). */
@@ -199,6 +201,9 @@ export function TreePanel({
     } | null>(null);
     const [newName, setNewName] = useState('');
     const localRoot = repo.startsWith('local:') ? repo.slice(6) : null;
+    const views = showChangesView
+        ? (['files', 'changes'] as const)
+        : (['files'] as const);
 
     // * Relative path of the entry marked by "Copy", waiting to be pasted; forgotten when the project changes.
     const [copiedPath, setCopiedPath] = useState<string | null>(null);
@@ -795,7 +800,7 @@ export function TreePanel({
                     aria-label={t('tree_panel.views')}
                     className="flex min-w-0 items-center gap-1 border-b bg-muted/40 p-1.5"
                 >
-                    {(['files', 'changes'] as const).map((tab) => {
+                    {views.map((tab) => {
                         const label = t(
                             tab === 'files'
                                 ? 'tree_panel.tree_tab'
@@ -819,21 +824,28 @@ export function TreePanel({
                                 tabIndex={view === tab ? 0 : -1}
                                 onClick={() => onViewChange(tab)}
                                 onKeyDown={(event) => {
-                                    const order = ['files', 'changes'] as const;
-                                    let next: (typeof order)[number] | null =
+                                    let next: (typeof views)[number] | null =
                                         null;
                                     if (
                                         event.key === 'ArrowLeft' ||
                                         event.key === 'ArrowRight'
                                     ) {
+                                        const currentIndex = views.findIndex(
+                                            (viewItem) => viewItem === tab,
+                                        );
+                                        const direction =
+                                            event.key === 'ArrowRight' ? 1 : -1;
                                         next =
-                                            tab === 'files'
-                                                ? 'changes'
-                                                : 'files';
+                                            views[
+                                                (currentIndex +
+                                                    direction +
+                                                    views.length) %
+                                                    views.length
+                                            ] ?? null;
                                     } else if (event.key === 'Home') {
-                                        next = order[0];
+                                        next = views[0] ?? null;
                                     } else if (event.key === 'End') {
-                                        next = order[order.length - 1];
+                                        next = views[views.length - 1] ?? null;
                                     }
                                     if (next === null) {
                                         return;

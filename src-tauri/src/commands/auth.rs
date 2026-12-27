@@ -6,7 +6,7 @@ use crate::cli::{CliKind, Environment};
 use crate::profiles::{self, ProfileStore};
 use tauri::{AppHandle, Manager};
 
-/// Sign-in state of the AI CLIs (under their active account) and GitHub; runs the tools' status commands off the UI thread.
+/// Sign-in state of the AI CLIs (under their active account); runs the tools' status commands off the UI thread.
 #[tauri::command]
 pub async fn auth_status(app: AppHandle) -> Result<Vec<ProviderStatus>, String> {
     blocking("auth.status_failed", move || {
@@ -39,12 +39,11 @@ pub async fn auth_status_profile(
     .await
 }
 
-/// Profile (login, display name, public email, avatar) of the GitHub account `gh` is signed in with; runs `gh` and `curl` off the UI thread.
+/// Profile of the GitHub account signed in with `gh`.
 #[tauri::command]
 pub async fn github_profile(app: AppHandle) -> Result<GithubProfile, String> {
     blocking("github.profile_unreadable", move || {
         let environment = profile_environment(&app, CliKind::Github, profiles::DEFAULT_PROFILE)?;
-
         GithubAuth.profile(&environment)
     })
     .await
@@ -78,7 +77,7 @@ pub async fn codex_usage_profile(
     .await
 }
 
-/// Starts the login flow of `provider` (`claude`, `codex`, `gemini`, `antigravity` or `github`), for the account `profile` of an AI CLI (the default one when absent); GitHub returns the one-time code to type in the browser; Antigravity returns its sign-in URL and then waits for `auth_submit_code`.
+/// Starts the login flow of `provider` (`claude`, `codex`, `gemini`, `antigravity` or `github`), for the account `profile` of an AI CLI (the default one when absent); Antigravity returns its sign-in URL and then waits for `auth_submit_code`.
 #[tauri::command]
 pub async fn auth_login(
     app: AppHandle,

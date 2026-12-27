@@ -1,12 +1,6 @@
 import {
-    Database,
     Files,
-    GitCompareArrows,
     GitPullRequest,
-    History,
-    LayoutGrid,
-    ListChecks,
-    MessagesSquare,
     Smartphone,
     type LucideIcon,
 } from 'lucide-react';
@@ -20,16 +14,7 @@ export const shortcut = (key: string, shift = false) =>
         ? `⌘${shift ? '⇧' : ''}${key}`
         : `Ctrl+${shift ? 'Shift+' : ''}${key}`;
 
-export type PanelChoice =
-    | 'changes'
-    | 'files'
-    | 'plans'
-    | 'background'
-    | 'history'
-    | 'pull_requests'
-    | 'data'
-    | 'side_chat'
-    | 'mobile';
+export type PanelChoice = 'changes' | 'files' | 'pull_requests' | 'mobile';
 
 export const PANEL_CHOICES: {
     id: PanelChoice;
@@ -38,29 +23,14 @@ export const PANEL_CHOICES: {
     shortcut?: string;
 }[] = [
     {
-        id: 'changes',
-        icon: GitCompareArrows,
-        label: () => t('titlebar_tabs.changes'),
+        id: 'files',
+        icon: Files,
+        label: () => t('titlebar_tabs.files_changes'),
     },
-    { id: 'files', icon: Files, label: () => t('common.files') },
-    { id: 'plans', icon: LayoutGrid, label: () => t('plans.title') },
-    {
-        id: 'background',
-        icon: ListChecks,
-        label: () => t('background_tasks.title'),
-    },
-    { id: 'history', icon: History, label: () => t('history.title') },
     {
         id: 'pull_requests',
         icon: GitPullRequest,
         label: () => t('github_pr.title'),
-    },
-    { id: 'data', icon: Database, label: () => t('data_pane.title') },
-    {
-        id: 'side_chat',
-        icon: MessagesSquare,
-        label: () => t('side_chat.title'),
-        shortcut: shortcut(';'),
     },
     {
         id: 'mobile',
@@ -68,6 +38,8 @@ export const PANEL_CHOICES: {
         label: () => t('common.connect_phone'),
     },
 ];
+
+export const RIGHT_PANE_MENU_CHOICES = PANEL_CHOICES;
 
 export const panelChoiceOf = (id: PanelChoice) =>
     PANEL_CHOICES.find((choice) => choice.id === id) ?? PANEL_CHOICES[0];

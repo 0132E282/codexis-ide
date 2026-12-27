@@ -317,6 +317,7 @@ fn unknown_cli_name_is_rejected() {
     );
     assert_eq!(CliKind::parse_agent("rm"), None);
     assert_eq!(CliKind::parse_agent("github"), None);
+    assert_eq!(CliKind::parse_agent("github"), None);
 }
 
 #[test]

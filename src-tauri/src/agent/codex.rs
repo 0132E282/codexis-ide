@@ -4,6 +4,13 @@ use super::{text, AgentCli, Event, TurnOptions};
 use crate::cli::CliKind;
 use crate::context::ContextUsage;
 
+const CODEX_AGENT_TEAM_PROMPT: &str = concat!(
+    "For complex tasks, split independent work into parallel streams and spawn every ready subagent before waiting. ",
+    "Keep working on independent tasks while agents run; serialize only real dependencies. Assign each agent separate file ownership. ",
+    "Wait only for results needed for integration, merge the work, then run relevant integration tests and report the outcome. ",
+    "Skip delegation for small tasks or work with overlapping files."
+);
+
 pub struct CodexAgent;
 
 impl AgentCli for CodexAgent {
@@ -52,6 +59,10 @@ impl AgentCli for CodexAgent {
         args
     }
 
+    fn prompt_prefix(&self) -> &'static str {
+        CODEX_AGENT_TEAM_PROMPT
+    }
+
     fn parse_line(&self, line: &str) -> Vec<Event> {
         let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
             return Vec::new();
@@ -62,6 +73,14 @@ impl AgentCli for CodexAgent {
                 .map(Event::Session)
                 .into_iter()
                 .collect(),
+            Some("item.started") if value["item"]["type"] == "collab_tool_call" => {
+                started_subagents(&value["item"])
+            }
+            Some("item.started" | "item.completed")
+                if value["item"]["type"] == "sub_agent_activity" =>
+            {
+                subagent_activity(&value["item"])
+            }
             Some("item.completed") if value["item"]["type"] == "agent_message" => {
                 text(value["item"].get("text"))
                     .map(Event::Text)
@@ -82,6 +101,36 @@ impl AgentCli for CodexAgent {
                 .collect(),
             _ => Vec::new(),
         }
+    }
+}
+
+fn started_subagents(item: &serde_json::Value) -> Vec<Event> {
+    if item["tool"] != "spawn_agent" {
+        return Vec::new();
+    }
+
+    item["receiver_thread_ids"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|thread_id| thread_id.as_str())
+        .map(|id| {
+            Event::Subagent(serde_json::json!({"id": id, "label": "Codex subagent"}).to_string())
+        })
+        .collect()
+}
+
+fn subagent_activity(item: &serde_json::Value) -> Vec<Event> {
+    let Some(id) = text(item.get("agent_thread_id")) else {
+        return Vec::new();
+    };
+
+    match item["kind"].as_str() {
+        Some("started") => vec![Event::Subagent(
+            serde_json::json!({"id": id, "label": "Codex subagent"}).to_string(),
+        )],
+        Some("completed" | "interrupted") => vec![Event::SubagentDone(id)],
+        _ => Vec::new(),
     }
 }
 

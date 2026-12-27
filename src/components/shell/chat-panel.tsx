@@ -111,7 +111,6 @@ export function ChatPanel({
     onOpenTerminal,
     onReplaceChat,
     onOpenChanges,
-    onRunningPrompts,
     collapsed,
     popup,
     onOpenRail,
@@ -126,6 +125,7 @@ export function ChatPanel({
     headerPortalTarget,
     showHeader = true,
     sharedOptions,
+    onSelectProject,
     onSelectionChange,
     projects = NO_PROJECTS,
     acceptsRemote = false,
@@ -141,7 +141,6 @@ export function ChatPanel({
     onChanged: () => void;
     onSubagents: (subagents: Subagent[]) => void;
     onContext?: (usage: ContextUsage | null) => void;
-    onRunningPrompts?: (prompts: string[]) => void;
     collapsed: boolean;
     popup?: ReactNode;
     onOpenRail?: () => void;
@@ -156,6 +155,7 @@ export function ChatPanel({
     headerPortalTarget?: HTMLElement;
     showHeader?: boolean;
     sharedOptions?: SharedChatOptions;
+    onSelectProject: (root: string) => void;
     onSelectionChange?: (selection: AgentSelection) => void;
     onOpenTerminal?: () => void;
     onReplaceChat?: () => void;
@@ -503,18 +503,6 @@ export function ChatPanel({
 
     useEffect(() => reportContext(context), [context, reportContext]);
 
-    const reportRunningPrompts = useStableCallback((prompts: string[]) =>
-        onRunningPrompts?.(prompts),
-    );
-    const runningPromptsKey = JSON.stringify(
-        turns.filter((turn) => turn.running).map((turn) => turn.prompt),
-    );
-
-    useEffect(
-        () => reportRunningPrompts(JSON.parse(runningPromptsKey) as string[]),
-        [runningPromptsKey, reportRunningPrompts],
-    );
-
     useTooNarrow(section, canCollapse && !collapsed, onTooNarrow);
 
     const {
@@ -838,6 +826,7 @@ export function ChatPanel({
                     otherProjects={otherProjects}
                     extraRoots={extraRoots}
                     onExtraRootsChange={setExtraRoots}
+                    onSelectProject={onSelectProject}
                     cli={cli}
                     mode={mode}
                     onModeChange={(next) =>
@@ -859,6 +848,7 @@ export function ChatPanel({
             extraRoots,
             mode,
             otherProjects,
+            onSelectProject,
             projectName,
             setExtraRoots,
             setModes,
@@ -876,6 +866,7 @@ export function ChatPanel({
                     otherProjects={otherProjects}
                     extraRoots={extraRoots}
                     onExtraRootsChange={setExtraRoots}
+                    onSelectProject={onSelectProject}
                     cli={cli}
                     mode={mode}
                     onModeChange={(next) =>
@@ -897,6 +888,7 @@ export function ChatPanel({
             extraRoots,
             mode,
             otherProjects,
+            onSelectProject,
             projectName,
             setExtraRoots,
             setModes,

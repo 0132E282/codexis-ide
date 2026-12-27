@@ -221,22 +221,10 @@ async function openApp(page: Page, width = 1600, hasBeta = false) {
                         return String(args.path) === 'src'
                             ? ['src/app.ts', 'src/lib/']
                             : ['src/lib/util.ts'];
-                    case 'background_list':
-                        return { tasks: [] };
                     case 'workspace_read':
                         return { content: 'export {};\n', hash: 'x' };
                     case 'agent_models':
-                    case 'git_log':
                     case 'git_outgoing':
-                    case 'plan_records_list':
-                        return [];
-                    case 'plan_docs_list':
-                        return {
-                            root: alpha,
-                            plans: [],
-                            skipped: 0,
-                            truncated: false,
-                        };
                         return [];
                     case 'plugin:event|listen': {
                         const event = String(args.event);
@@ -1126,6 +1114,47 @@ async function pickPanel(page: Page, id: string) {
     await expect(page.getByRole('menu')).toBeHidden();
 }
 
+test('the group shows the file tree of the selected chat only', async ({
+    page,
+}) => {
+    await openApp(page, 1600, true);
+    await openChat(page, 'Chat 1');
+    await dragTo(
+        page,
+        page
+            .locator('aside[aria-label="Thanh bên"]')
+            .getByRole('button', { name: /^Beta/ }),
+        page.getByTestId('single-chat-drop-area'),
+        0.92,
+        0.5,
+    );
+    await expect(page.getByTestId('chat-split-pane')).toHaveCount(2);
+    await pickPanel(page, 'files');
+    const trees = page
+        .getByTestId('chat-grid')
+        .getByRole('toolbar', { name: 'Công cụ cây thư mục' });
+    await expect(trees).toHaveCount(1);
+    await page.getByTestId('chat-split-pane').first().click();
+    await expect(trees).toHaveCount(1);
+    await expect(
+        page.locator('[data-project-root="/fixture/alpha"]'),
+    ).toBeVisible();
+    await expect(
+        page.locator('[data-project-root="/fixture/beta"]'),
+    ).toBeHidden();
+    await page.getByTestId('chat-split-pane').last().click();
+    await expect(trees).toHaveCount(1);
+    await expect(
+        page.locator('[data-project-root="/fixture/beta"]'),
+    ).toBeVisible();
+    await expect(
+        page.locator('[data-project-root="/fixture/alpha"]'),
+    ).toBeHidden();
+    await page.screenshot({
+        path: '.agents/storage/selected-chat-tree/after.png',
+    });
+});
+
 const RIGHT_PANE_CHOICES: [string, RegExp][] = [
     ['plans', /Kế hoạch/],
     ['background', /Việc chạy nền/],
@@ -1317,6 +1346,122 @@ test('reply includes context, allows cancel, and does not cross chats', async ({
         .toContain('Tiếp tục');
     const saves = await commandCalls(page, 'chat_save_turn');
     expect(JSON.stringify(saves.at(-1))).not.toContain('Tin gốc');
+});
+
+test('places reply controls beside their message text', async ({ page }) => {
+    await openApp(page);
+    await openChat(page, 'Chat 1');
+    const composer = page.getByPlaceholder('Nhắn tin cho trợ lý AI');
+    await composer.fill('Prompt for alignment');
+    await composer.press('Enter');
+    await expect
+        .poll(async () => (await commandCalls(page, 'agent_send')).length)
+        .toBe(1);
+    const prompt = page.getByText('Prompt for alignment', { exact: true });
+    const promptReply = page.getByRole('button', { name: 'Trả lời tin nhắn' });
+    await expect(promptReply).toBeVisible();
+    await expect(
+        page.getByRole('button', { name: 'Trả lời', exact: true }),
+    ).toHaveCount(0);
+    const promptBox = await prompt.boundingBox();
+    const promptReplyBox = await promptReply.boundingBox();
+    expect(promptBox).not.toBeNull();
+    expect(promptReplyBox).not.toBeNull();
+    expect(promptReplyBox!.x).toBeGreaterThanOrEqual(
+        promptBox!.x + promptBox!.width,
+    );
+    expect(promptReplyBox!.y).toBeLessThan(promptBox!.y + promptBox!.height);
+
+    const [{ runId }] = await commandCalls(page, 'agent_send');
+    await page.evaluate((id) => {
+        window.__emit('agent-event', { runId: id, kind: 'delta', text: '   ' });
+    }, runId);
+    await expect(
+        page.getByRole('button', { name: 'Trả lời', exact: true }),
+    ).toHaveCount(0);
+    await page.evaluate((id) => {
+        window.__emit('agent-event', {
+            runId: id,
+            kind: 'delta',
+            text: 'Answer for alignment',
+        });
+        window.__emit('agent-event', { runId: id, kind: 'result', text: '' });
+    }, runId);
+    const answer = page.getByText('Answer for alignment');
+    const answerReply = page.getByRole('button', {
+        name: 'Trả lời',
+        exact: true,
+    });
+    await expect(answerReply).toBeVisible();
+    const answerBox = await answer.boundingBox();
+    const answerReplyBox = await answerReply.boundingBox();
+    expect(answerBox).not.toBeNull();
+    expect(answerReplyBox).not.toBeNull();
+    expect(answerReplyBox!.x).toBeGreaterThanOrEqual(
+        answerBox!.x + answerBox!.width,
+    );
+    expect(answerReplyBox!.y).toBeLessThan(answerBox!.y + answerBox!.height);
+});
+
+test('offers a reply to a normal assistant answer', async ({ page }) => {
+    await openApp(page);
+    await openChat(page, 'Chat 1');
+    const composer = page.getByPlaceholder('Nhắn tin cho trợ lý AI');
+    await composer.fill('Test answer');
+    await composer.press('Enter');
+    await expect
+        .poll(async () => (await commandCalls(page, 'agent_send')).length)
+        .toBe(1);
+    const [{ runId }] = await commandCalls(page, 'agent_send');
+    await page.evaluate((id) => {
+        window.__emit('agent-event', {
+            runId: id,
+            kind: 'delta',
+            text: 'Normal answer',
+        });
+        window.__emit('agent-event', { runId: id, kind: 'result', text: '' });
+    }, runId);
+    await expect(
+        page.getByRole('button', { name: 'Trả lời', exact: true }),
+    ).toBeVisible();
+});
+
+test('does not offer a reply to a duplicated usage limit error', async ({
+    page,
+}) => {
+    await openApp(page);
+    await openChat(page, 'Chat 1');
+    const composer = page.getByPlaceholder('Nhắn tin cho trợ lý AI');
+    await composer.fill('Test limit');
+    await composer.press('Enter');
+    await expect
+        .poll(async () => (await commandCalls(page, 'agent_send')).length)
+        .toBe(1);
+    const [{ runId }] = await commandCalls(page, 'agent_send');
+    await page.evaluate((id) => {
+        const message =
+            "You've hit your weekly limit · resets 1pm (Asia/Saigon)";
+        window.__emit('agent-event', {
+            runId: id,
+            kind: 'delta',
+            text: message,
+        });
+        window.__emit('agent-event', {
+            runId: id,
+            kind: 'error',
+            text: message,
+        });
+        window.__emit('agent-event', { runId: id, kind: 'result', text: '' });
+    }, runId);
+    await expect(
+        page.getByRole('button', { name: 'Chuyển tài khoản' }),
+    ).toBeVisible();
+    await expect(
+        page.getByRole('button', { name: 'Trả lời tin nhắn' }),
+    ).toBeVisible();
+    await expect(
+        page.getByRole('button', { name: 'Trả lời', exact: true }),
+    ).toHaveCount(0);
 });
 
 test('chooses an available account explicitly after a usage limit', async ({

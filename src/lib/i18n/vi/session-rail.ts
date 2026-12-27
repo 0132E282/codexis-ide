@@ -34,7 +34,6 @@ export const sessionRailVietnamese: Record<string, string> = {
     'session_rail.outputs_clear': 'Xóa toàn bộ',
     'session_rail.outputs_remove': 'Gỡ khỏi danh sách',
     'session_rail.github': 'GitHub',
-    'session_rail.git_history': 'Lịch sử Git',
     'session_rail.github_account': 'Tài khoản',
     'session_rail.github_repo': 'Repo',
     'session_rail.github_pull_request': 'Pull request',

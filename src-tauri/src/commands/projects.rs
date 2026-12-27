@@ -37,13 +37,26 @@ pub async fn projects_github_repositories(
     let environment = profiles.active_environment(CliKind::Github.name());
     super::blocking("projects.github_list_failed", move || {
         let program = cli::locate(CliKind::Github.program()).ok_or("projects.github_no_cli")?;
-        if !GithubAuth.status(&environment).logged_in { return Err("projects.github_signed_out".into()); }
+        if !GithubAuth.status(&environment).logged_in {
+            return Err("projects.github_signed_out".into());
+        }
         let output = cli::command(&program, &environment)
-            .args(["api", "--hostname", "github.com", "--paginate", "--slurp", "user/repos?per_page=100&affiliation=owner,collaborator,organization_member&sort=updated"])
-            .output().map_err(|_| "projects.github_list_failed")?;
-        if !output.status.success() { return Err("projects.github_list_failed".into()); }
+            .args([
+                "api",
+                "--hostname",
+                "github.com",
+                "--paginate",
+                "--slurp",
+                "user/repos?per_page=100&affiliation=owner,collaborator,organization_member&sort=updated",
+            ])
+            .output()
+            .map_err(|_| "projects.github_list_failed")?;
+        if !output.status.success() {
+            return Err("projects.github_list_failed".into());
+        }
         crate::github_repositories::parse_repositories(&output.stdout)
-    }).await
+    })
+    .await
 }
 
 /// Clone a GitHub repository using the active gh profile as a scoped Git credential helper.

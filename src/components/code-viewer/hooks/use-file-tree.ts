@@ -22,11 +22,13 @@ export function useFileTree({
     branch,
     localRoot,
     changes,
+    pollLocalChanges,
 }: {
     repo: string;
     branch: string | null;
     localRoot: string | null;
     changes: AiChatProposal[];
+    pollLocalChanges: boolean;
 }) {
     const [paths, setPaths] = useState<string[] | null>(null);
     const [error, setError] = useState<string | null>(null);
@@ -234,7 +236,7 @@ export function useFileTree({
             ),
         [changes, repo],
     );
-    const localChanges = useLocalChanges(localRoot);
+    const localChanges = useLocalChanges(localRoot, pollLocalChanges);
     // * What the tree marks: the AI's edits plus (local projects) every file git sees as modified or new.
     const changedActions = useMemo(() => {
         const marks = new Map<string, AiChatProposal['action']>();

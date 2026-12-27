@@ -29,12 +29,8 @@ export type PaneState = {
     openFile: { path: string; n: number } | null;
     /** A message a button of the plans list asked the chat to send (`n` changes on every click). */
     sendPrompt: { text: string; n: number } | null;
-    /** The prompts of the turns of the chat that are running now, for the plans list to mark the plans being worked on. */
-    runningPrompts: string[];
     /** Counter bumped by "Thay đổi" of the titlebar "+" menu: the viewer shows its Changes view. */
     changesShown: number;
-    /** Counter bumped by "Hỏi nhanh" of the titlebar "+" menu: the side chat opens. */
-    sideChatShown: number;
     /** A file tab closed, kept or a folder shown from the titlebar strip (`id` changes per request). */
     closeFile: { path: string; id: number } | null;
     pinFile: { path: string; id: number } | null;
@@ -54,9 +50,7 @@ export const FRESH: PaneState = {
     attachFile: null,
     openFile: null,
     sendPrompt: null,
-    runningPrompts: [],
     changesShown: 0,
-    sideChatShown: 0,
     closeFile: null,
     pinFile: null,
     revealFolder: null,

@@ -127,6 +127,11 @@ pub trait AgentCli: Sync {
     /// Arguments of one turn; the prompt itself goes through stdin, so it can never be read as a flag.
     fn turn_args(&self, options: &TurnOptions<'_>) -> Vec<String>;
 
+    /// Instructions supplied by the IDE before the user's prompt.
+    fn prompt_prefix(&self) -> &'static str {
+        ""
+    }
+
     /// The prompt as arguments, for a CLI that cannot read it from stdin; empty keeps the default (stdin).
     fn prompt_args(&self, _prompt: &str) -> Vec<String> {
         Vec::new()
@@ -516,7 +521,9 @@ impl EventFilter {
                     .ok()
                     .and_then(|value| value["id"].as_str().map(str::to_string))
                 {
-                    self.subagents.insert(id);
+                    if !self.subagents.insert(id) {
+                        return false;
+                    }
                 }
             }
             Event::SubagentDone(id) if !self.subagents.contains(id) => return false,
@@ -562,6 +569,17 @@ pub struct TurnRequest<'a> {
 }
 
 impl TurnRequest<'_> {
+    fn prompt(&self) -> String {
+        let prompt = with_language(self.prompt, self.language);
+        let prefix = self.cli.prompt_prefix();
+
+        if prefix.is_empty() {
+            prompt
+        } else {
+            format!("{prefix}\n\n{prompt}")
+        }
+    }
+
     /// Runs the turn and reports to `observer`; the last event is always `Event::Done`.
     pub fn run(&self, observer: &dyn TurnObserver) {
         let mut child = match self.spawn() {
@@ -596,6 +614,7 @@ impl TurnRequest<'_> {
         let program = self.cli.program();
         let path =
             cli::locate(program).ok_or_else(|| format!("agent.command_missing|{program}"))?;
+        let prompt = self.prompt();
 
         let mut command = cli::command(&path, self.environment);
         #[cfg(unix)]
@@ -605,10 +624,7 @@ impl TurnRequest<'_> {
         }
         command
             .args(self.cli.turn_args(&self.options))
-            .args(
-                self.cli
-                    .prompt_args(&with_language(self.prompt, self.language)),
-            )
+            .args(self.cli.prompt_args(&prompt))
             .current_dir(self.root)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -618,7 +634,7 @@ impl TurnRequest<'_> {
     }
 
     fn send_prompt(&self, mut stdin: ChildStdin) {
-        let prompt = with_language(self.prompt, self.language);
+        let prompt = self.prompt();
 
         // * The CLI already got the prompt as arguments: stdin is dropped (closed) at once.
         if !self.cli.prompt_args("").is_empty() {

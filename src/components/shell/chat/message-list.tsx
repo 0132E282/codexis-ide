@@ -1,5 +1,4 @@
 import { forwardRef } from 'react';
-import { Reply } from 'lucide-react';
 import logo from '@/assets/logo.png';
 import { SubagentView } from '@/components/shell/chat/subagent-view';
 import type { PermissionRequest, Turn } from '@/components/shell/chat/turn';
@@ -80,6 +79,7 @@ export const MessageList = forwardRef<
                                             : null)
                                     }
                                     onChoose={onChoose}
+                                    onReply={onReply}
                                     choicesInPopup={choicesInPopup}
                                     onSwitchAccount={onSwitchAccount}
                                     onPermission={onPermission}
@@ -90,35 +90,6 @@ export const MessageList = forwardRef<
                                             : 0
                                     }
                                 />
-                                <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
-                                    {onReply && turn.prompt && (
-                                        <button
-                                            type="button"
-                                            aria-label="Trả lời tin nhắn"
-                                            title="Trả lời tin nhắn"
-                                            className="text-muted-foreground hover:text-foreground"
-                                            onClick={() => onReply(turn.prompt)}
-                                        >
-                                            <Reply
-                                                aria-hidden="true"
-                                                className="size-4"
-                                            />
-                                        </button>
-                                    )}
-                                    {onReply && turn.answer && (
-                                        <button
-                                            type="button"
-                                            className="text-xs text-muted-foreground hover:text-foreground"
-                                            onClick={() =>
-                                                onReply(
-                                                    turn.answer || turn.prompt,
-                                                )
-                                            }
-                                        >
-                                            Trả lời
-                                        </button>
-                                    )}
-                                </div>
                             </div>
                         ))}
                     </>

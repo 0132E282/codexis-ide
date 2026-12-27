@@ -4,12 +4,13 @@ use crate::cli::CliKind;
 use crate::credentials::CredentialStore;
 use crate::git::{Branches, Change, Committed, GitRepo};
 use crate::git_history::{
-    BlameLine, BranchCompare, BranchesInfo, CommitFile, CommitInfo, FileDiff, GitHistory,
-    HistoryCache,
+    BlameLine, BranchesInfo, CommitFile, CommitInfo, FileDiff, GitHistory, HistoryCache,
 };
 use crate::profiles::ProfileStore;
 use crate::validation;
 use serde::Serialize;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 use tauri::State;
 
 #[derive(Debug, Serialize)]
@@ -117,6 +118,196 @@ pub async fn local_discard(
 }
 
 #[tauri::command]
+pub async fn local_stage(
+    state: State<'_, AppState>,
+    root: Option<String>,
+    path: String,
+) -> Result<(), String> {
+    validation::relative_path(&path)?;
+    let workspace = state.workspace_for(root.as_deref())?;
+
+    super::blocking("git.stage_failed", move || {
+        GitRepo::new(&workspace).stage(&path)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn local_stash(
+    state: State<'_, AppState>,
+    root: Option<String>,
+    path: String,
+) -> Result<(), String> {
+    validation::relative_path(&path)?;
+    let workspace = state.workspace_for(root.as_deref())?;
+
+    super::blocking("git.stash_failed", move || {
+        GitRepo::new(&workspace).stash(&path)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn local_add_to_gitignore(
+    state: State<'_, AppState>,
+    root: Option<String>,
+    path: String,
+) -> Result<(), String> {
+    validation::relative_path(&path)?;
+    let workspace = state.workspace_for(root.as_deref())?;
+
+    super::blocking("git.gitignore_failed", move || {
+        GitRepo::new(&workspace).add_to_gitignore(&path)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn local_git_remotes(
+    state: State<'_, AppState>,
+    root: Option<String>,
+) -> Result<Vec<String>, String> {
+    let workspace = state.workspace_for(root.as_deref())?;
+
+    super::blocking("git.remotes_failed", move || {
+        Ok(GitRepo::new(&workspace).remote_names())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn local_remote_file_url(
+    state: State<'_, AppState>,
+    root: Option<String>,
+    path: String,
+    remote: Option<String>,
+) -> Result<Option<String>, String> {
+    validation::relative_path(&path)?;
+    let workspace = state.workspace_for(root.as_deref())?;
+
+    super::blocking("git.remote_url_failed", move || {
+        GitRepo::new(&workspace).remote_file_url(&path, remote.as_deref())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn local_open_remote_file(
+    state: State<'_, AppState>,
+    root: Option<String>,
+    path: String,
+    remote: Option<String>,
+) -> Result<(), String> {
+    validation::relative_path(&path)?;
+    let workspace = state.workspace_for(root.as_deref())?;
+    let url = super::blocking("git.remote_url_failed", move || {
+        GitRepo::new(&workspace).remote_file_url(&path, remote.as_deref())
+    })
+    .await?
+    .ok_or_else(|| "git.remote_unsupported".to_string())?;
+
+    open_external_url(&url)
+}
+
+#[tauri::command]
+pub async fn local_file_patch(
+    state: State<'_, AppState>,
+    root: Option<String>,
+    path: String,
+) -> Result<String, String> {
+    validation::relative_path(&path)?;
+    let workspace = state.workspace_for(root.as_deref())?;
+
+    super::blocking("git.diff_failed", move || {
+        GitRepo::new(&workspace).file_patch(&path)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn local_reveal_file(
+    state: State<'_, AppState>,
+    root: Option<String>,
+    path: String,
+) -> Result<(), String> {
+    validation::relative_path(&path)?;
+    let workspace = state.workspace_for(root.as_deref())?;
+
+    super::blocking("files.reveal_failed", move || {
+        let relative = workspace
+            .allowed_relative(&path)
+            .map_err(|error| error.to_string())?;
+        let target = safe_reveal_path(workspace.root(), &relative)?;
+        reveal_in_file_manager(&target)
+    })
+    .await
+}
+
+fn safe_reveal_path(root: &Path, relative: &str) -> Result<PathBuf, String> {
+    let canonical_root = root
+        .canonicalize()
+        .map_err(|_| "files.reveal_failed".to_string())?;
+    let target = root.join(relative);
+
+    if let Ok(canonical_target) = target.canonicalize() {
+        return canonical_target
+            .starts_with(&canonical_root)
+            .then_some(canonical_target)
+            .ok_or_else(|| "workspace.bad_path".to_string());
+    }
+
+    let parent = target
+        .parent()
+        .ok_or_else(|| "workspace.bad_path".to_string())?
+        .canonicalize()
+        .map_err(|_| "files.reveal_failed".to_string())?;
+    let file_name = target
+        .file_name()
+        .ok_or_else(|| "workspace.bad_path".to_string())?;
+
+    parent
+        .starts_with(&canonical_root)
+        .then(|| parent.join(file_name))
+        .ok_or_else(|| "workspace.bad_path".to_string())
+}
+
+fn reveal_in_file_manager(path: &Path) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    let result = Command::new("open").arg("-R").arg(path).spawn();
+
+    #[cfg(target_os = "windows")]
+    let result = Command::new("explorer.exe")
+        .arg(format!("/select,{}", path.display()))
+        .spawn();
+
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+    let result = Command::new("xdg-open")
+        .arg(path.parent().unwrap_or(path))
+        .spawn();
+
+    result
+        .map(|_| ())
+        .map_err(|_| "files.reveal_failed".to_string())
+}
+
+fn open_external_url(url: &str) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    let result = Command::new("open").arg(url).spawn();
+
+    #[cfg(target_os = "windows")]
+    let result = Command::new("rundll32.exe")
+        .args(["url.dll,FileProtocolHandler", url])
+        .spawn();
+
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+    let result = Command::new("xdg-open").arg(url).spawn();
+
+    result
+        .map(|_| ())
+        .map_err(|_| "git.remote_open_failed".to_string())
+}
+
+#[tauri::command]
 pub async fn local_commit(
     state: State<'_, AppState>,
     root: Option<String>,
@@ -186,27 +377,6 @@ pub async fn local_commit_message(
     .await
 }
 
-// * Read-only history commands: the front end shows an empty state for the `git.not_repository` error.
-#[tauri::command]
-pub async fn git_log(
-    state: State<'_, AppState>,
-    cache: State<'_, HistoryCache>,
-    root: Option<String>,
-    branch: Option<String>,
-    limit: u32,
-    skip: u32,
-) -> Result<Vec<CommitInfo>, String> {
-    let workspace = state.workspace_for(root.as_deref())?;
-    let cache = cache.inner().clone();
-
-    super::blocking("git.history_failed", move || {
-        GitHistory::with_cache(&workspace, &cache)
-            .log(branch.as_deref(), limit, skip)
-            .map_err(|error| error.to_string())
-    })
-    .await
-}
-
 #[tauri::command]
 pub async fn git_commit_files(
     state: State<'_, AppState>,
@@ -247,28 +417,6 @@ pub async fn git_commit_file_diff(
 }
 
 #[tauri::command]
-pub async fn git_file_history(
-    state: State<'_, AppState>,
-    cache: State<'_, HistoryCache>,
-    root: Option<String>,
-    path: String,
-    limit: u32,
-    skip: u32,
-) -> Result<Vec<CommitInfo>, String> {
-    validation::relative_path(&path)?;
-
-    let workspace = state.workspace_for(root.as_deref())?;
-    let cache = cache.inner().clone();
-
-    super::blocking("git.history_failed", move || {
-        GitHistory::with_cache(&workspace, &cache)
-            .file_history(&path, limit, skip)
-            .map_err(|error| error.to_string())
-    })
-    .await
-}
-
-#[tauri::command]
 pub async fn git_blame(
     state: State<'_, AppState>,
     cache: State<'_, HistoryCache>,
@@ -300,25 +448,6 @@ pub async fn git_branches_info(
 
     super::blocking("git.history_failed", move || {
         Ok(GitHistory::with_cache(&workspace, &cache).branches_info())
-    })
-    .await
-}
-
-#[tauri::command]
-pub async fn git_branch_compare(
-    state: State<'_, AppState>,
-    cache: State<'_, HistoryCache>,
-    root: Option<String>,
-    base: String,
-    head: String,
-) -> Result<BranchCompare, String> {
-    let workspace = state.workspace_for(root.as_deref())?;
-    let cache = cache.inner().clone();
-
-    super::blocking("git.history_failed", move || {
-        GitHistory::with_cache(&workspace, &cache)
-            .branch_compare(&base, &head)
-            .map_err(|error| error.to_string())
     })
     .await
 }

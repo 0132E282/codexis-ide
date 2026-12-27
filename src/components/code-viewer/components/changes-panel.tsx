@@ -246,6 +246,7 @@ export function ChangesPanel({
     aiSelection,
     actions,
     onOpenFile,
+    onRevealInExplorer,
     width,
     edge,
     isFilling,
@@ -261,6 +262,7 @@ export function ChangesPanel({
     aiSelection?: AgentSelection;
     actions: FileActions;
     onOpenFile: (path: string) => void;
+    onRevealInExplorer: (path: string) => void;
     /** The column's own width, dragged by its edge; the chat takes the rest. */
     width: ReturnType<typeof useResizableWidth>;
     /** The edge the handle is on: the left one, or the right one when the files sit on the left. */
@@ -329,10 +331,10 @@ export function ChangesPanel({
             </p>
         ) : (
             <LocalChanges
-                key={selectedFile?.path ?? 'none'}
                 root={localRoot}
                 list={list}
                 onOpenFile={onOpenFile}
+                onRevealInExplorer={onRevealInExplorer}
                 actions={actions}
                 selectedPath={selectedFile?.path ?? null}
                 onSelectedPathChange={setSelectedPath}

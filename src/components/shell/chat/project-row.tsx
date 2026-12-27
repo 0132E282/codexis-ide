@@ -24,6 +24,9 @@ import {
     DropdownMenuLabel,
     DropdownMenuSeparator,
     DropdownMenuShortcut,
+    DropdownMenuSub,
+    DropdownMenuSubContent,
+    DropdownMenuSubTrigger,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import Field from '@/components/form/field';
@@ -50,6 +53,7 @@ export function ProjectRow({
     otherProjects,
     extraRoots,
     onExtraRootsChange,
+    onSelectProject,
     compact = false,
     display = 'both',
     cli,
@@ -65,6 +69,7 @@ export function ProjectRow({
     otherProjects: { root: string; name: string }[];
     extraRoots: string[];
     onExtraRootsChange: (roots: string[]) => void;
+    onSelectProject: (root: string) => void;
     compact?: boolean;
     display?: 'both' | 'projects' | 'settings';
     cli: AgentCli;
@@ -164,10 +169,8 @@ export function ProjectRow({
                             variant="ghost"
                             size="sm"
                             disabled={busy}
-                            aria-label={t(
-                                'project_row.choose_working_projects',
-                            )}
-                            title={t('project_row.projects_the_ai_works')}
+                            aria-label={t('project_row.switch_project')}
+                            title={t('project_row.switch_project')}
                             className={`min-w-0 max-w-full gap-1.5 text-muted-foreground ${compact ? 'shrink' : ''}`}
                         >
                             <Laptop aria-hidden="true" />
@@ -198,9 +201,9 @@ export function ProjectRow({
                                 placeholder={t('common.search_projects2')}
                             />
                         </div>
-                        <DropdownMenuCheckboxItem checked disabled>
+                        <DropdownMenuItem disabled>
                             {projectName}
-                        </DropdownMenuCheckboxItem>
+                        </DropdownMenuItem>
                         {otherProjects.length === 0 && (
                             <DropdownMenuItem disabled>
                                 {t('project_row.no_other_projects_yet')}
@@ -213,28 +216,67 @@ export function ProjectRow({
                                     .includes(projectNeedle),
                             )
                             .map((other) => (
-                                <DropdownMenuCheckboxItem
+                                <DropdownMenuItem
                                     key={other.root}
-                                    checked={extraRootSet.has(other.root)}
-                                    onSelect={(event) => event.preventDefault()}
-                                    onCheckedChange={(on) => {
-                                        onExtraRootsChange(
-                                            on
-                                                ? [...extraRoots, other.root]
-                                                : extraRoots.filter(
-                                                      (root) =>
-                                                          root !== other.root,
-                                                  ),
-                                        );
-
-                                        if (on && cli === 'claude') {
-                                            onModeChange('bypassPermissions');
-                                        }
-                                    }}
+                                    onSelect={() => onSelectProject(other.root)}
                                 >
                                     {other.name}
-                                </DropdownMenuCheckboxItem>
+                                </DropdownMenuItem>
                             ))}
+                        {otherProjects.length > 0 && (
+                            <>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuSub>
+                                    <DropdownMenuSubTrigger>
+                                        {t('project_row.ai_access')}
+                                    </DropdownMenuSubTrigger>
+                                    <DropdownMenuSubContent className="w-64">
+                                        {otherProjects
+                                            .filter((other) =>
+                                                other.name
+                                                    .toLowerCase()
+                                                    .includes(projectNeedle),
+                                            )
+                                            .map((other) => (
+                                                <DropdownMenuCheckboxItem
+                                                    key={other.root}
+                                                    checked={extraRootSet.has(
+                                                        other.root,
+                                                    )}
+                                                    onSelect={(event) =>
+                                                        event.preventDefault()
+                                                    }
+                                                    onCheckedChange={(on) => {
+                                                        onExtraRootsChange(
+                                                            on
+                                                                ? [
+                                                                      ...extraRoots,
+                                                                      other.root,
+                                                                  ]
+                                                                : extraRoots.filter(
+                                                                      (root) =>
+                                                                          root !==
+                                                                          other.root,
+                                                                  ),
+                                                        );
+
+                                                        if (
+                                                            on &&
+                                                            cli === 'claude'
+                                                        ) {
+                                                            onModeChange(
+                                                                'bypassPermissions',
+                                                            );
+                                                        }
+                                                    }}
+                                                >
+                                                    {other.name}
+                                                </DropdownMenuCheckboxItem>
+                                            ))}
+                                    </DropdownMenuSubContent>
+                                </DropdownMenuSub>
+                            </>
+                        )}
                     </DropdownMenuContent>
                 </DropdownMenu>
             )}

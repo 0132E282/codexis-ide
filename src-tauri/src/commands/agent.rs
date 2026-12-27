@@ -135,17 +135,6 @@ impl TurnRegistry {
             .and_then(|run| run.responder.clone())
             .ok_or_else(|| "agent.turn_ended".to_string())
     }
-
-    /// # Errors
-    /// `agent.stop_failed` when the registry is poisoned, `agent.turn_ended` when the turn is gone or has no process yet.
-    pub(super) fn pid(&self, run_id: &str) -> Result<u32, String> {
-        self.0
-            .lock()
-            .map_err(|_| "agent.stop_failed".to_string())?
-            .get(run_id)
-            .and_then(|run| run.pid)
-            .ok_or_else(|| "agent.turn_ended".to_string())
-    }
 }
 
 /// Ends the turn process and its process group.

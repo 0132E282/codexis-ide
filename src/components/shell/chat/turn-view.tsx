@@ -1,4 +1,4 @@
-import { CircleX, Repeat, Sparkles } from 'lucide-react';
+import { CircleX, Repeat, Reply, Sparkles } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
 import { ideProfiles } from '@/lib/ide-profiles';
 import { ideAuth } from '@/lib/ide-auth';
@@ -16,17 +16,17 @@ import {
 import type { ChoiceHandlers } from '@/components/ai-chat/choice-card';
 import { MarkdownContent } from '@/components/ai-chat/markdown-content';
 import { AttachmentView } from '@/components/shell/chat/attachment-view';
-import { splitPrompt } from '@/components/shell/chat/turn';
+import {
+    isDuplicateLimitAnswer,
+    isLimitError,
+    splitPrompt,
+} from '@/components/shell/chat/turn';
 import type { PermissionRequest, Turn } from '@/components/shell/chat/turn';
 import { TurnSteps } from '@/components/shell/turn-steps';
 import { useTypewriter } from '@/hooks/use-typewriter';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
-const LIMIT_PATTERN =
-    /hit your .*limit|usage limit|limit reached|rate limit|hết hạn mức/i;
-
-const MAX_LIMIT_ANSWER_CHARACTERS = 200;
 const MAX_REQUEST_CHARACTERS = 300;
 
 function TurnError({ error }: { error: string }) {
@@ -210,6 +210,7 @@ export const TurnView = memo(function TurnView({
     interactive,
     followUp,
     onChoose,
+    onReply,
     choicesInPopup = false,
     onSwitchAccount,
     onPermission,
@@ -226,6 +227,7 @@ export const TurnView = memo(function TurnView({
     interactive: boolean;
     followUp: string | null;
     onChoose: (text: string) => void;
+    onReply?: (text: string) => void;
     choicesInPopup?: boolean;
     projectName: string;
     waitingSubagentCount?: number;
@@ -242,12 +244,20 @@ export const TurnView = memo(function TurnView({
     const typed = useTypewriter(turn.answer, turn.restored !== true);
     const { text, files } = splitPrompt(turn.prompt);
     const waiting = turn.permissions?.[0];
-    const hitLimit = LIMIT_PATTERN.test(turn.error ?? '');
+    const hitLimit = isLimitError(turn.error ?? '');
     // * The CLI reports a limit twice (as answer and as error).
-    const answerIsLimit =
-        turn.error !== null &&
-        turn.answer.length < MAX_LIMIT_ANSWER_CHARACTERS &&
-        LIMIT_PATTERN.test(turn.answer);
+    const answerIsLimit = isDuplicateLimitAnswer(turn);
+    const answerReply = onReply &&
+        turn.answer.trim() !== '' &&
+        !answerIsLimit && (
+            <button
+                type="button"
+                className="shrink-0 text-xs text-muted-foreground hover:text-foreground"
+                onClick={() => onReply(turn.answer)}
+            >
+                {t('turn_view.reply')}
+            </button>
+        );
 
     return (
         <div className="min-w-0 space-y-3">
@@ -265,9 +275,22 @@ export const TurnView = memo(function TurnView({
                     </ul>
                 )}
                 {text !== '' && (
-                    <p className="max-h-80 max-w-full min-w-0 overflow-x-hidden overflow-y-auto rounded-2xl bg-muted px-4 py-2.5 whitespace-pre-wrap [overflow-wrap:anywhere]">
-                        <HighlightedText text={text} />
-                    </p>
+                    <div className="flex min-w-0 items-start gap-2">
+                        <p className="max-h-80 min-w-0 overflow-x-hidden overflow-y-auto rounded-2xl bg-muted px-4 py-2.5 whitespace-pre-wrap [overflow-wrap:anywhere]">
+                            <HighlightedText text={text} />
+                        </p>
+                        {onReply && (
+                            <button
+                                type="button"
+                                aria-label={t('turn_view.reply_message')}
+                                title={t('turn_view.reply_message')}
+                                className="shrink-0 text-muted-foreground hover:text-foreground"
+                                onClick={() => onReply(turn.prompt)}
+                            >
+                                <Reply aria-hidden="true" className="size-4" />
+                            </button>
+                        )}
+                    </div>
                 )}
             </div>
             {answerIsLimit ? null : turn.steps !== undefined &&
@@ -279,11 +302,18 @@ export const TurnView = memo(function TurnView({
                     choices={choices}
                     projectName={projectName}
                     waitingSubagentCount={waitingSubagentCount}
+                    replyControl={answerReply}
                 />
             ) : (
                 typed !== '' && (
-                    <div className="min-w-0 break-words [overflow-wrap:anywhere]">
-                        <MarkdownContent content={typed} choices={choices} />
+                    <div className="flex min-w-0 items-start gap-2">
+                        <div className="min-w-0 break-words [overflow-wrap:anywhere]">
+                            <MarkdownContent
+                                content={typed}
+                                choices={choices}
+                            />
+                        </div>
+                        {answerReply}
                     </div>
                 )
             )}

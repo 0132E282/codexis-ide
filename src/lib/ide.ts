@@ -1,5 +1,5 @@
 import { invoke } from '@/lib/invoke';
-import { emit, listen } from '@tauri-apps/api/event';
+import { listen } from '@tauri-apps/api/event';
 import { open } from '@tauri-apps/plugin-dialog';
 import { t } from '@/lib/i18n';
 
@@ -100,8 +100,6 @@ export type GitBranchesInfo = {
     local: string[];
     remotes: string[];
 };
-/** Commits `head` has that `base` lacks (`ahead`) and the other way round (`behind`). */
-export type GitBranchCompare = { ahead: number; behind: number };
 /** A sub-agent the AI started in the current turn. */
 export type Subagent = { id: string; label: string; done: boolean };
 /** The cells one chat covers on the split screen, a grid of six columns by two rows (halves, thirds and quarters all fall on it). */
@@ -149,79 +147,6 @@ export type ChatConversation = {
     /** Unix seconds of the last saved turn. */
     updatedAt: number;
     turns: number;
-};
-
-/** How far a plan document stands, one vocabulary for the JSON and Markdown plans. */
-export type PlanDocStatus =
-    | 'done'
-    | 'in_progress'
-    | 'partial'
-    | 'todo'
-    | 'draft'
-    | 'review'
-    | 'unknown';
-/** One plan of the project's `docs/plans/` folder (a card). */
-export type PlanDoc = {
-    /** Path relative to the project (the key of the card). */
-    id: string;
-    title: string;
-    description: string;
-    tags: string[];
-    status: PlanDocStatus;
-    /** The status word as written in the file. */
-    rawStatus: string | null;
-    createdAt: string | null;
-    format: 'json' | 'md';
-    /** A `.md` twin sits beside this JSON plan. */
-    hasMarkdown: boolean;
-    tasksTotal: number;
-    tasksDone: number;
-    /** Path relative to the project, to open in the editor. */
-    path: string;
-    /** Last change, seconds since the Unix epoch. */
-    modifiedAt: number;
-};
-/** A requirement, acceptance criterion or open question of a plan. */
-export type PlanItem = {
-    id: string | null;
-    text: string;
-    /** Where it comes from, which requirement it checks, or its default answer. */
-    note: string | null;
-};
-export type PlanTask = {
-    id: string | null;
-    title: string;
-    status: PlanDocStatus;
-    rawStatus: string | null;
-    priority: string | null;
-    /** Files the task says it changes. */
-    files: string[];
-    /** What was done and how it was checked, when the task has it. */
-    result: string | null;
-};
-/** One block of a Markdown plan. */
-export type MarkdownBlock =
-    | { kind: 'heading'; level: number; text: string }
-    | { kind: 'paragraph'; text: string }
-    | { kind: 'bullet'; text: string }
-    | { kind: 'checklist'; text: string; checked: boolean }
-    | { kind: 'code'; text: string };
-/** A plan in full: its card plus the sections of the file. */
-export type PlanDocDetail = PlanDoc & {
-    requirements: PlanItem[];
-    tasks: PlanTask[];
-    acceptanceCriteria: PlanItem[];
-    openQuestions: PlanItem[];
-    /** The body of a Markdown plan (empty for a JSON plan). */
-    blocks: MarkdownBlock[];
-};
-export type PlanDocsList = {
-    /** The project folder that was read. */
-    root: string;
-    plans: PlanDoc[];
-    /** Files that could not be read or understood. */
-    skipped: number;
-    truncated: boolean;
 };
 
 export const ide = {
@@ -361,35 +286,18 @@ export const ide = {
                 { root },
             )
         ).files,
-    /** Commits of a branch, newest first (the current branch when `branch` is null); `limit` is 1 to 200. Rejects with `git.not_repository` outside a repository. */
-    gitLog: (
-        branch: string | null,
-        limit: number,
-        skip: number,
-        root?: string,
-    ) => invoke<GitCommit[]>('git_log', { root, branch, limit, skip }),
     /** Files one commit changed. */
     gitCommitFiles: (hash: string, root?: string) =>
         invoke<GitCommitFile[]>('git_commit_files', { root, hash }),
     /** Diff of one file in one commit (at most 512 KiB). */
     gitCommitFileDiff: (hash: string, path: string, root?: string) =>
         invoke<GitFileDiff>('git_commit_file_diff', { root, hash, path }),
-    /** Commits that touched a file, renames followed. */
-    gitFileHistory: (
-        path: string,
-        limit: number,
-        skip: number,
-        root?: string,
-    ) => invoke<GitCommit[]>('git_file_history', { root, path, limit, skip }),
     /** Per-line blame of a file as it is on disk. */
     gitBlame: (path: string, root?: string) =>
         invoke<GitBlameLine[]>('git_blame', { root, path }),
     /** Current, local and remote branches (`git` false outside a repository). */
     gitBranchesInfo: (root?: string) =>
         invoke<GitBranchesInfo>('git_branches_info', { root }),
-    /** How far `head` is ahead of and behind `base`. */
-    gitBranchCompare: (base: string, head: string, root?: string) =>
-        invoke<GitBranchCompare>('git_branch_compare', { root, base, head }),
     /** Switches to a local branch; resolves to the branch now checked out. */
     gitCheckout: (branch: string, root?: string) =>
         invoke<string>('git_checkout', { root, branch }),
@@ -445,18 +353,6 @@ export const ide = {
     /** The plan the AI wrote in a CLI session of the project: JSON of `{todos, markdown}`, or null when there is none. */
     planLoad: (session: string, root?: string) =>
         invoke<string | null>('plan_load', { session, root }),
-    /** The plans written in `docs/plans/` of the project (newest first, JSON preferred over Markdown); empty when the folder is absent. */
-    planDocsList: (root?: string) =>
-        invoke<PlanDocsList>('plan_docs_list', { root }),
-    /** One plan of `docs/plans/` in full; `path` is the `path` of its card. */
-    planDocRead: (path: string, root?: string) =>
-        invoke<PlanDocDetail>('plan_doc_read', { path, root }),
-    /** Sets the status of one plan (`path` is the `path` of its card; `status` is `draft`, `in_progress`, `review` or `done`): the status word of the file is rewritten. */
-    planDocSetStatus: (path: string, status: string, root?: string) =>
-        invoke<void>('plan_doc_set_status', { path, status, root }),
-    /** Deletes a finished plan (`path` is the `path` of its card) with its evidence folder; a plan that is not `done` is refused. */
-    planDocDelete: (path: string, root?: string) =>
-        invoke<void>('plan_doc_delete', { path, root }),
     chatList: (root?: string) =>
         invoke<ChatConversation[]>('chat_list', { root }),
     /** Starts a new conversation (the previous ones stay in the list) and resolves to its id. */
@@ -554,33 +450,6 @@ export const onTerminalData = (
         ({ payload }) => handler(payload),
     );
 
-/** What the separate bottom-panel window asks of the main window, which alone holds the chats and the editor. */
-export type BottomWindowAction =
-    | { kind: 'ready' }
-    | { kind: 'open-file'; path: string }
-    | { kind: 'send-prompt'; text: string }
-    | { kind: 'open-subagent'; id: string };
-
-/** The separate window asks the main window to do something (or says it is ready for the state). */
-export const emitBottomAction = (action: BottomWindowAction) =>
-    emit('bottom-window-action', action);
-
-export const onBottomAction = (handler: (action: BottomWindowAction) => void) =>
-    listen<BottomWindowAction>('bottom-window-action', ({ payload }) =>
-        handler(payload),
-    );
-
-/** The main window tells the separate one the prompts of the turns running in its chat. */
-export const emitBottomState = (runningPrompts: string[]) =>
-    emit('bottom-window-state', { runningPrompts });
-
-export const onBottomState = (
-    handler: (state: { runningPrompts: string[] }) => void,
-) =>
-    listen<{ runningPrompts: string[] }>('bottom-window-state', ({ payload }) =>
-        handler(payload),
-    );
-
 /** Listens to a separate code window being closed (the handler gets its project folder). */
 export const onCodeWindowClosed = (handler: (root: string) => void) =>
     listen<string>('code-window-closed', ({ payload }) => handler(payload));
@@ -588,12 +457,6 @@ export const onCodeWindowClosed = (handler: (root: string) => void) =>
 /** Listens to shells that ended (the id of each). */
 export const onTerminalExit = (handler: (id: string) => void) =>
     listen<string>('terminal-exit', ({ payload }) => handler(payload));
-
-/** Listens to changes of the plan files of a project (`docs/plans/`); the handler gets the project folder. Resolves to the function that stops listening. */
-export const onPlansChanged = (handler: (root: string) => void) =>
-    listen<{ root: string }>('plans-changed', ({ payload }) =>
-        handler(payload.root),
-    );
 
 /** Native folder picker; resolves to the chosen folders (empty when cancelled). */
 export async function pickFolders(): Promise<string[]> {

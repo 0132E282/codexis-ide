@@ -55,7 +55,6 @@ export function CodeViewer({
     changesRequest = 0,
     onAsk,
     onInlineAsk,
-    onShowHistory,
     assistant,
     onChangesUpdate,
     aiSelection,
@@ -76,11 +75,13 @@ export function CodeViewer({
     onOpenSeparateWindow,
     detachedWindow = false,
     alwaysShowEditor = false,
+    showChangesView = true,
     onAttachFile,
     onMarkedFiles,
     hasWindowButtons = true,
     onFilesReport,
     onGitChanges,
+    pollLocalChanges = true,
     closeRequest = null,
     pinRequest = null,
     revealRequest = null,
@@ -106,8 +107,6 @@ export function CodeViewer({
     onAsk?: (reference: AskReference) => void;
     /** * "Chat với AI về đoạn này" answers in a comment box under the lines: asks about them and returns the answer (the same conversation continues with `conversation`). */
     onInlineAsk?: InlineAskHandler;
-    /** * "Lịch sử tệp": shows the git history of this file (missing: the menu entry is hidden). */
-    onShowHistory?: (path: string) => void;
     /** * Name and avatar of the assistant, shown on the answers of the comment box. */
     assistant?: AssistantIdentity;
     /** The AI and model picked in the chat for writing a commit message. */
@@ -145,6 +144,8 @@ export function CodeViewer({
     detachedWindow?: boolean;
     /** The editor column is always there: with no file open it shows an empty state instead of hiding. */
     alwaysShowEditor?: boolean;
+    /** Whether this viewer exposes the local Changes view. */
+    showChangesView?: boolean;
     /** Double click on a file of the tree: the chat attaches it (path inside the project). */
     onAttachFile?: (path: string) => void;
     /** * Files picked together with Cmd/Ctrl+click (empty: none): the chat tags all of them. */
@@ -157,6 +158,8 @@ export function CodeViewer({
     onGitChanges?: (
         files: { path: string; status: string; added: number | null }[],
     ) => void;
+    /** Whether this mounted viewer should refresh the project's changed files. */
+    pollLocalChanges?: boolean;
     /** A file tab closed from outside (the titlebar strip); `id` changes per request. */
     closeRequest?: { path: string; id: number } | null;
     /** A preview tab kept from outside (double-click in the strip). */
@@ -269,7 +272,13 @@ export function CodeViewer({
         revealPath,
         reload,
         collapseAll,
-    } = useFileTree({ repo, branch, localRoot, changes });
+    } = useFileTree({
+        repo,
+        branch,
+        localRoot,
+        changes,
+        pollLocalChanges,
+    });
     const {
         selected,
         tabs,
@@ -491,7 +500,7 @@ export function CodeViewer({
     if (changesRequest !== seenChangesRequest) {
         setSeenChangesRequest(changesRequest);
 
-        if (localRoot !== null) {
+        if (showChangesView && localRoot !== null) {
             setView('changes');
             setTreeView('changes');
         }
@@ -507,7 +516,8 @@ export function CodeViewer({
         setCreateRequest({ isFolder });
     };
 
-    const showChanges = localRoot !== null && view === 'changes';
+    const showChanges =
+        showChangesView && localRoot !== null && view === 'changes';
     const editorVisible = selected !== null || showChanges;
     // * The chat is folded away, or the host sizes the column: the open file or change list takes the room, so no empty gap is left.
     const isFilling = (chatCollapsed || fillsColumn) && editorVisible;
@@ -602,13 +612,12 @@ export function CodeViewer({
             },
             rename: localRoot === null ? undefined : setRenaming,
             remove: localRoot === null ? undefined : removeEntry,
-            history: localRoot === null ? undefined : onShowHistory,
             ask: onAsk
                 ? (path) =>
                       onAsk({ path, startLine: 0, endLine: 0, text: path })
                 : undefined,
         }),
-        [copyPath, onAsk, localRoot, onShowHistory, removeEntry],
+        [copyPath, onAsk, localRoot, removeEntry],
     );
 
     // * Stable handlers: the tab bar and the tree rows are memoized, so typing in the editor does not re-render them.
@@ -643,6 +652,20 @@ export function CodeViewer({
         void openFile(path);
     });
     const openPath = useStableCallback((path: string) => void openFile(path));
+    const revealChangedFile = useStableCallback((path: string) => {
+        setView('files');
+        setTreeView('files');
+        onTreeClosedChange?.(false);
+        revealPath(`${path}/-`);
+
+        requestAnimationFrame(() =>
+            document
+                .querySelector(
+                    `[role="treeitem"][data-path="${CSS.escape(path)}"]`,
+                )
+                ?.scrollIntoView({ block: 'nearest' }),
+        );
+    });
     const selectInTree = useStableCallback((path: string) => {
         // * Keeps the same set when nothing is marked, so the tree rows do not see a new prop on every click.
         setMarked((current) => (current.size === 0 ? current : new Set()));
@@ -711,6 +734,7 @@ export function CodeViewer({
             headerActions={headerActions}
             toolbarInfo={treeToolbarInfo}
             isLocal={localRoot !== null}
+            showChangesView={showChangesView}
             view={treeView}
             onViewChange={(next) => {
                 setTreeView(next);
@@ -781,6 +805,7 @@ export function CodeViewer({
                         aiSelection={aiSelection}
                         actions={fileActions}
                         onOpenFile={openPath}
+                        onRevealInExplorer={revealChangedFile}
                         onSendReviewNote={onSendReviewNote}
                         width={changesWidth}
                         isFilling={isFilling}

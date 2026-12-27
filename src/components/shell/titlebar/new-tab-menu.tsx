@@ -1,6 +1,6 @@
 import { MessageSquare, Plus, SquareTerminal } from 'lucide-react';
 import {
-    PANEL_CHOICES,
+    RIGHT_PANE_MENU_CHOICES,
     shortcut,
 } from '@/components/shell/titlebar/panel-choices';
 import type { PanelChoice } from '@/components/shell/titlebar/panel-choices';
@@ -65,7 +65,7 @@ export function NewTabMenu({
                 <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
                     {t('titlebar_tabs.open_in_right_pane')}
                 </DropdownMenuLabel>
-                {PANEL_CHOICES.map((choice) => (
+                {RIGHT_PANE_MENU_CHOICES.map((choice) => (
                     <DropdownMenuItem
                         key={choice.id}
                         data-testid={`titlebar-panel-${choice.id}`}

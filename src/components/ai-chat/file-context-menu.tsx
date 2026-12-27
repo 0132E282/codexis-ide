@@ -4,6 +4,9 @@ import {
     ContextMenuContent,
     ContextMenuItem,
     ContextMenuSeparator,
+    ContextMenuSub,
+    ContextMenuSubContent,
+    ContextMenuSubTrigger,
     ContextMenuTrigger,
 } from '@/components/ui/context-menu';
 import { t } from '@/lib/i18n';
@@ -17,8 +20,6 @@ export type FileActions = {
     rename?: (path: string) => void;
     /** * Starts a new file or folder inside `folder` (empty: the project root); missing where nothing can be created. */
     create?: (folder: string, isFolder: boolean) => void;
-    /** * Shows the git history of the file; missing where there is no local repository. */
-    history?: (path: string) => void;
     /** * Marks the file or folder to paste elsewhere; missing where nothing can be copied (a GitHub repo). */
     copyEntry?: (path: string) => void;
     /** * Pastes the marked entry into `folder` (empty: the project root). */
@@ -41,13 +42,24 @@ export function FileContextMenu({
     actions,
     items,
     folder = false,
+    copyPathLabel,
     children,
 }: {
     path: string;
     actions: FileActions;
-    items?: { label: string; onSelect: () => void; disabled?: boolean }[];
+    items?: {
+        label: string;
+        onSelect?: () => void;
+        disabled?: boolean;
+        children?: {
+            label: string;
+            onSelect: () => void;
+            disabled?: boolean;
+        }[];
+    }[];
     /** * A folder cannot be added to the chat as a file. */
     folder?: boolean;
+    copyPathLabel?: string;
     children: ReactNode;
 }) {
     return (
@@ -87,15 +99,34 @@ export function FileContextMenu({
                         <ContextMenuSeparator />
                     </>
                 )}
-                {items?.map((item) => (
-                    <ContextMenuItem
-                        key={item.label}
-                        disabled={item.disabled}
-                        onSelect={item.onSelect}
-                    >
-                        {item.label}
-                    </ContextMenuItem>
-                ))}
+                {items?.map((item) =>
+                    item.children !== undefined ? (
+                        <ContextMenuSub key={item.label}>
+                            <ContextMenuSubTrigger>
+                                {item.label}
+                            </ContextMenuSubTrigger>
+                            <ContextMenuSubContent className="w-56">
+                                {item.children.map((child) => (
+                                    <ContextMenuItem
+                                        key={child.label}
+                                        disabled={child.disabled}
+                                        onSelect={child.onSelect}
+                                    >
+                                        {child.label}
+                                    </ContextMenuItem>
+                                ))}
+                            </ContextMenuSubContent>
+                        </ContextMenuSub>
+                    ) : (
+                        <ContextMenuItem
+                            key={item.label}
+                            disabled={item.disabled}
+                            onSelect={item.onSelect}
+                        >
+                            {item.label}
+                        </ContextMenuItem>
+                    ),
+                )}
                 {items !== undefined && items.length > 0 && (
                     <ContextMenuSeparator />
                 )}
@@ -117,7 +148,7 @@ export function FileContextMenu({
                     </ContextMenuItem>
                 )}
                 <ContextMenuItem onSelect={() => actions.copy(path)}>
-                    {t('common.copy_path')}
+                    {copyPathLabel ?? t('common.copy_path')}
                 </ContextMenuItem>
                 <ContextMenuItem onSelect={() => actions.copyName(path)}>
                     {folder
@@ -127,11 +158,6 @@ export function FileContextMenu({
                 {!folder && actions.rename !== undefined && (
                     <ContextMenuItem onSelect={() => actions.rename?.(path)}>
                         {t('common.rename')}
-                    </ContextMenuItem>
-                )}
-                {!folder && actions.history !== undefined && (
-                    <ContextMenuItem onSelect={() => actions.history?.(path)}>
-                        {t('common.file_history')}
                     </ContextMenuItem>
                 )}
                 {!folder && (

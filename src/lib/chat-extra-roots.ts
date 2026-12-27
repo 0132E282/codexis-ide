@@ -1,4 +1,8 @@
+import { useMemo, useSyncExternalStore } from 'react';
+
 const STORAGE_KEY = 'codexis.chat-extra-roots';
+
+const listeners = new Set<() => void>();
 
 type SavedRoots = Record<string, string[]>;
 
@@ -44,4 +48,28 @@ export function saveChatExtraRoots(
     }
 
     localStorage.setItem(STORAGE_KEY, JSON.stringify(all));
+    listeners.forEach((listener) => listener());
+}
+
+const subscribe = (listener: () => void) => {
+    listeners.add(listener);
+
+    return () => {
+        listeners.delete(listener);
+    };
+};
+
+const NO_ROOTS = '[]';
+
+export function useChatExtraRoots(
+    root: string | null,
+    conversation: number | null,
+): string[] {
+    const saved = useSyncExternalStore(subscribe, () =>
+        root === null || conversation === null
+            ? NO_ROOTS
+            : JSON.stringify(loadChatExtraRoots(root, conversation) ?? []),
+    );
+
+    return useMemo(() => JSON.parse(saved) as string[], [saved]);
 }

@@ -125,11 +125,11 @@ function ShellCommand({ command }: { command: string }) {
 
 function ToolRow({ label, children }: { label: string; children: ReactNode }) {
     return (
-        <div className="flex gap-3 px-3 py-1.5 [&:not(:first-child)]:border-t">
+        <div className="flex min-w-0 max-w-full gap-3 px-3 py-1.5 [&:not(:first-child)]:border-t">
             <span className="w-8 shrink-0 pt-0.5 font-mono text-xs text-muted-foreground">
                 {label}
             </span>
-            <pre className="max-h-40 min-w-0 flex-1 overflow-auto font-mono text-xs/5 break-all whitespace-pre-wrap">
+            <pre className="max-h-64 min-w-0 max-w-full flex-1 overflow-x-auto overflow-y-auto font-mono text-xs/5 whitespace-pre-wrap [overflow-wrap:anywhere]">
                 {children}
             </pre>
         </div>
@@ -171,7 +171,7 @@ const ToolView = memo(function ToolView({ step }: { step: ToolStep }) {
                 <ChatImage key={index} src={source} alt={step.name} />
             ))}
             {open && hasDetail && (
-                <div className="mt-2 animate-in overflow-hidden rounded-lg border bg-card duration-150 ease-out fade-in slide-in-from-top-1 motion-reduce:animate-none">
+                <div className="mt-2 min-w-0 max-w-full animate-in overflow-hidden rounded-lg border bg-card duration-150 ease-out fade-in slide-in-from-top-1 motion-reduce:animate-none">
                     {step.change !== undefined ? (
                         <div className="max-h-72 overflow-auto">
                             {step.input !== '' && (
@@ -341,6 +341,7 @@ export const TurnSteps = memo(function TurnSteps({
     choices,
     projectName = '',
     waitingSubagentCount = 0,
+    replyControl,
 }: {
     steps: Step[];
     running: boolean;
@@ -348,6 +349,7 @@ export const TurnSteps = memo(function TurnSteps({
     choices: ChoiceHandlers;
     projectName?: string;
     waitingSubagentCount?: number;
+    replyControl?: ReactNode;
 }) {
     const last = steps[steps.length - 1];
     const result = !running && last?.kind === 'text' ? last.text : null;
@@ -367,6 +369,11 @@ export const TurnSteps = memo(function TurnSteps({
         [running, changed, steps],
     );
     const timeline = result === null ? steps : steps.slice(0, -1);
+    const lastTextIndex = steps.reduce(
+        (lastIndex, step, index) =>
+            step.kind === 'text' && step.text.trim() !== '' ? index : lastIndex,
+        -1,
+    );
     const workingFiles = running ? activeFilePaths(steps) : [];
     const runningTools = running
         ? steps.filter(
@@ -388,16 +395,21 @@ export const TurnSteps = memo(function TurnSteps({
                                 {step.kind === 'speaker' ? (
                                     <SpeakerLabel cli={step.cli} />
                                 ) : step.kind === 'text' ? (
-                                    <div className="min-w-0 break-words [overflow-wrap:anywhere]">
-                                        <StepText
-                                            text={step.text}
-                                            streaming={
-                                                running &&
-                                                index === steps.length - 1 &&
-                                                step.streaming === true
-                                            }
-                                            choices={choices}
-                                        />
+                                    <div className="flex min-w-0 items-start gap-2">
+                                        <div className="min-w-0 break-words [overflow-wrap:anywhere]">
+                                            <StepText
+                                                text={step.text}
+                                                streaming={
+                                                    running &&
+                                                    index ===
+                                                        steps.length - 1 &&
+                                                    step.streaming === true
+                                                }
+                                                choices={choices}
+                                            />
+                                        </div>
+                                        {index === lastTextIndex &&
+                                            replyControl}
                                     </div>
                                 ) : (
                                     <ToolView step={step} />
@@ -525,8 +537,11 @@ export const TurnSteps = memo(function TurnSteps({
                 </ol>
             )}
             {result !== null && (
-                <div className="min-w-0 break-words [overflow-wrap:anywhere]">
-                    <MarkdownContent content={result} choices={choices} />
+                <div className="flex min-w-0 items-start gap-2">
+                    <div className="min-w-0 break-words [overflow-wrap:anywhere]">
+                        <MarkdownContent content={result} choices={choices} />
+                    </div>
+                    {result.trim() !== '' && replyControl}
                 </div>
             )}
             {edited.length > 0 && (

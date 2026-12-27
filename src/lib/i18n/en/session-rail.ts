@@ -34,7 +34,6 @@ export const sessionRailEnglish: Record<string, string> = {
     'session_rail.outputs_clear': 'Clear all',
     'session_rail.outputs_remove': 'Remove from list',
     'session_rail.github': 'GitHub',
-    'session_rail.git_history': 'Git history',
     'session_rail.github_account': 'Account',
     'session_rail.github_repo': 'Repository',
     'session_rail.github_pull_request': 'Pull request',

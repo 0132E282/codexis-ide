@@ -23,13 +23,11 @@ Codexis IDE là IDE desktop độc lập, xây dựng trên Tauri 2 (backend Rus
 
 - **Trình soạn code**: Monaco, cây thư mục, tab tệp, đổi tên, lưu có kiểm tra xung đột bằng hash nội dung, diff thay đổi, mở nhanh tệp.
 - **Terminal thật**: shell chạy qua PTY ngay trong app.
-- **Git**: tệp thay đổi, commit, hoàn tác, lịch sử commit, lịch sử từng tệp, blame, nhánh (so sánh, checkout, merge, pull). IDE không push.
-- **AI agent**: điều khiển CLI `claude`, `codex` và `ollama`; lịch sử được lưu theo thư mục dự án. Claude/Codex giữ mã phiên để tiếp tục hội thoại, còn mỗi lượt Ollama độc lập và dùng model cài local từ `ollama ls`. Có chế độ quyền, đính kèm ảnh/tệp, tin nhắn đang chờ hiện ngay trong khung chat, từ thẻ "Đã sửa tệp" mở thẳng màn thay đổi, relay giữa hai AI (tối đa 6 lượt), tác vụ nền và sub-agent. CLI `gemini` chưa được hỗ trợ.
-- **Lưới chat và khung nổi**: đặt tối đa 4 chat cạnh nhau theo nhóm, **Hỏi nhanh** (side chat: các tab hỏi AI chỉ đọc cạnh chat chính), vùng tệp và panel ở chế độ nổi. Mỗi panel đặt được vị trí qua menu, có thể lưu làm mặc định hoặc đặt lại.
-- **Plans**: đọc `docs/plans/` của dự án thành danh sách thẻ (tiêu đề, trạng thái, tiến độ), chỉ đọc; danh sách và chi tiết tự làm mới khi tệp trong `docs/plans/` đổi.
+- **Git**: tệp thay đổi, commit, hoàn tác, nhánh (so sánh, checkout, merge, pull). IDE không push.
+- **AI agent**: điều khiển CLI `claude`, `codex` và `ollama`; lịch sử được lưu theo thư mục dự án. Claude/Codex giữ mã phiên để tiếp tục hội thoại, còn mỗi lượt Ollama độc lập và dùng model cài local từ `ollama ls`. Có chế độ quyền, đính kèm ảnh/tệp, tin nhắn đang chờ hiện ngay trong khung chat, từ thẻ "Đã sửa tệp" mở thẳng màn thay đổi và relay giữa hai AI (tối đa 6 lượt). CLI `gemini` chưa được hỗ trợ.
+- **Lưới chat và khung nổi**: đặt tối đa 4 chat cạnh nhau theo nhóm, vùng tệp và panel ở chế độ nổi. Mỗi panel đặt được vị trí qua menu, có thể lưu làm mặc định hoặc đặt lại.
 - **Language server**: dùng lại language server có sẵn trong extension VS Code (VS Code, Insiders, Cursor, VSCodium) đã cài trên máy; IDE chỉ đọc manifest, không chạy script của extension.
 - **Giọng nói**: đọc câu trả lời bằng máy chủ TTS cục bộ (VieNeu-TTS) do người dùng tự chạy; chỉ kết nối địa chỉ loopback.
-- **Dữ liệu và dung lượng**: mục Tài liệu gom ảnh người dùng đính kèm và ảnh công cụ trả về cho AI; thống kê dung lượng dữ liệu của chính IDE, cảnh báo khi quá lớn, dọn dẹp khi người dùng xác nhận.
 - **Ứng dụng**: bố cục panel tuỳ chỉnh, giao diện Việt/Anh, tự cập nhật qua GitHub Releases, kết nối điện thoại từ xa.
 
 ## Bảo mật và quyền riêng tư
@@ -38,7 +36,7 @@ Codexis IDE là IDE desktop độc lập, xây dựng trên Tauri 2 (backend Rus
 - **Git**: chạy trên dự án đang mở, không push; tệp trong deny list không hiện và không bao giờ bị commit.
 - **Nhật ký lượt chat** (`run_log.rs`): chỉ ghi tên công cụ và mã lỗi, không ghi prompt, câu trả lời, khoá API hay biến môi trường; giữ 14 ngày.
 - **Giọng nói và language server**: giọng nói chỉ kết nối loopback qua HTTP và từ chối chuyển hướng; extension VS Code chỉ được đọc manifest.
-- **Xoá và dọn dẹp** chỉ thực hiện khi người dùng xác nhận; phần dọn dung lượng chỉ đụng tới dữ liệu của chính IDE, không chạm thư mục dự án.
+- **Xoá** chỉ thực hiện khi người dùng xác nhận.
 
 ## Yêu cầu và tải về
 

@@ -212,13 +212,6 @@ function FileTabsBar({
                                         {t('common.rename')}
                                     </ContextMenuItem>
                                 )}
-                                {actions.history !== undefined && (
-                                    <ContextMenuItem
-                                        onSelect={() => actions.history?.(path)}
-                                    >
-                                        {t('common.file_history')}
-                                    </ContextMenuItem>
-                                )}
                                 <ContextMenuItem
                                     disabled={actions.ask === undefined}
                                     onSelect={() => actions.ask?.(path)}

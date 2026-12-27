@@ -6,7 +6,7 @@ import {
     filesCache,
     rememberDiff,
     type Request,
-} from '@/components/shell/git-history-cache';
+} from '@/components/shell/commit-files-cache';
 import { parseDiff } from '@/lib/diff-parser';
 import { t } from '@/lib/i18n';
 import { ide } from '@/lib/ide';
@@ -65,7 +65,7 @@ function FileDiffView({
     if (request.state === 'loading') {
         return (
             <p className="px-3 py-2 text-xs text-muted-foreground">
-                {t('history.diff_loading')}
+                {t('changes_panel.commit_diff_loading')}
             </p>
         );
     }
@@ -73,7 +73,7 @@ function FileDiffView({
     if (request.state === 'failed') {
         return (
             <p role="alert" className="px-3 py-2 text-xs text-destructive">
-                {t('history.error', { message: request.message })}
+                {t('changes_panel.commit_error', { message: request.message })}
             </p>
         );
     }
@@ -84,7 +84,7 @@ function FileDiffView({
         >
             {request.value.diff.trim() === '' ? (
                 <p className="px-3 py-2 text-xs text-muted-foreground">
-                    {t('history.diff_empty')}
+                    {t('changes_panel.commit_diff_empty')}
                 </p>
             ) : rows !== null ? (
                 <DiffView rows={rows} />
@@ -95,7 +95,7 @@ function FileDiffView({
             )}
             {request.value.truncated && (
                 <p className="px-3 py-1 text-xs text-muted-foreground">
-                    {t('history.diff_truncated')}
+                    {t('changes_panel.commit_diff_truncated')}
                 </p>
             )}
         </div>
@@ -155,7 +155,7 @@ export function CommitFiles({
             <p
                 className={`py-1 ${indentClassName} text-xs text-muted-foreground`}
             >
-                {t('history.files_loading')}
+                {t('changes_panel.commit_files_loading')}
             </p>
         );
     }
@@ -166,7 +166,7 @@ export function CommitFiles({
                 role="alert"
                 className={`py-1 ${indentClassName} text-xs text-destructive`}
             >
-                {t('history.error', { message: request.message })}
+                {t('changes_panel.commit_error', { message: request.message })}
             </p>
         );
     }
@@ -176,7 +176,7 @@ export function CommitFiles({
             <p
                 className={`py-1 ${indentClassName} text-xs text-muted-foreground`}
             >
-                {t('history.no_files')}
+                {t('changes_panel.commit_no_files')}
             </p>
         );
     }
@@ -187,7 +187,7 @@ export function CommitFiles({
                 className={`flex min-h-0 min-w-0 flex-1 max-[900px]:flex-col ${className}`}
             >
                 <ul
-                    aria-label={t('history.files_label')}
+                    aria-label={t('changes_panel.commit_files_label')}
                     className="w-[min(36%,360px)] min-w-48 shrink-0 overflow-y-auto border-r border-border max-[900px]:max-h-48 max-[900px]:w-full max-[900px]:min-w-0 max-[900px]:border-r-0 max-[900px]:border-b"
                 >
                     {request.value.map((file) => (
@@ -221,7 +221,7 @@ export function CommitFiles({
                 <div className="h-full min-h-0 min-w-0 flex-1 overflow-auto">
                     {openPath === null ? (
                         <p className="px-3 py-2 text-xs text-muted-foreground">
-                            {t('history.select_file')}
+                            {t('changes_panel.commit_select_file')}
                         </p>
                     ) : (
                         <FileDiffView
@@ -239,7 +239,7 @@ export function CommitFiles({
 
     return (
         <ul
-            aria-label={t('history.files_label')}
+            aria-label={t('changes_panel.commit_files_label')}
             className={`animate-in pb-1 duration-150 ease-out fade-in motion-reduce:animate-none ${indentClassName} ${className}`.trimEnd()}
         >
             {request.value.map((file) => (

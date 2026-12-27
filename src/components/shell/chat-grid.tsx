@@ -7,18 +7,15 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
-import { CodeViewer } from '@/components/code-viewer';
 import { ResizeHandle } from '@/components/ai-chat/resize-handle';
-import { LocalBranchPopover } from '@/components/ai-chat/branch-popover';
 import { ChatHeaderActions } from '@/components/shell/chat-header-actions';
 import type { ContextUsage } from '@/components/shell/context-panel';
 import { RailPopup } from '@/components/shell/rail-popup';
 import { SessionRail } from '@/components/shell/session-rail';
 import { ChatPanel } from '@/components/shell/chat-panel';
-import { OPEN_PROJECT_WINDOW_EVENT } from '@/lib/project-window';
 import { SplitDropTarget } from '@/components/shell/split-drop-target';
 import { SplitGutters } from '@/components/shell/split-gutters';
-import { askAssistant } from '@/components/shell/workspace-pane';
+import { GridProjectViewer } from '@/components/shell/grid-project-viewer';
 import type { SplitDrop } from '@/components/shell/split-drop-target';
 import { Button } from '@/components/ui/button';
 import { usePanelPlacement } from '@/hooks/use-panel-placement';
@@ -34,14 +31,7 @@ import {
     tracksTemplate,
 } from '@/lib/split-layout';
 import type { SplitTracks } from '@/lib/split-layout';
-import {
-    isTabPane,
-    reportViewerFiles,
-    setChatSelection,
-    tabOfPane,
-    takeRestoreFiles,
-    viewerFilesOf,
-} from '@/lib/workbench-tabs';
+import { isTabPane, setChatSelection, tabOfPane } from '@/lib/workbench-tabs';
 import { cn } from '@/lib/utils';
 
 const ignore = () => undefined;
@@ -58,8 +48,6 @@ const GRID_TRACKS: { tiling: string; tracks: SplitTracks } = {
     tiling: '',
     tracks: evenTracks(),
 };
-
-const NO_CHANGES: never[] = [];
 
 const folderName = (root: string) =>
     root.split('/').filter(Boolean).pop() ?? root;
@@ -80,14 +68,15 @@ function unlockPaneResize() {
 export function ChatGrid({
     members,
     projects,
+    isVisible,
     codeDetachedRoots = [],
     onOpenInVscode,
+    onSelectProject,
+    onOpenChanges,
     onNewTerminal,
     filesRequest = 0,
-    changesShown = 0,
     renderTabPane,
     onOpenSettings,
-    onShowHistory,
     onChanged,
     onDropChat,
     onClosePane,
@@ -97,14 +86,15 @@ export function ChatGrid({
 }: {
     members: GridMember[];
     projects: { root: string; name: string }[];
+    isVisible: boolean;
     codeDetachedRoots?: string[];
     onOpenInVscode?: (root: string) => void;
+    onSelectProject: (root: string) => void;
+    onOpenChanges: () => void;
     onNewTerminal?: () => void;
     filesRequest?: number;
-    changesShown?: number;
     renderTabPane: (member: GridMember) => ReactNode;
     onOpenSettings?: () => void;
-    onShowHistory?: () => void;
     onChanged: (root: string) => void;
     onDropChat: (drop: SplitDrop) => void;
     onClosePane: (conversation: number) => void;
@@ -116,9 +106,11 @@ export function ChatGrid({
         Record<number, AgentSelection>
     >({});
     const [pickedId, setPickedId] = useState<number | null>(null);
-    const [attach, setAttach] = useState<{ path: string; n: number } | null>(
-        null,
-    );
+    const [attach, setAttach] = useState<{
+        path: string;
+        n: number;
+        conversation: number;
+    } | null>(null);
     const [contexts, setContexts] = useState<
         Record<number, ContextUsage | null>
     >({});
@@ -132,14 +124,6 @@ export function ChatGrid({
         path: string;
         id: number;
     } | null>(null);
-    const [changesRequest, setChangesRequest] = useState(0);
-    const openChanges = () => setChangesRequest((request) => request + 1);
-    const [seenChangesShown, setSeenChangesShown] = useState(changesShown);
-
-    if (changesShown !== seenChangesShown) {
-        setSeenChangesShown(changesShown);
-        setChangesRequest((request) => request + 1);
-    }
     const toggleRailOf = (conversation: number) => {
         setPickedId(conversation);
         setRailConversation((current) =>
@@ -199,7 +183,7 @@ export function ChatGrid({
         GRID_TREE.isOpen = !closed;
         setIsTreeOpen(!closed);
     };
-    const [editorOpen, setEditorVisible] = useState(false);
+    const [visibleRoots, setVisibleRoots] = useState<string[]>([]);
     const filesOnLeft = treePlacement.placement === 'left';
     const seenFilesRequest = useRef(filesRequest);
 
@@ -384,36 +368,57 @@ export function ChatGrid({
         members.find((member) => member.conversation === pickedId) ??
         members.find((member) => !isTabPane(member.conversation)) ??
         members[0];
-    const viewerRoot = picked?.workspace;
-    const restoredRoot = useRef<string | undefined>(undefined);
-    const reportViewerTabs = useCallback(
-        (tabs: string[], preview: string | null) => {
-            if (viewerRoot === undefined) {
-                return;
-            }
+    const viewerRoots = useMemo(() => {
+        const roots = [
+            ...new Set(
+                members
+                    .filter((member) => !isTabPane(member.conversation))
+                    .map((member) => member.workspace),
+            ),
+        ];
 
-            if (tabs.length === 0 && restoredRoot.current !== viewerRoot) {
-                return;
-            }
-
-            reportViewerFiles(viewerRoot, tabs, preview);
-        },
-        [viewerRoot],
-    );
-    const restoreViewerTabs = useCallback(() => {
-        if (viewerRoot === undefined) {
-            return [];
+        if (picked !== undefined && !roots.includes(picked.workspace)) {
+            roots.push(picked.workspace);
         }
 
-        restoredRoot.current = viewerRoot;
+        return roots;
+    }, [members, picked]);
+    const representativeOf = (root: string) =>
+        picked?.workspace === root
+            ? picked
+            : members.find(
+                  (member) =>
+                      member.workspace === root &&
+                      !isTabPane(member.conversation),
+              );
+    const attachFile = (root: string, path: string) => {
+        const target = representativeOf(root);
 
-        const saved = takeRestoreFiles(viewerRoot);
+        if (target === undefined) {
+            return;
+        }
 
-        return saved.length > 0 ? saved : viewerFilesOf(viewerRoot);
-    }, [viewerRoot]);
-    const codeDetached =
+        setAttach((current) => ({
+            path,
+            n: (current?.n ?? 0) + 1,
+            conversation: target.conversation,
+        }));
+    };
+    const changeVisible = useCallback((root: string, isVisible: boolean) => {
+        setVisibleRoots((current) =>
+            current.includes(root) === isVisible
+                ? current
+                : isVisible
+                  ? [...current, root]
+                  : current.filter((entry) => entry !== root),
+        );
+    }, []);
+    const allDetached =
         picked !== undefined && codeDetachedRoots.includes(picked.workspace);
-    const editorVisible = editorOpen && !codeDetached;
+    const editorVisible =
+        picked !== undefined &&
+        visibleRoots.includes(picked.workspace) &&
+        !allDetached;
     const shownFilesWidth = Math.min(filesWidth.width, filesRoom);
 
     const openTreeButton = (Icon: typeof PanelRightOpen) => (
@@ -715,9 +720,14 @@ export function ChatGrid({
                                                     onReplaceChat(member)
                                                 }
                                                 onOpenChanges={
-                                                    codeDetached
+                                                    codeDetachedRoots.includes(
+                                                        member.workspace,
+                                                    )
                                                         ? undefined
-                                                        : openChanges
+                                                        : onOpenChanges
+                                                }
+                                                onSelectProject={
+                                                    onSelectProject
                                                 }
                                                 projects={projects}
                                                 fill
@@ -741,8 +751,8 @@ export function ChatGrid({
                                                 }}
                                                 onTooNarrow={ignore}
                                                 attachFile={
-                                                    member.conversation ===
-                                                    picked?.conversation
+                                                    attach?.conversation ===
+                                                    member.conversation
                                                         ? attach
                                                         : null
                                                 }
@@ -822,9 +832,6 @@ export function ChatGrid({
                                                                         }),
                                                                     )
                                                                 }
-                                                                onShowHistory={() =>
-                                                                    onShowHistory?.()
-                                                                }
                                                                 onClearContext={
                                                                     closeRail
                                                                 }
@@ -865,7 +872,7 @@ export function ChatGrid({
                         }
                         className={cn(
                             'flex min-h-0 min-w-0',
-                            codeDetached && 'hidden',
+                            allDetached && 'hidden',
                             editorVisible
                                 ? cn(
                                       'absolute inset-y-0 z-20 max-w-full bg-background shadow-lg',
@@ -888,44 +895,42 @@ export function ChatGrid({
                                 aria-valuenow={Math.round(shownFilesWidth)}
                             />
                         )}
-                        <CodeViewer
-                            key={picked.workspace}
-                            onFilesReport={reportViewerTabs}
-                            restoreTabs={restoreViewerTabs}
-                            openRequest={openRequest}
-                            changesRequest={changesRequest}
-                            treePlacement={treePlacement}
-                            treeClosed={treeClosed}
-                            onClosePanel={() => setTreeClosed(true)}
-                            onOpenSeparateWindow={() =>
-                                window.dispatchEvent(
-                                    new Event(OPEN_PROJECT_WINDOW_EVENT),
-                                )
-                            }
-                            fillsColumn
-                            hasWindowButtons={false}
-                            treeToolbarInfo={
-                                <LocalBranchPopover
-                                    root={picked.workspace}
-                                    iconOnly
+                        {viewerRoots.map((root) => (
+                            <div
+                                key={root}
+                                data-project-root={root}
+                                className={cn(
+                                    'flex min-h-0 min-w-0 flex-1 basis-0',
+                                    root !== picked.workspace && 'hidden',
+                                    codeDetachedRoots.includes(root) &&
+                                        'hidden',
+                                )}
+                            >
+                                <GridProjectViewer
+                                    root={root}
+                                    pollLocalChanges={
+                                        isVisible &&
+                                        root === picked.workspace &&
+                                        !allDetached
+                                    }
+                                    openRequest={openRequest}
+                                    treePlacement={treePlacement}
+                                    treeClosed={treeClosed}
+                                    aiSelection={
+                                        representativeOf(root) === undefined
+                                            ? undefined
+                                            : chatSelections[
+                                                  representativeOf(root)!
+                                                      .conversation
+                                              ]
+                                    }
+                                    onClosePanel={() => setTreeClosed(true)}
+                                    onTreeClosedChange={setTreeClosed}
+                                    onVisibleChange={changeVisible}
+                                    onAttachFile={attachFile}
                                 />
-                            }
-                            onEditorVisible={setEditorVisible}
-                            onTreeClosedChange={setTreeClosed}
-                            onAttachFile={(path) =>
-                                setAttach((current) => ({
-                                    path,
-                                    n: (current?.n ?? 0) + 1,
-                                }))
-                            }
-                            repo={`local:${picked.workspace}`}
-                            repos={[`local:${picked.workspace}`]}
-                            onViewRepo={ignore}
-                            changes={NO_CHANGES}
-                            assistant={{ name: 'Codexis' }}
-                            aiSelection={chatSelections[picked.conversation]}
-                            onInlineAsk={askAssistant(picked.workspace)}
-                        />
+                            </div>
+                        ))}
                     </div>
                 )}
             </div>

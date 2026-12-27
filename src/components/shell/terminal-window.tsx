@@ -1,52 +1,24 @@
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { useEffect, useState } from 'react';
 import { BottomPanel } from '@/components/shell/bottom-panel';
-import { useBackgroundTasks } from '@/components/shell/chat/use-background-tasks';
-import { emitBottomAction, ide, onBottomState } from '@/lib/ide';
+import { ide } from '@/lib/ide';
 
 const closeWindow = () => void getCurrentWindow().close();
 
 const noop = () => undefined;
 
 function BottomWindowBody({ root }: { root: string | undefined }) {
-    const [runningPrompts, setRunningPrompts] = useState<string[]>([]);
-    const background = useBackgroundTasks(root);
-
-    useEffect(() => {
-        const stop = onBottomState((state) =>
-            setRunningPrompts(state.runningPrompts),
-        );
-
-        // * Listen first: the main window answers `ready` with the running prompts.
-        void stop.then(() => emitBottomAction({ kind: 'ready' }));
-
-        return () => void stop.then((unlisten) => unlisten());
-    }, []);
-
     return (
         <div className="h-screen">
             <BottomPanel
                 tab="terminal"
                 terminalOnly
                 root={root}
-                background={background}
                 placement="bottom"
                 dockedPlacement="bottom"
-                historyPath={null}
                 onPlacementChange={noop}
-                onClearHistoryPath={noop}
                 onTabChange={noop}
                 onClose={closeWindow}
-                onOpenSubagent={(id) =>
-                    void emitBottomAction({ kind: 'open-subagent', id })
-                }
-                onOpenFile={(path) =>
-                    void emitBottomAction({ kind: 'open-file', path })
-                }
-                onSendPrompt={(text) =>
-                    void emitBottomAction({ kind: 'send-prompt', text })
-                }
-                runningPrompts={runningPrompts}
             />
         </div>
     );

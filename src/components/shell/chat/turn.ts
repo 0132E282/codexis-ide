@@ -23,6 +23,22 @@ export type Turn = {
     restored?: boolean;
 };
 
+const LIMIT_PATTERN =
+    /hit your .*limit|usage limit|limit reached|rate limit|hết hạn mức/i;
+const MAX_LIMIT_ANSWER_CHARACTERS = 200;
+
+export function isLimitError(text: string): boolean {
+    return LIMIT_PATTERN.test(text);
+}
+
+export function isDuplicateLimitAnswer(turn: Turn): boolean {
+    return (
+        turn.error !== null &&
+        turn.answer.length < MAX_LIMIT_ANSWER_CHARACTERS &&
+        isLimitError(turn.answer)
+    );
+}
+
 const OLD_TOOL_LINES = /^> ⚙ .*$/gm;
 
 const ATTACHMENT_LINE = /^@(\/.+)$/;

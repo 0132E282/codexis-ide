@@ -1,7 +1,6 @@
 import {
     GitBranch,
     GitPullRequest,
-    History,
     MessageSquarePlus,
     Plug,
     Settings,
@@ -276,7 +275,6 @@ export function SessionRail({
     placementMenu,
     onOpenSettings,
     onOpenFile,
-    onShowHistory,
     onClearContext,
     onClose,
 }: {
@@ -288,7 +286,6 @@ export function SessionRail({
     placementMenu: ReactNode;
     onOpenSettings: () => void;
     onOpenFile: (path: string) => void;
-    onShowHistory: () => void;
     onClearContext: () => void;
     onClose: () => void;
 }) {
@@ -504,25 +501,7 @@ export function SessionRail({
                 </Block>
                 {(github.data?.status !== 'no_cli' ||
                     environment.data?.branch != null) && (
-                    <Block
-                        title={t('session_rail.github')}
-                        action={
-                            environment.data?.branch != null && (
-                                <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="sm"
-                                    title={t('session_rail.git_history')}
-                                    aria-label={t('session_rail.git_history')}
-                                    className="h-6 gap-1 px-1.5 text-xs text-muted-foreground"
-                                    onClick={onShowHistory}
-                                >
-                                    <History aria-hidden="true" />
-                                    {t('session_rail.git_history')}
-                                </Button>
-                            )
-                        }
-                    >
+                    <Block title={t('session_rail.github')}>
                         {environment.data?.branch != null && (
                             <div className="mb-1.5">
                                 <Row

@@ -13,13 +13,9 @@ import { ChatHeaderActions } from '@/components/shell/chat-header-actions';
 import { ChatPanel } from '@/components/shell/chat-panel';
 import { OPEN_PROJECT_WINDOW_EVENT } from '@/lib/project-window';
 import { useStableCallback } from '@/components/shell/chat/use-stable-callback';
-import { useSideChat } from '@/components/shell/chat/use-side-chat';
 import { DockLayout } from '@/components/shell/dock-layout';
-import type { DockPanel } from '@/components/shell/dock-layout';
-import { PanelMenu } from '@/components/shell/panel-menu';
 import { RailPopup } from '@/components/shell/rail-popup';
 import { SessionRail } from '@/components/shell/session-rail';
-import { SideChatDock } from '@/components/shell/side-chat-dock';
 import type { ContextUsage } from '@/components/shell/context-panel';
 import { Button } from '@/components/ui/button';
 import type { Pane, PaneState } from '@/hooks/use-pane-state';
@@ -93,13 +89,14 @@ export function WorkspacePane({
     titlebarTarget,
     projects,
     codeDetached,
+    pollLocalChanges,
     onFocusCodeWindow,
     onNewTerminal,
     onShowTerminal,
     onOpenSettings,
     onOpenInVscode,
+    onSelectProject,
     onPatch,
-    onShowHistory,
     onRefreshConversations,
 }: {
     pane: Pane;
@@ -109,17 +106,17 @@ export function WorkspacePane({
     projects: { root: string; name: string }[];
     phoneOpen: boolean;
     codeDetached: boolean;
+    pollLocalChanges: boolean;
     onFocusCodeWindow: () => void;
     onNewTerminal: () => void;
     onShowTerminal: () => void;
     onOpenSettings: () => void;
     onOpenPhone: () => void;
     onOpenInVscode: () => void;
+    onSelectProject: (root: string) => void;
     onPatch: (key: string, change: Partial<PaneState>) => void;
-    onShowHistory: (path?: string) => void;
     onRefreshConversations: (root: string) => void;
 }) {
-    const [sideChatOpen, setSideChatOpen] = useState(false);
     const [mobileTab, setMobileTab] = useState<MobileWorkspaceTab>('chat');
     const [isNarrowViewport, setIsNarrowViewport] = useState(false);
     const workspaceLayoutRef = useRef<HTMLDivElement>(null);
@@ -128,8 +125,6 @@ export function WorkspacePane({
         cli: 'claude',
         model: null,
     });
-    const sideChat = useSideChat(pane.root);
-    const sideChatPlacement = usePanelPlacement('side-chat', 'bottom');
     const [railOpen, setRailOpen] = useState(false);
     const treePlacement = usePanelPlacement('file-tree', 'left');
     const [railContext, setRailContext] = useState<ContextUsage | null>(null);
@@ -248,15 +243,6 @@ export function WorkspacePane({
         }
     });
 
-    const [seenSideChatShown, setSeenSideChatShown] = useState(
-        state.sideChatShown,
-    );
-
-    if (state.sideChatShown !== seenSideChatShown) {
-        setSeenSideChatShown(state.sideChatShown);
-        setSideChatOpen(true);
-    }
-
     const reportFiles = useCallback(
         (tabs: string[], preview: string | null) =>
             reportViewerFiles(pane.root, tabs, preview),
@@ -273,12 +259,8 @@ export function WorkspacePane({
     );
 
     const toggleRail = () => setRailOpen((open) => !open);
-    const sideChatAlone =
-        sideChatOpen && !state.editorVisible && state.chatCollapsed;
     const isChatCollapsed =
-        state.chatCollapsed &&
-        !filesHidden &&
-        (state.editorVisible || sideChatOpen);
+        state.chatCollapsed && !filesHidden && state.editorVisible;
     useEffect(() => {
         if (REOPENED_CHATS.has(pane.key)) {
             return;
@@ -291,40 +273,6 @@ export function WorkspacePane({
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps -- only on the first mount of a project
     }, []);
-
-    useEffect(() => {
-        if (!active) {
-            return;
-        }
-
-        const onKey = (event: KeyboardEvent) => {
-            if (
-                (event.metaKey || event.ctrlKey) &&
-                !event.shiftKey &&
-                !event.altKey &&
-                event.key === ';'
-            ) {
-                event.preventDefault();
-                setSideChatOpen((open) => !open);
-            }
-        };
-
-        window.addEventListener('keydown', onKey);
-
-        return () => window.removeEventListener('keydown', onKey);
-    }, [active]);
-
-    const placementMenu = (
-        placement: ReturnType<typeof usePanelPlacement>,
-        floatable = false,
-    ) => (
-        <PanelMenu
-            placement={placement.placement}
-            dockedPlacement={placement.dockedPlacement}
-            floatable={floatable}
-            onPlacementChange={placement.setPlacement}
-        />
-    );
 
     const railPopup =
         active && railOpen ? (
@@ -348,7 +296,6 @@ export function WorkspacePane({
                             id: (current?.id ?? 0) + 1,
                         }));
                     }}
-                    onShowHistory={() => onShowHistory()}
                     onClearContext={() => {
                         onPatch(pane.key, {
                             newChat: state.newChat + 1,
@@ -360,38 +307,6 @@ export function WorkspacePane({
                 />
             </RailPopup>
         ) : null;
-
-    const dockPanels: DockPanel[] = [
-        {
-            id: 'side-chat',
-            placement: sideChatAlone ? 'fill' : sideChatPlacement.placement,
-            open: sideChatOpen,
-            underTrailing: true,
-            size: Math.round(window.innerHeight * 0.4),
-            content: (
-                <SideChatDock
-                    chat={sideChat}
-                    projectName={pane.name}
-                    open={sideChatOpen}
-                    placementMenu={placementMenu(sideChatPlacement, true)}
-                    floating={sideChatPlacement.placement === 'float'}
-                    onFloat={() => sideChatPlacement.setPlacement('float')}
-                    onDock={() =>
-                        sideChatPlacement.setPlacement(
-                            sideChatPlacement.dockedPlacement,
-                        )
-                    }
-                    alone={sideChatAlone}
-                    onClose={() => setSideChatOpen(false)}
-                    onOpenChat={
-                        sideChatAlone
-                            ? () => onPatch(pane.key, { chatCollapsed: false })
-                            : undefined
-                    }
-                />
-            ),
-        },
-    ];
 
     const treeToolbarInfo = (
         <>
@@ -436,7 +351,7 @@ export function WorkspacePane({
                 ))}
             </nav>
             <DockLayout
-                panels={dockPanels}
+                panels={[]}
                 trailingGrows={
                     state.editorVisible && state.chatCollapsed && !filesHidden
                 }
@@ -455,6 +370,7 @@ export function WorkspacePane({
                         )}
                     >
                         <CodeViewer
+                            pollLocalChanges={pollLocalChanges}
                             alwaysShowEditor
                             widthBudget={workspaceWidth || undefined}
                             treeClosed={treeClosed}
@@ -515,7 +431,6 @@ export function WorkspacePane({
                             assistant={{ name: 'Codexis' }}
                             aiSelection={aiSelection}
                             onInlineAsk={askAssistant(pane.root)}
-                            onShowHistory={onShowHistory}
                             onSendReviewNote={sendReviewNote}
                             onActiveFile={(file) =>
                                 onPatch(pane.key, { activeFile: file })
@@ -555,6 +470,7 @@ export function WorkspacePane({
                             }
                             acceptsRemote={active}
                             projects={projects}
+                            onSelectProject={onSelectProject}
                             onSelectionChange={setAiSelection}
                             fill
                             headerActions={
@@ -590,9 +506,6 @@ export function WorkspacePane({
                                 setRailRefresh((count) => count + 1);
                             }}
                             onContext={setRailContext}
-                            onRunningPrompts={(runningPrompts) =>
-                                onPatch(pane.key, { runningPrompts })
-                            }
                             onSubagents={(subagents) =>
                                 onPatch(pane.key, { subagents })
                             }

@@ -2,7 +2,6 @@
  * Failures are real AxiosErrors carrying `{ message }`, so the components' own error handling works unchanged.
  * A route without a command yet fails the same way, with a fixed message. */
 import { invoke } from '@/lib/invoke';
-import { listen } from '@tauri-apps/api/event';
 import { AxiosError } from 'axios';
 import { mediaMime, readMedia } from '@/lib/media-file';
 import { t } from '@/lib/i18n';
@@ -93,6 +92,19 @@ export const api = {
                 return call('local_changes', { root: rootOf(query) });
             case '/ai-chat/local/branches':
                 return call('local_branches', { root: rootOf(query) });
+            case '/ai-chat/local/git-remotes':
+                return call('local_git_remotes', { root: rootOf(query) });
+            case '/ai-chat/local/remote-file-url':
+                return call('local_remote_file_url', {
+                    root: rootOf(query),
+                    path: query.path,
+                    remote: query.remote,
+                });
+            case '/ai-chat/local/file-patch':
+                return call('local_file_patch', {
+                    root: rootOf(query),
+                    path: query.path,
+                });
             default:
                 return Promise.reject(unwired('GET', url));
         }
@@ -107,6 +119,32 @@ export const api = {
                 return call('local_discard', {
                     path: data?.path,
                     root: rootOf(data),
+                });
+            case '/ai-chat/local/stage':
+                return call('local_stage', {
+                    path: data?.path,
+                    root: rootOf(data),
+                });
+            case '/ai-chat/local/stash':
+                return call('local_stash', {
+                    path: data?.path,
+                    root: rootOf(data),
+                });
+            case '/ai-chat/local/add-to-gitignore':
+                return call('local_add_to_gitignore', {
+                    path: data?.path,
+                    root: rootOf(data),
+                });
+            case '/ai-chat/local/reveal-file':
+                return call('local_reveal_file', {
+                    path: data?.path,
+                    root: rootOf(data),
+                });
+            case '/ai-chat/local/open-remote-file':
+                return call('local_open_remote_file', {
+                    path: data?.path,
+                    root: rootOf(data),
+                    remote: data?.remote,
                 });
             case '/ai-chat/local/commit':
                 return call('local_commit', {
@@ -163,34 +201,4 @@ export const api = {
     },
     delete: <T = unknown>(url: string, _config?: unknown): Reply<T> =>
         Promise.reject(unwired('DELETE', url)),
-};
-
-/** State of a background task, as the backend reports it. */
-export type BackgroundTaskState = 'running' | 'done' | 'failed' | 'stopped';
-
-/** One background task of a project: a shell command or a sub-agent (`kind`). */
-export type BackgroundTask = {
-    id: string;
-    kind: 'shell' | 'subagent';
-    label: string;
-    state: BackgroundTaskState;
-    /** Unix seconds. */
-    startedAt: number;
-    outputTail: string;
-};
-
-/** Background tasks: the Rust commands `background_list`, `background_stop`, `background_clear`. */
-export const backgroundApi = {
-    list: (root: string) =>
-        invoke<{ tasks: BackgroundTask[] }>('background_list', { root }),
-    stop: (root: string, id: string) =>
-        invoke<void>('background_stop', { root, id }),
-    clear: (root: string) => invoke<void>('background_clear', { root }),
-    /** Listens to the `kind: "background"` agent events (the table changed); `unlisten` is returned. */
-    onChange: (handler: () => void) =>
-        listen<{ kind: string }>('agent-event', ({ payload }) => {
-            if (payload.kind === 'background') {
-                handler();
-            }
-        }),
 };
