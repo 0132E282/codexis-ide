@@ -24,9 +24,6 @@ import {
     DropdownMenuLabel,
     DropdownMenuSeparator,
     DropdownMenuShortcut,
-    DropdownMenuSub,
-    DropdownMenuSubContent,
-    DropdownMenuSubTrigger,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import Field from '@/components/form/field';
@@ -53,7 +50,6 @@ export function ProjectRow({
     otherProjects,
     extraRoots,
     onExtraRootsChange,
-    onSelectProject,
     compact = false,
     display = 'both',
     cli,
@@ -69,7 +65,6 @@ export function ProjectRow({
     otherProjects: { root: string; name: string }[];
     extraRoots: string[];
     onExtraRootsChange: (roots: string[]) => void;
-    onSelectProject: (root: string) => void;
     compact?: boolean;
     display?: 'both' | 'projects' | 'settings';
     cli: AgentCli;
@@ -201,9 +196,6 @@ export function ProjectRow({
                                 placeholder={t('common.search_projects2')}
                             />
                         </div>
-                        <DropdownMenuItem disabled>
-                            {projectName}
-                        </DropdownMenuItem>
                         {otherProjects.length === 0 && (
                             <DropdownMenuItem disabled>
                                 {t('project_row.no_other_projects_yet')}
@@ -216,67 +208,28 @@ export function ProjectRow({
                                     .includes(projectNeedle),
                             )
                             .map((other) => (
-                                <DropdownMenuItem
+                                <DropdownMenuCheckboxItem
                                     key={other.root}
-                                    onSelect={() => onSelectProject(other.root)}
+                                    checked={extraRootSet.has(other.root)}
+                                    onSelect={(event) => event.preventDefault()}
+                                    onCheckedChange={(on) => {
+                                        onExtraRootsChange(
+                                            on
+                                                ? [...extraRoots, other.root]
+                                                : extraRoots.filter(
+                                                      (root) =>
+                                                          root !== other.root,
+                                                  ),
+                                        );
+
+                                        if (on && cli === 'claude') {
+                                            onModeChange('bypassPermissions');
+                                        }
+                                    }}
                                 >
                                     {other.name}
-                                </DropdownMenuItem>
+                                </DropdownMenuCheckboxItem>
                             ))}
-                        {otherProjects.length > 0 && (
-                            <>
-                                <DropdownMenuSeparator />
-                                <DropdownMenuSub>
-                                    <DropdownMenuSubTrigger>
-                                        {t('project_row.ai_access')}
-                                    </DropdownMenuSubTrigger>
-                                    <DropdownMenuSubContent className="w-64">
-                                        {otherProjects
-                                            .filter((other) =>
-                                                other.name
-                                                    .toLowerCase()
-                                                    .includes(projectNeedle),
-                                            )
-                                            .map((other) => (
-                                                <DropdownMenuCheckboxItem
-                                                    key={other.root}
-                                                    checked={extraRootSet.has(
-                                                        other.root,
-                                                    )}
-                                                    onSelect={(event) =>
-                                                        event.preventDefault()
-                                                    }
-                                                    onCheckedChange={(on) => {
-                                                        onExtraRootsChange(
-                                                            on
-                                                                ? [
-                                                                      ...extraRoots,
-                                                                      other.root,
-                                                                  ]
-                                                                : extraRoots.filter(
-                                                                      (root) =>
-                                                                          root !==
-                                                                          other.root,
-                                                                  ),
-                                                        );
-
-                                                        if (
-                                                            on &&
-                                                            cli === 'claude'
-                                                        ) {
-                                                            onModeChange(
-                                                                'bypassPermissions',
-                                                            );
-                                                        }
-                                                    }}
-                                                >
-                                                    {other.name}
-                                                </DropdownMenuCheckboxItem>
-                                            ))}
-                                    </DropdownMenuSubContent>
-                                </DropdownMenuSub>
-                            </>
-                        )}
                     </DropdownMenuContent>
                 </DropdownMenu>
             )}

@@ -71,7 +71,6 @@ export function ChatGrid({
     isVisible,
     codeDetachedRoots = [],
     onOpenInVscode,
-    onSelectProject,
     onOpenChanges,
     onNewTerminal,
     filesRequest = 0,
@@ -89,7 +88,6 @@ export function ChatGrid({
     isVisible: boolean;
     codeDetachedRoots?: string[];
     onOpenInVscode?: (root: string) => void;
-    onSelectProject: (root: string) => void;
     onOpenChanges: () => void;
     onNewTerminal?: () => void;
     filesRequest?: number;
@@ -725,9 +723,6 @@ export function ChatGrid({
                                                     )
                                                         ? undefined
                                                         : onOpenChanges
-                                                }
-                                                onSelectProject={
-                                                    onSelectProject
                                                 }
                                                 projects={projects}
                                                 fill

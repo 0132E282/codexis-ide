@@ -127,7 +127,6 @@ export function ChatPanel({
     headerPortalTarget,
     showHeader = true,
     sharedOptions,
-    onSelectProject,
     onSelectionChange,
     projects = NO_PROJECTS,
     acceptsRemote = false,
@@ -157,7 +156,6 @@ export function ChatPanel({
     headerPortalTarget?: HTMLElement;
     showHeader?: boolean;
     sharedOptions?: SharedChatOptions;
-    onSelectProject: (root: string) => void;
     onSelectionChange?: (selection: AgentSelection) => void;
     onOpenTerminal?: () => void;
     onReplaceChat?: () => void;
@@ -830,7 +828,6 @@ export function ChatPanel({
                     otherProjects={otherProjects}
                     extraRoots={extraRoots}
                     onExtraRootsChange={setExtraRoots}
-                    onSelectProject={onSelectProject}
                     cli={cli}
                     mode={mode}
                     onModeChange={(next) => setAgentMode(cli, next)}
@@ -850,7 +847,6 @@ export function ChatPanel({
             extraRoots,
             mode,
             otherProjects,
-            onSelectProject,
             projectName,
             setExtraRoots,
             setAgentMode,
@@ -868,7 +864,6 @@ export function ChatPanel({
                     otherProjects={otherProjects}
                     extraRoots={extraRoots}
                     onExtraRootsChange={setExtraRoots}
-                    onSelectProject={onSelectProject}
                     cli={cli}
                     mode={mode}
                     onModeChange={(next) => setAgentMode(cli, next)}
@@ -888,7 +883,6 @@ export function ChatPanel({
             extraRoots,
             mode,
             otherProjects,
-            onSelectProject,
             projectName,
             setExtraRoots,
             setAgentMode,

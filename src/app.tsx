@@ -13,8 +13,6 @@ import {
     TerminalSlot,
     TerminalTabsHost,
 } from '@/components/shell/terminal-tabs-host';
-import { LinkedProjectTabs } from '@/components/shell/linked-project-tabs';
-import { useChatExtraRoots } from '@/lib/chat-extra-roots';
 import { TitlebarTabs, splitChatOfTab } from '@/components/shell/titlebar-tabs';
 import type { PanelChoice } from '@/components/shell/titlebar-tabs';
 import { SplitDropTarget } from '@/components/shell/split-drop-target';
@@ -597,63 +595,6 @@ export default function App() {
     };
     // * The tabs of the open project, in strip order.
     const projectTabs = useProjectTabs(activeRoot);
-    const extraRoots = useChatExtraRoots(activeRoot, activeState.conversation);
-    const [linkedRoots, setLinkedRoots] = useState<string[]>([]);
-
-    const savedRoots = new Set(
-        projects.flatMap((project) => project.folders.slice(0, 1)),
-    );
-    const linkedExtras = extraRoots.filter(
-        (extra) => extra !== activeRoot && savedRoots.has(extra),
-    );
-
-    if (activeRoot !== null) {
-        const nextLinked =
-            linkedExtras.length > 0
-                ? [activeRoot, ...linkedExtras]
-                : linkedRoots.includes(activeRoot)
-                  ? linkedRoots
-                  : [];
-
-        if (
-            nextLinked.length !== linkedRoots.length ||
-            nextLinked.some((root, index) => root !== linkedRoots[index])
-        ) {
-            setLinkedRoots(nextLinked);
-        }
-    }
-    const selectLinkedRoot = (root: string) => {
-        const project = projects.find(
-            (candidate) => candidate.folders[0] === root,
-        );
-
-        if (project !== undefined && root !== activeRoot) {
-            leaveGrid();
-            void workspace.selectProject(project.id);
-        }
-    };
-    const selectChatProject = (root: string) => {
-        const project = projects.find(
-            (candidate) => candidate.folders[0] === root,
-        );
-
-        if (project === undefined) {
-            return;
-        }
-
-        setSettingsTab(null);
-        setUsageOpen(false);
-        setGitWorkspaceOpen(false);
-        setHomeVisible(false);
-        setMobileProjectsVisible(false);
-        leaveGrid();
-
-        if (project.id !== workspace.activeId) {
-            void workspace
-                .selectProject(project.id)
-                .catch((caught) => toast.error(errorText(caught)));
-        }
-    };
     const stripTabs =
         activeRoot === null ? [] : listTabs(projectTabs, activeRoot);
     const activeTab = stripTabs.find((tab) => tab.key === projectTabs.active);
@@ -1696,12 +1637,6 @@ export default function App() {
                         }
                     }}
                 />
-                <LinkedProjectTabs
-                    roots={linkedRoots}
-                    activeRoot={activeRoot}
-                    projectNameOf={projectNameOf}
-                    onSelect={selectLinkedRoot}
-                />
             </div>
             {/* * The empty room between the tabs and the actions keeps the window draggable. */}
             <span
@@ -2055,7 +1990,6 @@ export default function App() {
                                                 setSettingsTab('chat')
                                             }
                                             onOpenChanges={openWorkspaceChanges}
-                                            onSelectProject={selectChatProject}
                                             projects={chatProjects}
                                             onChanged={refreshConversations}
                                             onDropChat={dropOnSplit}
@@ -2266,9 +2200,6 @@ export default function App() {
                                                                 : undefined
                                                         }
                                                         projects={chatProjects}
-                                                        onSelectProject={
-                                                            selectChatProject
-                                                        }
                                                         phoneOpen={phoneOpen}
                                                         codeDetached={isCodeDetached(
                                                             pane.root,
