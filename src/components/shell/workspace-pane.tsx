@@ -261,6 +261,8 @@ export function WorkspacePane({
     const toggleRail = () => setRailOpen((open) => !open);
     const isChatCollapsed =
         state.chatCollapsed && !filesHidden && state.editorVisible;
+    const shouldCollapseChatForMobile =
+        isNarrowViewport && mobileTab !== 'chat';
     useEffect(() => {
         if (REOPENED_CHATS.has(pane.key)) {
             return;
@@ -383,7 +385,10 @@ export function WorkspacePane({
                                     new Event(OPEN_PROJECT_WINDOW_EVENT),
                                 )
                             }
-                            chatCollapsed={state.chatCollapsed}
+                            chatCollapsed={
+                                state.chatCollapsed ||
+                                shouldCollapseChatForMobile
+                            }
                             active={active}
                             treePlacement={treePlacement}
                             hasWindowButtons={false}
