@@ -116,6 +116,7 @@ export const shellChatEnglish: Record<string, string> = {
     'turn_view.deny': 'Deny',
     'turn_view.reply': 'Reply',
     'turn_view.reply_message': 'Reply to message',
+    'turn_view.time': 'At {time}',
     'turn_view.choose_account': 'Select account',
     'turn_view.account_load_error': 'Could not load accounts',
     'turn_view.switch_account': 'Switch account',

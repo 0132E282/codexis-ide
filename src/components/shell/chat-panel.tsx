@@ -25,7 +25,6 @@ import { ChoiceCard } from '@/components/ai-chat/choice-card';
 import { splitPrompt } from '@/components/shell/chat/turn';
 import { ResizeHandle } from '@/components/ai-chat/resize-handle';
 import { ProjectRow } from '@/components/shell/chat/project-row';
-import { DEFAULT_MODES } from '@/components/shell/chat/cli-options';
 import { MessageList } from '@/components/shell/chat/message-list';
 import { SubagentActivityPanel } from '@/components/shell/chat/subagent-activity-panel';
 import { useAgentTurns } from '@/components/shell/chat/use-agent-turns';
@@ -50,6 +49,7 @@ import { readLimits } from '@/hooks/use-active-limits';
 import { findChoices } from '@/lib/choices-parser';
 import { pickFiles } from '@/lib/ide';
 import { loadChatExtraRoots, saveChatExtraRoots } from '@/lib/chat-extra-roots';
+import { saveAgentModes } from '@/lib/agent-modes';
 import type {
     AgentCli,
     AgentSelection,
@@ -63,6 +63,8 @@ import { ideProfiles } from '@/lib/ide-profiles';
 import { SESSION_LABEL, WEEK_LABEL } from '@/lib/limit-usage';
 import { t } from '@/lib/i18n';
 import { getChatSelection, setChatSelection } from '@/lib/workbench-tabs';
+import { useAppDispatch, useAppSelector } from '@/store/hooks';
+import { agentModesSet } from '@/store/ui-slice';
 
 const CHAT_MAX_WIDTH = 560;
 const conversationScrollPositions = new Map<string, number>();
@@ -297,7 +299,15 @@ export function ChatPanel({
         resetToDefaults();
     }, [newChat, resetToDefaults]);
 
-    const [ownModes, setModes] = useState(DEFAULT_MODES);
+    const dispatch = useAppDispatch();
+    const savedModes = useAppSelector((state) => state.ui.agentModes);
+    const setAgentMode = useStableCallback(
+        (selectedCli: AgentCli, nextMode: string) => {
+            const nextModes = { ...savedModes, [selectedCli]: nextMode };
+            saveAgentModes(nextModes);
+            dispatch(agentModesSet(nextModes));
+        },
+    );
     const [ownAgentTeam, setAgentTeam] = useState(false);
     const [codexReasoningEffort, setCodexReasoningEffort] =
         useState<CodexReasoningEffort>('medium');
@@ -314,7 +324,7 @@ export function ChatPanel({
             saveChatExtraRoots(root, rootsConversation.current, next);
         }
     });
-    const modes = sharedOptions?.modes ?? ownModes;
+    const modes = sharedOptions?.modes ?? savedModes;
     const mode = modes[cli];
     const agentTeam = sharedOptions?.agentTeam ?? ownAgentTeam;
     const extraRoots = sharedOptions?.extraRoots ?? ownExtraRoots;
@@ -823,9 +833,7 @@ export function ChatPanel({
                     onSelectProject={onSelectProject}
                     cli={cli}
                     mode={mode}
-                    onModeChange={(next) =>
-                        setModes((current) => ({ ...current, [cli]: next }))
-                    }
+                    onModeChange={(next) => setAgentMode(cli, next)}
                     agentTeam={agentTeam}
                     onAgentTeamChange={setAgentTeam}
                     worktree={worktree}
@@ -845,7 +853,7 @@ export function ChatPanel({
             onSelectProject,
             projectName,
             setExtraRoots,
-            setModes,
+            setAgentMode,
             sharedOptions,
             worktree,
         ],
@@ -863,9 +871,7 @@ export function ChatPanel({
                     onSelectProject={onSelectProject}
                     cli={cli}
                     mode={mode}
-                    onModeChange={(next) =>
-                        setModes((current) => ({ ...current, [cli]: next }))
-                    }
+                    onModeChange={(next) => setAgentMode(cli, next)}
                     agentTeam={agentTeam}
                     onAgentTeamChange={setAgentTeam}
                     worktree={worktree}
@@ -885,7 +891,7 @@ export function ChatPanel({
             onSelectProject,
             projectName,
             setExtraRoots,
-            setModes,
+            setAgentMode,
             sharedOptions,
             worktree,
         ],

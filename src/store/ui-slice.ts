@@ -1,5 +1,7 @@
 import { createSlice } from '@reduxjs/toolkit';
 import type { PayloadAction } from '@reduxjs/toolkit';
+import { readAgentModes } from '@/lib/agent-modes';
+import type { AgentCli } from '@/lib/ide';
 
 export const VOICE_REPLY_KEY = 'codexis.voiceReply';
 export const LEGACY_VOICE_REPLY_KEY = 'codexis.autoRead';
@@ -26,6 +28,7 @@ function readVoiceReply(): boolean {
 
 type UiState = {
     isVoiceReplyOn: boolean;
+    agentModes: Record<AgentCli, string>;
     startedTerminals: string[];
 };
 
@@ -33,11 +36,18 @@ const uiSlice = createSlice({
     name: 'ui',
     initialState: (): UiState => ({
         isVoiceReplyOn: readVoiceReply(),
+        agentModes: readAgentModes(),
         startedTerminals: [],
     }),
     reducers: {
         voiceReplySet: (state, action: PayloadAction<boolean>) => {
             state.isVoiceReplyOn = action.payload;
+        },
+        agentModesSet: (
+            state,
+            action: PayloadAction<Record<AgentCli, string>>,
+        ) => {
+            state.agentModes = action.payload;
         },
         terminalStarted: (state, action: PayloadAction<string>) => {
             if (!state.startedTerminals.includes(action.payload)) {
@@ -52,6 +62,10 @@ const uiSlice = createSlice({
     },
 });
 
-export const { voiceReplySet, terminalStarted, terminalForgotten } =
-    uiSlice.actions;
+export const {
+    voiceReplySet,
+    agentModesSet,
+    terminalStarted,
+    terminalForgotten,
+} = uiSlice.actions;
 export const uiReducer = uiSlice.reducer;

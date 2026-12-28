@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import type { PermissionRequest, Turn } from '@/components/shell/chat/turn';
-import { splitPrompt } from '@/components/shell/chat/turn';
+import { splitPrompt, turnStartedAt } from '@/components/shell/chat/turn';
 import {
     parsePayload,
     withDelta,
@@ -453,6 +453,7 @@ export function useAgentTurns({
             replyContexts.current.set(id, replyContext);
         const turn: Turn = {
             id,
+            startedAt: turnStartedAt(id) ?? Date.now(),
             prompt,
             answer: '',
             error: null,

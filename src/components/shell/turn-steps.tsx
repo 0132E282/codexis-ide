@@ -341,7 +341,6 @@ export const TurnSteps = memo(function TurnSteps({
     choices,
     projectName = '',
     waitingSubagentCount = 0,
-    replyControl,
 }: {
     steps: Step[];
     running: boolean;
@@ -349,7 +348,6 @@ export const TurnSteps = memo(function TurnSteps({
     choices: ChoiceHandlers;
     projectName?: string;
     waitingSubagentCount?: number;
-    replyControl?: ReactNode;
 }) {
     const last = steps[steps.length - 1];
     const result = !running && last?.kind === 'text' ? last.text : null;
@@ -369,11 +367,6 @@ export const TurnSteps = memo(function TurnSteps({
         [running, changed, steps],
     );
     const timeline = result === null ? steps : steps.slice(0, -1);
-    const lastTextIndex = steps.reduce(
-        (lastIndex, step, index) =>
-            step.kind === 'text' && step.text.trim() !== '' ? index : lastIndex,
-        -1,
-    );
     const workingFiles = running ? activeFilePaths(steps) : [];
     const runningTools = running
         ? steps.filter(
@@ -408,8 +401,6 @@ export const TurnSteps = memo(function TurnSteps({
                                                 choices={choices}
                                             />
                                         </div>
-                                        {index === lastTextIndex &&
-                                            replyControl}
                                     </div>
                                 ) : (
                                     <ToolView step={step} />
@@ -541,7 +532,6 @@ export const TurnSteps = memo(function TurnSteps({
                     <div className="min-w-0 break-words [overflow-wrap:anywhere]">
                         <MarkdownContent content={result} choices={choices} />
                     </div>
-                    {result.trim() !== '' && replyControl}
                 </div>
             )}
             {edited.length > 0 && (

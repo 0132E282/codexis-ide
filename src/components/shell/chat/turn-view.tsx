@@ -20,11 +20,12 @@ import {
     isDuplicateLimitAnswer,
     isLimitError,
     splitPrompt,
+    turnStartedAt,
 } from '@/components/shell/chat/turn';
 import type { PermissionRequest, Turn } from '@/components/shell/chat/turn';
 import { TurnSteps } from '@/components/shell/turn-steps';
 import { useTypewriter } from '@/hooks/use-typewriter';
-import { t } from '@/lib/i18n';
+import { t, useLanguage } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
 const MAX_REQUEST_CHARACTERS = 300;
@@ -242,11 +243,21 @@ export const TurnView = memo(function TurnView({
         [interactive, followUp, onChoose, choicesInPopup],
     );
     const typed = useTypewriter(turn.answer, turn.restored !== true);
+    const language = useLanguage();
     const { text, files } = splitPrompt(turn.prompt);
     const waiting = turn.permissions?.[0];
     const hitLimit = isLimitError(turn.error ?? '');
     // * The CLI reports a limit twice (as answer and as error).
     const answerIsLimit = isDuplicateLimitAnswer(turn);
+    const startedAt = turn.startedAt ?? turnStartedAt(turn.id);
+    const startedDate = startedAt === null ? null : new Date(startedAt);
+    const formattedTime =
+        startedDate === null
+            ? null
+            : startedDate.toLocaleTimeString(language, {
+                  hour: 'numeric',
+                  minute: '2-digit',
+              });
     const answerReply = onReply &&
         turn.answer.trim() !== '' &&
         !answerIsLimit && (
@@ -291,7 +302,6 @@ export const TurnView = memo(function TurnView({
                     choices={choices}
                     projectName={projectName}
                     waitingSubagentCount={waitingSubagentCount}
-                    replyControl={answerReply}
                 />
             ) : (
                 typed !== '' && (
@@ -302,9 +312,25 @@ export const TurnView = memo(function TurnView({
                                 choices={choices}
                             />
                         </div>
-                        {answerReply}
                     </div>
                 )
+            )}
+            {turn.answer.trim() !== '' && !answerIsLimit && (
+                <div
+                    className={cn(
+                        'flex items-center gap-3 text-xs text-muted-foreground',
+                        turn.steps !== undefined &&
+                            turn.steps.length > 0 &&
+                            'pl-6',
+                    )}
+                >
+                    {startedDate !== null && formattedTime !== null && (
+                        <time dateTime={startedDate.toISOString()}>
+                            {t('turn_view.time', { time: formattedTime })}
+                        </time>
+                    )}
+                    {answerReply}
+                </div>
             )}
             {turn.running && turn.answer === '' && turn.steps === undefined && (
                 <Marker role="status">

@@ -10,6 +10,7 @@ export type PermissionRequest = {
 
 export type Turn = {
     id: string;
+    startedAt?: number;
     prompt: string;
     answer: string;
     error: string | null;
@@ -22,6 +23,19 @@ export type Turn = {
     context?: ContextUsage;
     restored?: boolean;
 };
+
+/** New turn IDs contain their creation time in base 36 for old saved chats. */
+export function turnStartedAt(id: string): number | null {
+    const match = /^run-([0-9a-z]+)-\d+$/.exec(id);
+
+    if (match === null) {
+        return null;
+    }
+
+    const timestamp = Number.parseInt(match[1], 36);
+
+    return Number.isSafeInteger(timestamp) && timestamp > 0 ? timestamp : null;
+}
 
 const LIMIT_PATTERN =
     /hit your .*limit|usage limit|limit reached|rate limit|hết hạn mức/i;
@@ -113,6 +127,7 @@ export function restoreContext(history: ChatHistory): ContextUsage | null {
 export function restoreTurns(history: ChatHistory): Turn[] {
     return history.turns.map(({ steps, context, ...turn }) => ({
         ...turn,
+        startedAt: turnStartedAt(turn.id) ?? undefined,
         context: parseContext(context),
         steps: parseSteps(steps),
         answer: turn.answer

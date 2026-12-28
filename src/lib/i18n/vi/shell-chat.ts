@@ -114,6 +114,7 @@ export const shellChatVietnamese: Record<string, string> = {
     'turn_view.deny': 'Từ chối',
     'turn_view.reply': 'Trả lời',
     'turn_view.reply_message': 'Trả lời tin nhắn',
+    'turn_view.time': 'Lúc {time}',
     'turn_view.choose_account': 'Chọn tài khoản',
     'turn_view.account_load_error': 'Không tải được tài khoản',
     'turn_view.switch_account': 'Chuyển tài khoản',
