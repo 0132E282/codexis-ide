@@ -57,9 +57,7 @@ pub enum Event {
     Background(String),
     /// The AI that speaks from now on in a relayed turn: the chat shows it as a label before that AI's steps.
     Speaker(String),
-    /// The id of a message sent while the turn ran, once the CLI has taken it into the conversation.
     Steered(String),
-    /// What a sub-agent has used so far, as JSON `{"id", "tokens"}`.
     SubagentUsage(String),
     /// The main agent finished writing its answer (its message ended the turn), though the CLI may print the `Result` only after the background sub-agents are done. The chat treats the main agent as free from here while it keeps listening.
     Idle(String),
@@ -178,7 +176,6 @@ pub trait AgentCli: Sync {
         false
     }
 
-    /// Whether sub-agents still run, when one output line says so.
     fn running_agents(&self, _line: &str) -> Option<bool> {
         None
     }
@@ -438,7 +435,6 @@ impl Responder {
         }
     }
 
-    /// Closes the input unless `busy` or a sent message is still unread; returns whether it is closed. Checked under the input's lock, so no message slips in between.
     fn close_if_idle(&self, busy: bool) -> bool {
         let Ok(mut guard) = self.0.lock() else {
             return true;
@@ -459,10 +455,6 @@ impl Responder {
             .is_ok_and(|mut unread| unread.remove(message_id))
     }
 
-    /// Sends one more message of the person to the running turn.
-    ///
-    /// # Errors
-    /// Fails when the turn takes no more input or the CLI no longer reads it.
     pub fn steer(&self, message_id: &str, prompt: &str) -> Result<(), String> {
         let line = serde_json::json!({
             "type": "user",
@@ -553,7 +545,6 @@ impl Responder {
     }
 }
 
-/// For a `result` line of the CLI's output, whether it reports a failure.
 fn result_line(line: &str) -> Option<bool> {
     if !line.contains("\"result\"") {
         return None;
@@ -791,7 +782,6 @@ impl TurnRequest<'_> {
             }
 
             let result = result_line(line);
-            // * A result with a message still unread or a sub-agent still running is not the end: the CLI goes on and prints another one.
             let is_over = result.is_some_and(|is_error| {
                 self.responder.is_none_or(|responder| {
                     if is_error {

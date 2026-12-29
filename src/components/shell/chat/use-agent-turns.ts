@@ -51,7 +51,6 @@ type Waiting = {
     cli: AgentCli;
     conversation: number | null;
     bound: RunSession;
-    /** The run the message was written to, until the CLI reports it took it in. */
     steeredTo?: string;
     start: (
         prompt: string,
@@ -786,7 +785,6 @@ export function useAgentTurns({
         );
     };
 
-    // * Only Claude takes input while it works; anything else waits for the turn to end.
     const steer = (runId: string, message: Waiting) => {
         const mustWait =
             runs.current.get(runId) !== 'claude' ||

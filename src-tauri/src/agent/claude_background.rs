@@ -5,7 +5,6 @@ use crate::background::{BackgroundChange, TaskState};
 
 /// The `task_type` of a shell command run in the background.
 const SHELL_TASK_TYPE: &str = "local_bash";
-/// The `task_type` of a sub-agent run in the background.
 const AGENT_TASK_TYPE: &str = "local_agent";
 /// The `task_type` of a workflow script (`Workflow` tool); its row comes from the sub-agent event of its call.
 const WORKFLOW_TASK_TYPE: &str = "local_workflow";
@@ -27,7 +26,6 @@ fn string(value: &serde_json::Value) -> Option<String> {
         .map(str::to_string)
 }
 
-/// Whether sub-agents or workflows still run, from a `background_tasks_changed` line.
 pub fn running_agents(line: &str) -> Option<bool> {
     if !line.contains("background_tasks_changed") {
         return None;

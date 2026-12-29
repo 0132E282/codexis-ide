@@ -24,7 +24,6 @@ type MappedAgent = {
     tokens?: number;
 };
 
-/** * Read from the turns, which are saved, so finished sub-agents stay listed after a reload. */
 function listAgents(turns: Turn[]): MappedAgent[] {
     return turns.flatMap((turn) =>
         (turn.steps ?? []).flatMap((step) =>

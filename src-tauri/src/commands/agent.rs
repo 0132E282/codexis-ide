@@ -703,7 +703,6 @@ pub async fn agent_send(
         mode.as_deref()
     }
     .map(str::to_string);
-    // * A Claude chat turn keeps its input open in every mode, for the messages sent while it works.
     let open_input = cli.kind() == CliKind::Claude && run_id.starts_with("run-");
     let responder = (open_input
         || (cli.supports_ask_mode() && agent::asks_person(mode.as_deref())))
@@ -855,7 +854,6 @@ pub fn agent_permission(
     registry.responder(&run_id)?.answer(&request_id, &decision)
 }
 
-/// Sends one more message to a running chat turn; `agent-event` `steered` tells when the CLI took it in.
 #[tauri::command]
 pub fn agent_steer(
     registry: State<'_, TurnRegistry>,

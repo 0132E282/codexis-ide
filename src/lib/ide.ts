@@ -35,7 +35,6 @@ export type AgentSelection = { cli: AgentCli; model: string | null };
 /** One step of a turn that is shown live: the AI's words, or a tool call with its result. */
 export type Step =
     | { kind: 'text'; text: string; streaming?: boolean }
-    /** A message the person sent while the turn was running, where the AI took it in. */
     | { kind: 'user'; text: string }
     /** In a turn relayed between AIs: the AI whose steps follow. */
     | { kind: 'speaker'; cli: AgentCli; handover?: boolean }
@@ -289,7 +288,6 @@ export const ide = {
             extraRoots,
             worktree,
         }),
-    /** Sends one more message to a running Claude turn; a `steered` event carries `messageId` once the CLI took it in. */
     agentSteer: (runId: string, messageId: string, prompt: string) =>
         invoke<void>('agent_steer', { runId, messageId, prompt }),
     /** Files with uncommitted changes in the workspace (empty when it is not a git repository). */
