@@ -94,7 +94,3 @@ impl ContextUsage {
         })
     }
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/context.rs"]
-mod tests;

@@ -5,8 +5,7 @@ import { t } from '@/lib/i18n';
 import { getSplitDrag, subscribeSplitDrag } from '@/lib/split-drag';
 import type { SplitDragSource } from '@/lib/split-drag';
 import {
-    SPLIT_COLUMNS,
-    SPLIT_ROWS,
+    SPLIT_VISIBLE_COLUMNS,
     planGroupDrop,
     shareToGrid,
     tileLabelKey,
@@ -15,6 +14,9 @@ import {
 } from '@/lib/split-layout';
 import type { DropPlan, SplitChat, SplitTracks } from '@/lib/split-layout';
 import { cn } from '@/lib/utils';
+
+const EDGE_SCROLL_ZONE = 48;
+const EDGE_SCROLL_STEP = 24;
 
 export type SplitDrop = {
     source: SplitDragSource;
@@ -57,30 +59,37 @@ const pointIn = (element: HTMLElement, x: number, y: number) => {
     };
 };
 
-const boxOf = (tile: GridTile, tracks?: SplitTracks): CSSProperties => {
+const widthFactor = (count: number) =>
+    Math.max(1, count / SPLIT_VISIBLE_COLUMNS);
+
+const boxOf = (
+    tile: GridTile,
+    count: number,
+    scrollLeft: number,
+    tracks?: SplitTracks,
+): CSSProperties => {
     const columnAt = (index: number) =>
         tracks === undefined
-            ? index / SPLIT_COLUMNS
+            ? index / count
             : trackStart(tracks.columns, index);
-    const rowAt = (index: number) =>
-        tracks === undefined
-            ? index / SPLIT_ROWS
-            : trackStart(tracks.rows, index);
-    const left = columnAt(tile.column);
-    const top = rowAt(tile.row);
+    const factor = widthFactor(count);
+    const left = columnAt(tile.column) * factor;
+    const right = columnAt(tile.column + tile.columnSpan) * factor;
 
     return {
-        left: `calc(${left * 100}% + 4px)`,
-        top: `calc(${top * 100}% + 4px)`,
-        width: `calc(${(columnAt(tile.column + tile.columnSpan) - left) * 100}% - 8px)`,
-        height: `calc(${(rowAt(tile.row + tile.rowSpan) - top) * 100}% - 8px)`,
+        left: `calc(${left * 100}% - ${scrollLeft}px + 4px)`,
+        top: '4px',
+        width: `calc(${(right - left) * 100}% - 8px)`,
+        height: 'calc(100% - 8px)',
     };
 };
 
 const labelOf = (plan: Exclude<DropPlan, { kind: 'full' | 'none' }>) =>
     plan.kind === 'tile'
-        ? tileLabelKey(plan.tile)
-        : `chat_split.zone_${plan.kind}`;
+        ? t(tileLabelKey(plan.tile, plan.panes.length), {
+              number: plan.tile.column + 1,
+          })
+        : t(`chat_split.zone_${plan.kind}`);
 
 const keyOf = (plan: DropPlan) =>
     plan.kind === 'full' || plan.kind === 'none'
@@ -100,6 +109,7 @@ export function SplitDropTarget({
     children,
     testId,
     tracks,
+    isScrollable = false,
 }: {
     panes: GridMember[];
     onDrop: (drop: SplitDrop) => void;
@@ -108,11 +118,14 @@ export function SplitDropTarget({
     children: ReactNode;
     testId?: string;
     tracks?: SplitTracks;
+    isScrollable?: boolean;
 }) {
     const area = useRef<HTMLDivElement>(null);
+    const scroller = useRef<HTMLDivElement>(null);
     const [preview, setPreview] = useState<{
         plan: DropPlan;
         key: string;
+        scrollLeft: number;
     } | null>(null);
     const latest = useRef({ panes, onDrop, tracks });
 
@@ -130,13 +143,43 @@ export function SplitDropTarget({
                         ? null
                         : pointIn(element, drag.x, drag.y);
                 const sizes = latest.current.tracks;
-                const point =
-                    shownPoint === null || sizes === undefined
+                const track = scroller.current;
+                const contentShare =
+                    shownPoint === null || element === null || track === null
                         ? shownPoint
                         : {
-                              x: shareToGrid(shownPoint.x, sizes.columns),
-                              y: shareToGrid(shownPoint.y, sizes.rows),
+                              x: Math.min(
+                                  1,
+                                  (shownPoint.x *
+                                      element.getBoundingClientRect().width +
+                                      track.scrollLeft) /
+                                      Math.max(track.scrollWidth, 1),
+                              ),
+                              y: shownPoint.y,
                           };
+                const point =
+                    contentShare === null || sizes === undefined
+                        ? contentShare
+                        : {
+                              x: shareToGrid(contentShare.x, sizes.columns),
+                              y: shareToGrid(contentShare.y, sizes.rows),
+                          };
+
+                if (
+                    drag !== null &&
+                    !drag.isDropped &&
+                    element !== null &&
+                    track !== null &&
+                    shownPoint !== null
+                ) {
+                    const bounds = element.getBoundingClientRect();
+
+                    if (drag.x - bounds.left < EDGE_SCROLL_ZONE) {
+                        track.scrollLeft -= EDGE_SCROLL_STEP;
+                    } else if (bounds.right - drag.x < EDGE_SCROLL_ZONE) {
+                        track.scrollLeft += EDGE_SCROLL_STEP;
+                    }
+                }
 
                 if (drag === null || point === null) {
                     setPreview(null);
@@ -165,14 +208,19 @@ export function SplitDropTarget({
                 );
                 const key = keyOf(plan);
 
+                const scrolled = track?.scrollLeft ?? 0;
+
                 setPreview((current) =>
-                    current?.key === key ? current : { plan, key },
+                    current?.key === key && current.scrollLeft === scrolled
+                        ? current
+                        : { plan, key, scrollLeft: scrolled },
                 );
             }),
         [],
     );
 
     const plan = preview?.plan;
+    const scrollLeft = preview?.scrollLeft ?? 0;
     const previewTracks =
         plan !== undefined &&
         plan.kind !== 'full' &&
@@ -188,7 +236,16 @@ export function SplitDropTarget({
             style={style}
             className={cn('relative', className)}
         >
-            {children}
+            {isScrollable ? (
+                <div
+                    ref={scroller}
+                    className="absolute inset-0 overflow-x-auto overflow-y-hidden overscroll-x-contain"
+                >
+                    {children}
+                </div>
+            ) : (
+                children
+            )}
             {plan !== undefined && plan.kind !== 'none' && (
                 <div
                     data-testid="split-drop-overlay"
@@ -199,7 +256,12 @@ export function SplitDropTarget({
                         plan.panes.map((pane) => (
                             <div
                                 key={pane.conversation}
-                                style={boxOf(pane.tile, previewTracks)}
+                                style={boxOf(
+                                    pane.tile,
+                                    plan.panes.length,
+                                    scrollLeft,
+                                    previewTracks,
+                                )}
                                 className="absolute rounded-lg border border-dashed border-primary/25 transition-all duration-150 ease-out motion-reduce:transition-none"
                             />
                         ))}
@@ -217,14 +279,19 @@ export function SplitDropTarget({
                             data-testid="split-drop-preview"
                             data-kind={plan.kind}
                             data-tile={`${plan.tile.column},${plan.tile.row},${plan.tile.columnSpan},${plan.tile.rowSpan}`}
-                            style={boxOf(plan.tile, previewTracks)}
+                            style={boxOf(
+                                plan.tile,
+                                plan.panes.length,
+                                scrollLeft,
+                                previewTracks,
+                            )}
                             className="absolute flex items-center justify-center rounded-lg border-2 border-primary/40 bg-primary/10 p-2 transition-all duration-150 ease-out motion-reduce:transition-none"
                         >
                             <span
                                 data-testid="split-drop-label"
                                 className="rounded-md bg-background/90 px-2 py-1 text-xs font-medium text-foreground shadow-sm"
                             >
-                                {t(labelOf(plan))}
+                                {labelOf(plan)}
                             </span>
                         </div>
                     )}

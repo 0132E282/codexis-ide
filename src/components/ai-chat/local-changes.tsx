@@ -1,5 +1,12 @@
 import { ArrowUpRight, Undo2 } from 'lucide-react';
-import { lazy, Suspense, useEffect, useState } from 'react';
+import {
+    lazy,
+    Suspense,
+    useCallback,
+    useEffect,
+    useRef,
+    useState,
+} from 'react';
 import { FileContextMenu } from '@/components/ai-chat/file-context-menu';
 import type { FileActions } from '@/components/ai-chat/file-context-menu';
 import { FileIcon } from '@/components/ai-chat/file-icon';
@@ -11,6 +18,7 @@ import { invalidateAiChatCache } from '@/lib/ai-chat-cache';
 import { isPdfSource, mediaMime, readMedia } from '@/lib/media-file';
 import { requestErrorMessage } from '@/lib/ai-error';
 import { useConfirm } from '@/hooks/use-confirm';
+import { useLiveRefresh } from '@/hooks/use-live-refresh';
 import { cn } from '@/lib/utils';
 import { t } from '@/lib/i18n';
 import {
@@ -33,7 +41,7 @@ export type Change = {
 // * The last list of each project: coming back to the tab shows it at once while a fresh one loads.
 const cache = new Map<string, { git: boolean; files: Change[] }>();
 
-// * How often the list follows the working tree while the tab is visible.
+// * How often the list follows the working tree when the folder cannot be watched.
 const REFRESH_MS = 6000;
 
 export type LocalChangeList = {
@@ -58,64 +66,64 @@ export function useLocalChanges(
     const [error, setError] = useState<string | null>(null);
     const [reload, setReload] = useState(0);
 
-    useEffect(() => {
-        if (root === null || !pollingEnabled) {
+    const watchedRoot = pollingEnabled ? root : null;
+    const rootRef = useRef(watchedRoot);
+
+    const load = useCallback(async () => {
+        if (watchedRoot === null || document.hidden) {
             return;
         }
 
-        let cancelled = false;
+        try {
+            const { data } = await api.get<{ git: boolean; files: Change[] }>(
+                '/ai-chat/local/changes',
+                { params: { root: watchedRoot } },
+            );
 
-        const load = () => {
-            if (document.hidden) {
+            cache.set(watchedRoot, data);
+
+            if (rootRef.current !== watchedRoot) {
                 return;
             }
 
-            api.get<{ git: boolean; files: Change[] }>(
-                '/ai-chat/local/changes',
-                { params: { root } },
-            )
-                .then(({ data }) => {
-                    cache.set(root, data);
+            // * The same list again changes nothing (no render on every refresh).
+            setFiles((current) =>
+                current !== null &&
+                current.length === data.files.length &&
+                current.every(
+                    (file, index) =>
+                        file.path === data.files[index].path &&
+                        file.status === data.files[index].status &&
+                        file.added === data.files[index].added &&
+                        file.removed === data.files[index].removed,
+                )
+                    ? current
+                    : data.files,
+            );
+            setGit(data.git);
+            setError(null);
+        } catch (caught) {
+            if (rootRef.current === watchedRoot) {
+                setError(
+                    requestErrorMessage(
+                        caught,
+                        t('local_changes.could_not_load_the'),
+                    ),
+                );
+            }
+        }
+    }, [watchedRoot]);
 
-                    if (!cancelled) {
-                        // * The same list again changes nothing (no render every few seconds).
-                        setFiles((current) =>
-                            current !== null &&
-                            current.length === data.files.length &&
-                            current.every(
-                                (file, index) =>
-                                    file.path === data.files[index].path &&
-                                    file.status === data.files[index].status &&
-                                    file.added === data.files[index].added &&
-                                    file.removed === data.files[index].removed,
-                            )
-                                ? current
-                                : data.files,
-                        );
-                        setGit(data.git);
-                        setError(null);
-                    }
-                })
-                .catch((caught) => {
-                    if (!cancelled) {
-                        setError(
-                            requestErrorMessage(
-                                caught,
-                                t('local_changes.could_not_load_the'),
-                            ),
-                        );
-                    }
-                });
-        };
+    useEffect(() => {
+        rootRef.current = watchedRoot;
+        void Promise.resolve().then(load);
+    }, [watchedRoot, load, reload]);
 
-        load();
-        const timer = window.setInterval(load, REFRESH_MS);
-
-        return () => {
-            cancelled = true;
-            window.clearInterval(timer);
-        };
-    }, [root, reload, pollingEnabled]);
+    useLiveRefresh({
+        root: watchedRoot,
+        refresh: load,
+        unwatchedPollMilliseconds: REFRESH_MS,
+    });
 
     return {
         files,
@@ -425,9 +433,6 @@ export function LocalChanges({
                             <FileContextMenu
                                 path={file.path}
                                 actions={actions}
-                                copyPathLabel={t(
-                                    'local_changes.copy_relative_path',
-                                )}
                                 items={[
                                     {
                                         label: t('local_changes.open_changes'),

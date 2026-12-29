@@ -1,3 +1,5 @@
+import { isHandoverTurn } from '@/components/shell/chat/limit-fallback';
+import { restoreTurns } from '@/components/shell/chat/turn';
 import { ide } from '@/lib/ide';
 import type { AgentCli } from '@/lib/ide';
 import { ideSettings } from '@/lib/ide-settings';
@@ -76,10 +78,15 @@ export function createProjectLookup(source: ProjectSource) {
                     ? Promise.resolve(null)
                     : ide.chatLoad(chat.conversation, source.root),
             ]);
-            const lastCli =
-                history.status === 'fulfilled'
-                    ? history.value?.turns.at(-1)?.cli
+            const last =
+                history.status === 'fulfilled' && history.value !== null
+                    ? restoreTurns(history.value).at(-1)
                     : undefined;
+            // * A takeover leaves the chat on Claude.
+            const lastCli =
+                last !== undefined && isHandoverTurn(last)
+                    ? 'claude'
+                    : last?.cli;
             const defaultCli =
                 settings.status === 'fulfilled'
                     ? settings.value.defaultCli || 'claude'

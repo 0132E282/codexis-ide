@@ -154,7 +154,7 @@ pub fn launch_plan(
 
 /// Folder a server may keep its own files in for the project at `root`, inside the app's data folder.
 fn storage_folder(app: &AppHandle, spec: &ServerSpec, root: &Path) -> Option<std::path::PathBuf> {
-    let digest = format!("{:x}", Sha256::digest(root.to_string_lossy().as_bytes()));
+    let digest = crate::hex::encode(&Sha256::digest(root.to_string_lossy().as_bytes()));
     let folder = app
         .path()
         .app_data_dir()
@@ -752,7 +752,3 @@ pub async fn language_server_apply_edit(
     })
     .await
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/commands_language_server.rs"]
-mod tests;

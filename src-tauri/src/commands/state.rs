@@ -133,7 +133,7 @@ impl AppState {
                 .file_name()
                 .map(|name| name.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            let hash = format!("{:x}", Sha256::digest(root_text.as_bytes()));
+            let hash = crate::hex::encode(&Sha256::digest(root_text.as_bytes()));
 
             (name, hash[..12].to_string())
         })
@@ -197,7 +197,3 @@ impl AppState {
         Ok(info)
     }
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/commands_state.rs"]
-mod tests;

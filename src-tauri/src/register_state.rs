@@ -1,7 +1,7 @@
 use crate::{
-    activity, app_update, chats, commands, credentials, db, git_history, language_server,
-    language_server_config, profiles, projects, remote, session_logs, settings, terminal, tools,
-    usage,
+    activity, app_update, chats, commands, credentials, db, file_watch, git_history,
+    language_server, language_server_config, profiles, projects, remote, session_logs, settings,
+    terminal, tools, usage,
 };
 use std::sync::Arc;
 use tauri::Manager;
@@ -14,6 +14,7 @@ pub fn register(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 
     app.manage(commands::AppState::new(store, chats));
     app.manage(terminal::Terminals::default());
+    app.manage(file_watch::FileWatchers::default());
     app.manage(git_history::HistoryCache::default());
     app.manage(commands::agent::TurnRegistry::default());
     app.manage(commands::speech::SpeechRequests::default());

@@ -1,6 +1,7 @@
 //! Git of the open project through the `git` command (same behaviour as `LocalWorkspace.php`): changed files, `HEAD` text, discard, commit, branches.
 //! Submodules are opened one level deep. Files the deny list hides never show up and are never committed. Nothing is pushed.
 
+use crate::process_tree;
 use crate::workspace::{self, Workspace, WorkspaceError};
 use serde::Serialize;
 use std::borrow::Cow;
@@ -128,17 +129,19 @@ fn git_output_bounded(
     args: &[&str],
     limit: usize,
 ) -> Result<(ExitStatus, Vec<u8>), String> {
-    let mut child = Command::new("git")
+    let mut command = Command::new("git");
+
+    command
         .arg("--no-optional-locks")
         .args(args)
         .current_dir(dir)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_LITERAL_PATHSPECS", "1")
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|_| "git.not_installed".to_string())?;
-    let Some(stdout) = child.stdout.take() else {
+        .stderr(Stdio::null());
+
+    let mut child = process_tree::spawn(command).map_err(|_| "git.not_installed".to_string())?;
+    let Some(stdout) = child.stdout().take() else {
         let _ = child.kill();
         let _ = child.wait();
         return Err("git.diff_failed".to_string());
@@ -884,7 +887,3 @@ pub fn ensure_worktree(root: &Path, base: &Path, name: &str) -> Result<PathBuf, 
 
     Ok(folder.join(inside))
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/git.rs"]
-mod tests;

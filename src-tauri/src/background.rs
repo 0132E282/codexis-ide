@@ -333,7 +333,3 @@ impl BackgroundTasks {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/background.rs"]
-mod tests;

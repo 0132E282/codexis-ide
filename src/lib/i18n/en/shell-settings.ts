@@ -84,6 +84,14 @@ export const shellSettingsEnglish: Record<string, string> = {
     'ide_settings.could_not_process_the': 'Could not process the image.',
     'ide_settings.the_file_is_not': 'The file is not an image.',
     'mcp_tab.command_url': 'Command / URL',
+    'mcp_tab.claude_playwright': 'Playwright for Claude chat',
+    'mcp_tab.claude_playwright_off': 'Off',
+    'mcp_tab.claude_playwright_on': 'On',
+    'mcp_tab.claude_playwright_hint':
+        'Lets the Claude chat control a browser through Playwright MCP (runs via npx). Applies from the next message.',
+    'mcp_tab.claude_ide': 'Project information for Claude chat',
+    'mcp_tab.claude_ide_hint':
+        'Lets the Claude chat read the name, folder, git branch and changed files of the open project through the IDE MCP server (read-only). Applies from the next message.',
     'mcp_tab.no_mcp_servers_configured': 'No MCP servers configured yet.',
     'rules_tab.beginning_of_content': 'Beginning of content',
     'rules_tab.no_rules_files_yet': 'No rules files yet.',

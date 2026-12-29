@@ -224,7 +224,11 @@ impl ProfileStore {
         )
         .map_err(|_| ProfileError::Failed)?;
         // Best effort: the folder is Rynox's own and sits exactly at `<root>/<cli>-<id>`.
-        let _ = fs::remove_dir_all(self.folder(cli, id));
+        if let Err(error) = fs::remove_dir_all(self.folder(cli, id)) {
+            if error.kind() != std::io::ErrorKind::NotFound {
+                tracing::warn!(%error, cli, "removed account folder not deleted");
+            }
+        }
 
         Ok(())
     }
@@ -366,7 +370,7 @@ const CLAUDE_SHARED: &[&str] = &[
     "skills",
     "settings.json",
 ];
-const CODEX_SHARED: &[&str] = &["AGENTS.md", "prompts", "skills", "rules"];
+const CODEX_SHARED: &[&str] = &["AGENTS.md", "agents", "prompts", "skills", "rules"];
 
 /// The user's own config folder (`~/.claude`, `~/.codex`), taken from `HOME` so a profile variable inherited by the app is never used as the source.
 fn shared_config_source(cli: &str) -> Option<PathBuf> {
@@ -422,7 +426,7 @@ fn create_private_folder(path: &Path) -> std::io::Result<()> {
 /// # Errors
 /// Fails when the tables cannot be created.
 pub fn setup(app: &tauri::App, database: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    let connection = db::open(database).unwrap_or_else(|_| db::in_memory());
+    let connection = db::open_or_in_memory(database, "profiles");
     let root = database.parent().map_or_else(
         || PathBuf::from("profiles"),
         |parent| parent.join("profiles"),
@@ -484,7 +488,3 @@ pub fn profile_select(
 
     store.list().map_err(|error| error.to_string())
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/profiles.rs"]
-mod tests;

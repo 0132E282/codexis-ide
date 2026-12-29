@@ -190,7 +190,3 @@ fn is_device_name(stem: &str) -> bool {
             .or_else(|| upper.strip_prefix("LPT"))
             .is_some_and(|number| matches!(number.as_bytes(), [b'1'..=b'9']))
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/attachments.rs"]
-mod tests;

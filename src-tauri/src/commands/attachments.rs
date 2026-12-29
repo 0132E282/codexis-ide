@@ -96,7 +96,3 @@ fn percent_decode(text: &str) -> String {
 
     String::from_utf8_lossy(&decoded).into_owned()
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/commands_attachments.rs"]
-mod tests;

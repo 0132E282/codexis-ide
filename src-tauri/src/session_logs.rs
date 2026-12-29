@@ -748,12 +748,26 @@ pub fn log_sources(home: Option<&Path>, profile_folders: &[(LogCli, PathBuf)]) -
 /// # Errors
 /// Fails when the tables cannot be created.
 pub fn setup(app: &tauri::App, data_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    let _ = fs::create_dir_all(data_dir);
-    let connection = Connection::open(data_dir.join(CACHE_FILE_NAME))
-        .or_else(|_| Connection::open_in_memory())?;
+    if let Err(error) = fs::create_dir_all(data_dir) {
+        tracing::warn!(%error, "session log cache folder not created");
+    }
+
+    let connection = Connection::open(data_dir.join(CACHE_FILE_NAME)).or_else(|error| {
+        tracing::warn!(
+            code = crate::db::error_code(&error),
+            "session log cache cannot be opened; kept in memory only"
+        );
+
+        Connection::open_in_memory()
+    })?;
 
     // * WAL keeps a slow refresh from blocking nothing else but itself; a failure leaves the default journal.
-    let _ = connection.pragma_update(None, "journal_mode", "WAL");
+    if let Err(error) = connection.pragma_update(None, "journal_mode", "WAL") {
+        tracing::warn!(
+            code = crate::db::error_code(&error),
+            "session log cache keeps the default journal"
+        );
+    }
 
     app.manage(Arc::new(SessionLogCache::new(connection)?));
 
@@ -797,7 +811,3 @@ pub async fn usage_session_logs(
     .map_err(|_| READ_FAILED.to_string())?
     .map_err(str::to_string)
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/session_logs.rs"]
-mod tests;

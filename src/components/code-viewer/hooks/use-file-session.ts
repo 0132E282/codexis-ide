@@ -1,6 +1,7 @@
 import { notifyDocumentSaved } from '@/lib/language-save';
 import { t } from '@/lib/i18n';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useLiveRefresh } from '@/hooks/use-live-refresh';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
 import { cachedRequest } from '@/lib/ai-chat-cache';
@@ -106,7 +107,7 @@ export function useFileSession({
         }
     }, [repo]);
 
-    // * An open local file follows the disk: every few seconds (tab visible, not while a diff is shown) it is read again and replaced only when its text changed.
+    // * An open local file follows the disk: when the folder changes (tab visible, not while a diff is shown) it is read again and replaced only when its text changed.
     const contentRef = useRef<string | null>(null);
 
     const draftRef = useRef<string | null>(null);
@@ -119,50 +120,48 @@ export function useFileSession({
         draftRef.current = draft;
     }, [draft]);
 
+    const selectedRef = useRef<string | null>(null);
+
     useEffect(() => {
-        if (localRoot === null || selected === null || proposed !== null) {
+        selectedRef.current = selected;
+    }, [selected]);
+
+    const refreshOpenFile = useCallback(async () => {
+        // * An unsaved edit is never replaced by the disk's text.
+        if (
+            localRoot === null ||
+            selected === null ||
+            contentRef.current === null ||
+            draftRef.current !== null ||
+            savingRef.current
+        ) {
             return;
         }
 
-        let cancelled = false;
-        const timer = window.setInterval(() => {
-            // * An unsaved edit is never replaced by the disk's text.
-            if (
-                document.hidden ||
-                contentRef.current === null ||
-                draftRef.current !== null ||
-                savingRef.current
-            ) {
-                return;
-            }
+        const startedVersion = versionRef.current;
+        const { data } = await api.get<{ content?: string; image?: string }>(
+            '/ai-chat/local/file',
+            { params: { root: localRoot, path: selected } },
+        );
 
-            const startedVersion = versionRef.current;
+        // * The answer is stale when typing, a save or another file came in while it was on its way.
+        if (
+            selectedRef.current === selected &&
+            draftRef.current === null &&
+            !savingRef.current &&
+            versionRef.current === startedVersion &&
+            data.content !== undefined &&
+            data.content !== contentRef.current
+        ) {
+            setContent(data.content);
+        }
+    }, [localRoot, selected]);
 
-            api.get<{ content?: string; image?: string }>(
-                '/ai-chat/local/file',
-                { params: { root: localRoot, path: selected } },
-            )
-                .then(({ data }) => {
-                    // * The answer is stale when typing, a save or another file came in while it was on its way.
-                    if (
-                        !cancelled &&
-                        draftRef.current === null &&
-                        !savingRef.current &&
-                        versionRef.current === startedVersion &&
-                        data.content !== undefined &&
-                        data.content !== contentRef.current
-                    ) {
-                        setContent(data.content);
-                    }
-                })
-                .catch(() => undefined);
-        }, LIVE_REFRESH_MS);
-
-        return () => {
-            cancelled = true;
-            window.clearInterval(timer);
-        };
-    }, [localRoot, selected, proposed]);
+    useLiveRefresh({
+        root: selected === null || proposed !== null ? null : localRoot,
+        refresh: refreshOpenFile,
+        unwatchedPollMilliseconds: LIVE_REFRESH_MS,
+    });
 
     // * Status of the AI's change to the open file when it was loaded: applying it later reloads the file.
     const loadedStatus = useRef<string | undefined>(undefined);

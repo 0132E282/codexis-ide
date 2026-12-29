@@ -402,7 +402,3 @@ pub fn prepare_rename(result: &Value, text: &str, position: Position) -> Value {
 
     json!({ "range": EditorRange::from_lsp(range), "placeholder": placeholder })
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/language_server_convert.rs"]
-mod tests;

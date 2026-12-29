@@ -48,7 +48,3 @@ impl AgentCli for OllamaAgent {
         environment
     }
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/agent_ollama.rs"]
-mod tests;

@@ -64,6 +64,13 @@ export const shellChatVietnamese: Record<string, string> = {
     'limit_usage.near_limit_no_time': 'Sắp hết hạn mức',
     'message_list.send_amessage_to':
         'Nhắn tin để làm việc với AI trong dự án này.',
+    'agent_map.title': 'Sơ đồ agent',
+    'agent_map.chip': '{count} agent',
+    'agent_map.summary': '{count} agent · bấm vào agent để xem chi tiết',
+    'agent_map.tokens': '{tokens} token',
+    'agent_map.tokens_in_context': '{tokens} token trong ngữ cảnh',
+    'background_tasks.done': 'Đã xong',
+    'background_tasks.running': 'đang chạy',
     'chat_panel.waiting_title': 'Đang chờ xử lý ({count})',
     'chat_panel.starter_set_up': 'Chuẩn bị dự án {project}',
     'chat_panel.starter_next_steps': 'Gợi ý các bước tiếp theo cho {project}',
@@ -118,6 +125,14 @@ export const shellChatVietnamese: Record<string, string> = {
     'turn_view.choose_account': 'Chọn tài khoản',
     'turn_view.account_load_error': 'Không tải được tài khoản',
     'turn_view.switch_account': 'Chuyển tài khoản',
+    'limit_fallback.setting': 'Dùng Codex tiếp khi Claude hết hạn mức',
+    'limit_fallback.setting_hint':
+        'Gửi lịch sử gần đây và tin chưa được trả lời sang Codex một lần. Codex chỉ đọc, trừ khi chat đang bỏ qua mọi quyền; sandbox của Codex vẫn đọc được tệp bị chặn với Claude, ví dụ .env.',
+    'limit_fallback.off': 'Tắt',
+    'limit_fallback.on': 'Bật',
+    'limit_fallback.notice':
+        'Claude đã hết hạn mức, Codex đang tiếp tục cuộc trò chuyện này.',
+    'limit_fallback.codex_failed': 'Codex không tiếp tục được: {error}',
     'use_agent_turns.all_ais_in_the':
         'Tất cả AI trong danh sách đã hết hạn mức.',
     'use_agent_turns.could_not_save_the':
@@ -210,9 +225,5 @@ export const shellChatVietnamese: Record<string, string> = {
     'errors.attachments.save_failed': 'Không lưu được tệp đính kèm.',
     'errors.inline.question_empty': 'Hãy nhập câu hỏi.',
     'errors.inline.ask_failed': 'AI chưa trả lời được.',
-    'subagents.title': 'Sub-agent',
-    'subagent_panel.show': 'Hiện bảng sub-agent',
-    'subagent_panel.hide': 'Thu gọn bảng sub-agent',
     'subagent_panel.back': 'Quay lại danh sách sub-agent',
-    'subagent_panel.all_done': 'Đã xong hết',
 };

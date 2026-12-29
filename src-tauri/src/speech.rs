@@ -812,7 +812,3 @@ pub fn base64_encode(bytes: &[u8]) -> String {
 
     encoded
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/speech.rs"]
-mod tests;

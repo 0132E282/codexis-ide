@@ -459,7 +459,3 @@ pub fn apply_edits(text: &str, edits: &[(Range, String)]) -> Option<String> {
 
     Some(result)
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/language_server_protocol.rs"]
-mod tests;

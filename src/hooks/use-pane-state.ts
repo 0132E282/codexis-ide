@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import { setFilesClosed } from '@/lib/files-closed';
 import type { Subagent } from '@/lib/ide';
 
 /** A project whose chat and viewer are open: they stay mounted (hidden) while another project is shown, so tabs, unsaved edits and the chat survive the switch. */
@@ -60,20 +61,22 @@ export const FRESH: PaneState = {
 export function usePaneState() {
     const [paneStates, setPaneStates] = useState<Record<string, PaneState>>({});
 
-    const patchPane = useCallback(
-        (key: string, change: Partial<PaneState>) =>
-            setPaneStates((current) => {
-                const before = current[key] ?? FRESH;
-                const same = (Object.keys(change) as (keyof PaneState)[]).every(
-                    (field) => before[field] === change[field],
-                );
+    const patchPane = useCallback((key: string, change: Partial<PaneState>) => {
+        if (change.filesHidden === false) {
+            setFilesClosed(false);
+        }
 
-                return same
-                    ? current
-                    : { ...current, [key]: { ...before, ...change } };
-            }),
-        [],
-    );
+        setPaneStates((current) => {
+            const before = current[key] ?? FRESH;
+            const same = (Object.keys(change) as (keyof PaneState)[]).every(
+                (field) => before[field] === change[field],
+            );
+
+            return same
+                ? current
+                : { ...current, [key]: { ...before, ...change } };
+        });
+    }, []);
 
     return { paneStates, patchPane };
 }

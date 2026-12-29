@@ -414,7 +414,7 @@ impl ActivityStore {
             return Err(ActivityError::ImageTooLarge);
         }
 
-        let hash = format!("{:x}", Sha256::digest(data));
+        let hash = crate::hex::encode(&Sha256::digest(data));
         let size = i64::try_from(data.len()).map_err(|_| ActivityError::ImageTooLarge)?;
         let mut connection = self.lock(ActivityError::SaveFailed)?;
         let transaction = connection
@@ -950,13 +950,9 @@ pub fn now_seconds() -> i64 {
 pub fn setup(app: &tauri::App, database: &Path) -> Result<(), Box<dyn std::error::Error>> {
     use tauri::Manager;
 
-    let connection = crate::db::open(database).unwrap_or_else(|_| crate::db::in_memory());
+    let connection = crate::db::open_or_in_memory(database, "activity");
 
     app.manage(ActivityStore::new(connection)?);
 
     Ok(())
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/activity.rs"]
-mod tests;

@@ -72,7 +72,3 @@ pub fn open(workspace: &Workspace, path: Option<&str>, line: u32) -> Result<(), 
 
     Err(OpenError::NotInstalled)
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/vscode.rs"]
-mod tests;

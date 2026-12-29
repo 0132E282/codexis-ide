@@ -22,11 +22,10 @@ import {
 } from 'lucide-react';
 import logo from '@/assets/logo.png';
 import { ChoiceCard } from '@/components/ai-chat/choice-card';
-import { splitPrompt } from '@/components/shell/chat/turn';
 import { ResizeHandle } from '@/components/ai-chat/resize-handle';
 import { ProjectRow } from '@/components/shell/chat/project-row';
 import { MessageList } from '@/components/shell/chat/message-list';
-import { SubagentActivityPanel } from '@/components/shell/chat/subagent-activity-panel';
+import { AgentMap } from '@/components/shell/chat/agent-map';
 import { useAgentTurns } from '@/components/shell/chat/use-agent-turns';
 import { formatLines } from '@/components/shell/chat/attachment';
 import { useAttachments } from '@/components/shell/chat/use-attachments';
@@ -306,7 +305,7 @@ export function ChatPanel({
             dispatch(agentModesSet(nextModes));
         },
     );
-    const [ownAgentTeam, setAgentTeam] = useState(false);
+    const [ownAgentTeam, setAgentTeam] = useState<boolean | null>(null);
     const [codexReasoningEffort, setCodexReasoningEffort] =
         useState<CodexReasoningEffort>('medium');
     const [claudeReasoningEffort, setClaudeReasoningEffort] =
@@ -324,7 +323,8 @@ export function ChatPanel({
     });
     const modes = sharedOptions?.modes ?? savedModes;
     const mode = modes[cli];
-    const agentTeam = sharedOptions?.agentTeam ?? ownAgentTeam;
+    const agentTeam =
+        sharedOptions?.agentTeam ?? ownAgentTeam ?? cli === 'codex';
     const extraRoots = sharedOptions?.extraRoots ?? ownExtraRoots;
     const worktree = sharedOptions?.worktree ?? ownWorktree;
     const selectedModel = models[cli] ?? null;
@@ -583,7 +583,7 @@ export function ChatPanel({
         if (saved !== undefined) {
             list.scrollTop = saved;
             followEnd.current = false;
-            turnCount.current = turns.length;
+            turnCount.current = turns.length + waiting.length;
         } else {
             followEnd.current = true;
             turnCount.current = 0;
@@ -604,10 +604,11 @@ export function ChatPanel({
 
     useEffect(() => {
         const list = bottom.current?.closest<HTMLElement>('[data-chat-scroll]');
-        const added = turns.length > turnCount.current;
+        const messageCount = turns.length + waiting.length;
+        const added = messageCount > turnCount.current;
         const hadTurns = turnCount.current > 0;
 
-        turnCount.current = turns.length;
+        turnCount.current = messageCount;
 
         if (!list || (!followEnd.current && !added)) {
             return;
@@ -623,7 +624,7 @@ export function ChatPanel({
         );
 
         return () => cancelAnimationFrame(frame);
-    }, [turns]);
+    }, [turns, waiting]);
 
     const addFiles = useCallback(
         () =>
@@ -754,48 +755,6 @@ export function ChatPanel({
         [pendingChoices, viewSubagent, lastTurnId, choose],
     );
 
-    const waitingPopup = useMemo(
-        () =>
-            waitingPrompts.length > 0 && viewSubagent === null ? (
-                <div className="absolute inset-x-0 bottom-full z-30 mb-2 animate-in duration-150 ease-out fade-in-0 slide-in-from-bottom-1 motion-reduce:animate-none">
-                    <div
-                        role="status"
-                        className="max-h-[32vh] overflow-y-auto rounded-2xl border border-border/70 bg-popover/95 px-3 py-2.5 shadow-lg backdrop-blur-sm"
-                    >
-                        <p className="px-1 pb-1.5 text-xs font-semibold tracking-wide text-muted-foreground">
-                            {t('chat_panel.waiting_title', {
-                                count: waitingPrompts.length,
-                            })}
-                        </p>
-                        <ol className="space-y-0.5">
-                            {waitingPrompts.map((prompt, index) => {
-                                const { text, files } = splitPrompt(prompt);
-
-                                return (
-                                    <li
-                                        key={`${index}-${prompt}`}
-                                        className="flex items-start gap-2.5 rounded-lg px-1 py-1.5 text-sm transition-colors hover:bg-muted/50"
-                                    >
-                                        <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-[11px] font-medium text-muted-foreground">
-                                            {index + 1}
-                                        </span>
-                                        <span className="line-clamp-3 min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]">
-                                            {text !== ''
-                                                ? text
-                                                : files
-                                                      .map((file) => file.name)
-                                                      .join(', ')}
-                                        </span>
-                                    </li>
-                                );
-                            })}
-                        </ol>
-                    </div>
-                </div>
-            ) : null,
-        [waitingPrompts, viewSubagent],
-    );
-
     const projectName =
         projects.find((project) => project.root === root)?.name ??
         root.split('/').pop() ??
@@ -890,6 +849,11 @@ export function ChatPanel({
             worktree,
         ],
     );
+    const hasAgents = turns.some((turn) =>
+        turn.steps?.some(
+            (step) => step.kind === 'tool' && step.agent !== undefined,
+        ),
+    );
     const composer = (
         <>
             {reply?.key === selectionKey && (
@@ -909,7 +873,21 @@ export function ChatPanel({
             <Composer
                 project={null}
                 onClearProject={clearNoProject}
-                topControls={composerControls}
+                topControls={
+                    composerControls === null && !hasAgents ? null : (
+                        <div className="flex min-w-0 items-center">
+                            <div className="min-w-0 flex-1">
+                                {composerControls}
+                            </div>
+                            <AgentMap
+                                turns={turns}
+                                title={turns[0]?.prompt ?? t('agent_map.title')}
+                                model={selectedModel}
+                                contextTokens={context?.used ?? null}
+                            />
+                        </div>
+                    )
+                }
                 toolbarControls={composerSettings}
                 focusRequest={focusRequest}
                 value={text}
@@ -934,7 +912,7 @@ export function ChatPanel({
                 onRemoveAttachment={attachmentState.removeAttachment}
                 lastAnswer={lastAnswer}
                 freshAnswer={freshAnswer}
-                popup={popup ?? choicesPopup ?? waitingPopup}
+                popup={popup ?? choicesPopup}
             />
         </>
     );
@@ -1023,10 +1001,6 @@ export function ChatPanel({
                     : createPortal(chatHeader, headerPortalTarget))}
             <div className="relative flex min-h-0 flex-1 flex-col bg-background">
                 <ProjectRootContext.Provider value={root}>
-                    <SubagentActivityPanel
-                        subagents={subagents}
-                        turns={turns}
-                    />
                     {isNewEmptyChat ? (
                         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 py-6 sm:px-5">
                             <div className="mx-auto my-auto flex w-full max-w-3xl flex-col items-center justify-center gap-6">

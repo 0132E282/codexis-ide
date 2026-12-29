@@ -37,7 +37,7 @@ function createGhost(source: SplitDragSource) {
     ghost.setAttribute('aria-hidden', 'true');
     ghost.dataset.testid = 'split-drag-ghost';
     ghost.className =
-        'pointer-events-none fixed top-0 left-0 z-[100] max-w-60 truncate rounded-md border border-primary/40 bg-background/95 px-2.5 py-1 text-xs font-medium text-foreground shadow-lg';
+        'pointer-events-none fixed top-0 left-0 z-[100] max-w-60 truncate rounded-md border border-primary/40 bg-background/95 px-2.5 py-1 text-xs font-medium text-foreground shadow-lg will-change-transform';
     ghost.textContent =
         source.kind === 'chat'
             ? source.chat.title || '…'
@@ -73,12 +73,30 @@ export function beginSplitDrag(
     let isCancelled = false;
     let last = { x: start.x, y: start.y, altKey: event.altKey };
 
-    const show = () => {
+    let frame: number | undefined;
+
+    const moveGhost = () => {
         if (ghost !== null) {
-            ghost.style.transform = `translate(${last.x + 12}px, ${last.y + 12}px)`;
+            ghost.style.transform = `translate3d(${last.x + 12}px, ${last.y + 12}px, 0)`;
+        }
+    };
+    const cancelFrame = () => {
+        if (frame !== undefined) {
+            cancelAnimationFrame(frame);
+            frame = undefined;
+        }
+    };
+    const show = () => {
+        moveGhost();
+
+        if (frame !== undefined) {
+            return;
         }
 
-        publish({ source, ...last, isDropped: false });
+        frame = requestAnimationFrame(() => {
+            frame = undefined;
+            publish({ source, ...last, isDropped: false });
+        });
     };
     const onMove = (move: PointerEvent) => {
         if (move.pointerId !== pointerId || isCancelled) {
@@ -115,6 +133,7 @@ export function beginSplitDrag(
         }
     };
     const stop = () => {
+        cancelFrame();
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
         window.removeEventListener('pointercancel', onCancel);

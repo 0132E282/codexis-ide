@@ -22,6 +22,7 @@ mod state;
 pub mod storage;
 pub mod system;
 pub mod terminal;
+pub mod watch;
 
 pub use state::{AppState, WORKSPACE_ENV};
 

@@ -21,11 +21,12 @@ import { Button } from '@/components/ui/button';
 import { usePanelPlacement } from '@/hooks/use-panel-placement';
 import { useResizableWidth } from '@/hooks/use-resizable-width';
 import type { AgentSelection, GridMember } from '@/lib/ide';
+import { setFilesClosed, useFilesKeptClosed } from '@/lib/files-closed';
 import { t } from '@/lib/i18n';
 import { beginSplitDrag } from '@/lib/split-drag';
 import {
-    SPLIT_COLUMNS,
     SPLIT_ROWS,
+    SPLIT_VISIBLE_COLUMNS,
     evenTracks,
     tilingKey,
     tracksTemplate,
@@ -153,11 +154,11 @@ export function ChatGrid({
     const [trackSizes, setTrackSizes] = useState(() =>
         GRID_TRACKS.tiling === tiling
             ? GRID_TRACKS
-            : { tiling, tracks: evenTracks() },
+            : { tiling, tracks: evenTracks(members.length) },
     );
 
     if (trackSizes.tiling !== tiling) {
-        setTrackSizes({ tiling, tracks: evenTracks() });
+        setTrackSizes({ tiling, tracks: evenTracks(members.length) });
     }
 
     const tracks = trackSizes.tracks;
@@ -170,6 +171,7 @@ export function ChatGrid({
         () => ({
             gridTemplateColumns: tracksTemplate(tracks.columns),
             gridTemplateRows: tracksTemplate(tracks.rows),
+            width: `${Math.max(1, tracks.columns.length / SPLIT_VISIBLE_COLUMNS) * 100}%`,
         }),
         [tracks],
     );
@@ -180,7 +182,9 @@ export function ChatGrid({
 
         GRID_TREE.isOpen = !closed;
         setIsTreeOpen(!closed);
+        setFilesClosed(closed);
     };
+    const isKeptClosed = useFilesKeptClosed();
     const [visibleRoots, setVisibleRoots] = useState<string[]>([]);
     const filesOnLeft = treePlacement.placement === 'left';
     const seenFilesRequest = useRef(filesRequest);
@@ -313,7 +317,7 @@ export function ChatGrid({
     const filesColumn = useRef<HTMLDivElement>(null);
     const chatColumns = Math.max(
         1,
-        ...members.map((member) => SPLIT_COLUMNS / member.tile.columnSpan),
+        Math.min(members.length, SPLIT_VISIBLE_COLUMNS),
     );
     // * Reserve the full chat minimum when it fits. On a narrow window keep
     // at least 60% for the chats and let the file panel shrink below 320px.
@@ -416,7 +420,8 @@ export function ChatGrid({
     const editorVisible =
         picked !== undefined &&
         visibleRoots.includes(picked.workspace) &&
-        !allDetached;
+        !allDetached &&
+        !isKeptClosed;
     const shownFilesWidth = Math.min(filesWidth.width, filesRoom);
 
     const openTreeButton = (Icon: typeof PanelRightOpen) => (
@@ -457,397 +462,424 @@ export function ChatGrid({
                         panes={members}
                         onDrop={onDropChat}
                         tracks={tracks}
-                        style={gridStyle}
-                        className="grid min-h-0 min-w-0 flex-1 gap-px overflow-hidden bg-border"
+                        isScrollable
+                        className="min-h-0 min-w-0 flex-1 overflow-hidden bg-border"
                     >
-                        {members.map((member) => {
-                            const { tile } = member;
-                            const isTopLeft =
-                                tile.column === 0 && tile.row === 0;
-                            const isTopRight =
-                                tile.row === 0 &&
-                                tile.column + tile.columnSpan === SPLIT_COLUMNS;
-                            const title =
-                                member.title || t('sidebar.conversation');
-                            const isTab = isTabPane(member.conversation);
-                            const projectName = nameOf(member.workspace);
-                            const owner = tabOfPane(member.conversation);
-                            const detail =
-                                owner !== null && owner.key.startsWith('file:')
-                                    ? owner.key.slice('file:'.length)
-                                    : member.title;
+                        <div
+                            style={gridStyle}
+                            className="grid h-full min-h-0 gap-px bg-border"
+                        >
+                            {members.map((member) => {
+                                const { tile } = member;
+                                const isTopLeft =
+                                    tile.column === 0 && tile.row === 0;
+                                const isTopRight =
+                                    tile.row === 0 &&
+                                    tile.column + tile.columnSpan ===
+                                        members.length;
+                                const title =
+                                    member.title || t('sidebar.conversation');
+                                const isTab = isTabPane(member.conversation);
+                                const projectName = nameOf(member.workspace);
+                                const owner = tabOfPane(member.conversation);
+                                const detail =
+                                    owner !== null &&
+                                    owner.key.startsWith('file:')
+                                        ? owner.key.slice('file:'.length)
+                                        : member.title;
 
-                            return (
-                                <section
-                                    key={member.conversation}
-                                    data-testid="chat-split-pane"
-                                    data-conversation={member.conversation}
-                                    data-tile={`${tile.column},${tile.row},${tile.columnSpan},${tile.rowSpan}`}
-                                    aria-label={title}
-                                    style={{
-                                        gridColumn: `${tile.column + 1} / span ${tile.columnSpan}`,
-                                        gridRow: `${tile.row + 1} / span ${tile.rowSpan}`,
-                                        ...(tile.rowSpan !== SPLIT_ROWS ||
-                                        paneHeights[member.conversation] ===
-                                            undefined
-                                            ? {}
-                                            : {
-                                                  height: `${paneHeights[member.conversation]}px`,
-                                                  alignSelf: 'start',
-                                              }),
-                                    }}
-                                    onPointerDownCapture={() => {
-                                        setPickedId(member.conversation);
-                                        onPickPane(member.conversation);
-                                    }}
-                                    className={cn(
-                                        'flex min-h-0 min-w-0 flex-col overflow-hidden bg-background ring-1 ring-inset ring-border transition-shadow duration-150 ease-out motion-reduce:transition-none',
-                                        member.conversation ===
-                                            picked?.conversation &&
-                                            members.length > 1 &&
-                                            'ring-primary/30',
-                                    )}
-                                >
-                                    {members.length > 1 &&
-                                        tile.rowSpan === SPLIT_ROWS && (
-                                            <ResizeHandle
-                                                label={t(
-                                                    'chat_split.resize_rows',
-                                                )}
-                                                horizontal
-                                                role="separator"
-                                                aria-orientation="horizontal"
-                                                aria-valuenow={Math.round(
-                                                    paneHeights[
-                                                        member.conversation
-                                                    ] ?? areaHeight,
-                                                )}
-                                                aria-valuemin={
-                                                    CHAT_PANE_MIN_HEIGHT
-                                                }
-                                                aria-valuemax={Math.round(
-                                                    Math.max(
-                                                        CHAT_PANE_MIN_HEIGHT,
-                                                        areaHeight,
-                                                    ),
-                                                )}
-                                                tabIndex={0}
-                                                className="top-auto bottom-0 z-20 h-2 translate-y-1/2 cursor-row-resize"
-                                                onPointerDown={(event) =>
-                                                    beginPaneHeightResize(
-                                                        event,
-                                                        member.conversation,
-                                                    )
-                                                }
-                                                onPointerMove={
-                                                    movePaneHeightResize
-                                                }
-                                                onPointerUp={(event) =>
-                                                    finishPaneHeightResize(
-                                                        event.pointerId,
-                                                    )
-                                                }
-                                                onPointerCancel={(event) =>
-                                                    finishPaneHeightResize(
-                                                        event.pointerId,
-                                                    )
-                                                }
-                                                onLostPointerCapture={(event) =>
-                                                    finishPaneHeightResize(
-                                                        event.pointerId,
-                                                    )
-                                                }
-                                                onMouseDown={(event) =>
-                                                    event.preventDefault()
-                                                }
-                                                onKeyDown={(event) => {
-                                                    const delta =
-                                                        event.key ===
-                                                        'ArrowDown'
-                                                            ? CHAT_PANE_KEYBOARD_STEP
-                                                            : event.key ===
-                                                                'ArrowUp'
-                                                              ? -CHAT_PANE_KEYBOARD_STEP
-                                                              : 0;
-
-                                                    if (delta === 0) {
-                                                        return;
+                                return (
+                                    <section
+                                        key={member.conversation}
+                                        data-testid="chat-split-pane"
+                                        data-conversation={member.conversation}
+                                        data-tile={`${tile.column},${tile.row},${tile.columnSpan},${tile.rowSpan}`}
+                                        aria-label={title}
+                                        style={{
+                                            gridColumn: `${tile.column + 1} / span ${tile.columnSpan}`,
+                                            gridRow: `${tile.row + 1} / span ${tile.rowSpan}`,
+                                            ...(tile.rowSpan !== SPLIT_ROWS ||
+                                            paneHeights[member.conversation] ===
+                                                undefined
+                                                ? {}
+                                                : {
+                                                      height: `${paneHeights[member.conversation]}px`,
+                                                      alignSelf: 'start',
+                                                  }),
+                                        }}
+                                        onPointerDownCapture={() => {
+                                            setPickedId(member.conversation);
+                                            onPickPane(member.conversation);
+                                        }}
+                                        className={cn(
+                                            'flex min-h-0 min-w-0 flex-col overflow-hidden bg-background ring-1 ring-inset ring-border transition-shadow duration-150 ease-out motion-reduce:transition-none',
+                                            member.conversation ===
+                                                picked?.conversation &&
+                                                members.length > 1 &&
+                                                'ring-primary/30',
+                                        )}
+                                    >
+                                        {members.length > 1 &&
+                                            tile.rowSpan === SPLIT_ROWS && (
+                                                <ResizeHandle
+                                                    label={t(
+                                                        'chat_split.resize_rows',
+                                                    )}
+                                                    horizontal
+                                                    role="separator"
+                                                    aria-orientation="horizontal"
+                                                    aria-valuenow={Math.round(
+                                                        paneHeights[
+                                                            member.conversation
+                                                        ] ?? areaHeight,
+                                                    )}
+                                                    aria-valuemin={
+                                                        CHAT_PANE_MIN_HEIGHT
                                                     }
-
-                                                    event.preventDefault();
-                                                    const panel =
-                                                        event.currentTarget
-                                                            .parentElement;
-
-                                                    if (panel === null) {
-                                                        return;
-                                                    }
-
-                                                    const next = Math.min(
+                                                    aria-valuemax={Math.round(
                                                         Math.max(
                                                             CHAT_PANE_MIN_HEIGHT,
                                                             areaHeight,
                                                         ),
-                                                        Math.max(
-                                                            CHAT_PANE_MIN_HEIGHT,
-                                                            (paneHeights[
-                                                                member
-                                                                    .conversation
-                                                            ] ??
-                                                                panel.getBoundingClientRect()
-                                                                    .height) +
-                                                                delta,
-                                                        ),
-                                                    );
+                                                    )}
+                                                    tabIndex={0}
+                                                    className="top-auto bottom-0 z-20 h-2 translate-y-1/2 cursor-row-resize"
+                                                    onPointerDown={(event) =>
+                                                        beginPaneHeightResize(
+                                                            event,
+                                                            member.conversation,
+                                                        )
+                                                    }
+                                                    onPointerMove={
+                                                        movePaneHeightResize
+                                                    }
+                                                    onPointerUp={(event) =>
+                                                        finishPaneHeightResize(
+                                                            event.pointerId,
+                                                        )
+                                                    }
+                                                    onPointerCancel={(event) =>
+                                                        finishPaneHeightResize(
+                                                            event.pointerId,
+                                                        )
+                                                    }
+                                                    onLostPointerCapture={(
+                                                        event,
+                                                    ) =>
+                                                        finishPaneHeightResize(
+                                                            event.pointerId,
+                                                        )
+                                                    }
+                                                    onMouseDown={(event) =>
+                                                        event.preventDefault()
+                                                    }
+                                                    onKeyDown={(event) => {
+                                                        const delta =
+                                                            event.key ===
+                                                            'ArrowDown'
+                                                                ? CHAT_PANE_KEYBOARD_STEP
+                                                                : event.key ===
+                                                                    'ArrowUp'
+                                                                  ? -CHAT_PANE_KEYBOARD_STEP
+                                                                  : 0;
 
-                                                    setPaneHeights(
-                                                        (heights) => ({
-                                                            ...heights,
-                                                            [member.conversation]:
-                                                                next,
-                                                        }),
-                                                    );
-                                                }}
-                                            />
-                                        )}
-                                    <div
-                                        onPointerDown={(event) =>
-                                            beginSplitDrag(event, {
-                                                kind: 'chat',
-                                                chat: {
-                                                    workspace: member.workspace,
-                                                    conversation:
-                                                        member.conversation,
-                                                    title: member.title,
-                                                },
-                                            })
-                                        }
-                                        data-testid="chat-split-pane-header"
-                                        className="flex h-9 shrink-0 cursor-grab items-center gap-1 border-b border-sidebar-border bg-sidebar/40 px-2 select-none active:cursor-grabbing"
-                                    >
-                                        {isTopLeft &&
-                                            treeClosed &&
-                                            filesOnLeft &&
-                                            openTreeButton(PanelLeftOpen)}
-                                        <GripVertical
-                                            aria-hidden="true"
-                                            className="size-3.5 shrink-0 text-muted-foreground"
-                                        />
-                                        <span
-                                            data-testid="chat-split-pane-title"
-                                            title={`${member.workspace}${detail === '' ? '' : ` · ${detail}`} · ${t('chat_split.drag_pane')}`}
-                                            className="flex min-w-0 flex-1 items-center gap-1 text-xs"
+                                                        if (delta === 0) {
+                                                            return;
+                                                        }
+
+                                                        event.preventDefault();
+                                                        const panel =
+                                                            event.currentTarget
+                                                                .parentElement;
+
+                                                        if (panel === null) {
+                                                            return;
+                                                        }
+
+                                                        const next = Math.min(
+                                                            Math.max(
+                                                                CHAT_PANE_MIN_HEIGHT,
+                                                                areaHeight,
+                                                            ),
+                                                            Math.max(
+                                                                CHAT_PANE_MIN_HEIGHT,
+                                                                (paneHeights[
+                                                                    member
+                                                                        .conversation
+                                                                ] ??
+                                                                    panel.getBoundingClientRect()
+                                                                        .height) +
+                                                                    delta,
+                                                            ),
+                                                        );
+
+                                                        setPaneHeights(
+                                                            (heights) => ({
+                                                                ...heights,
+                                                                [member.conversation]:
+                                                                    next,
+                                                            }),
+                                                        );
+                                                    }}
+                                                />
+                                            )}
+                                        <div
+                                            onPointerDown={(event) =>
+                                                beginSplitDrag(event, {
+                                                    kind: 'chat',
+                                                    chat: {
+                                                        workspace:
+                                                            member.workspace,
+                                                        conversation:
+                                                            member.conversation,
+                                                        title: member.title,
+                                                    },
+                                                })
+                                            }
+                                            data-testid="chat-split-pane-header"
+                                            className="flex h-9 shrink-0 cursor-grab items-center gap-1 border-b border-sidebar-border bg-sidebar/40 px-2 select-none active:cursor-grabbing"
                                         >
-                                            <Folder
+                                            {isTopLeft &&
+                                                treeClosed &&
+                                                filesOnLeft &&
+                                                openTreeButton(PanelLeftOpen)}
+                                            <GripVertical
                                                 aria-hidden="true"
                                                 className="size-3.5 shrink-0 text-muted-foreground"
                                             />
-                                            <span className="min-w-8 truncate font-medium text-foreground">
-                                                {projectName}
-                                            </span>
-                                            {detail !== '' && (
-                                                <>
-                                                    <span
-                                                        aria-hidden="true"
-                                                        className="shrink-0 text-muted-foreground"
-                                                    >
-                                                        ·
-                                                    </span>
-                                                    <span className="min-w-0 shrink-[100] truncate text-muted-foreground">
-                                                        {detail}
-                                                    </span>
-                                                </>
-                                            )}
-                                        </span>
-                                        {isTopRight &&
-                                            treeClosed &&
-                                            !filesOnLeft &&
-                                            openTreeButton(PanelRightOpen)}
-                                        <span className="flex items-center gap-0.5">
-                                            <ChatHeaderActions
-                                                onOpenInVscode={() =>
-                                                    onOpenInVscode?.(
-                                                        member.workspace,
-                                                    )
-                                                }
-                                                railOpen={
-                                                    railConversation ===
-                                                    member.conversation
-                                                }
-                                                contextUsage={
-                                                    contexts[
-                                                        member.conversation
-                                                    ] ?? null
-                                                }
-                                                onToggleRail={
-                                                    isTab
-                                                        ? undefined
-                                                        : () =>
-                                                              toggleRailOf(
-                                                                  member.conversation,
-                                                              )
-                                                }
-                                            />
-                                        </span>
-                                        <Button
-                                            type="button"
-                                            variant="ghost"
-                                            size="icon-sm"
-                                            aria-label={t(
-                                                'chat_split.close_pane',
-                                            )}
-                                            title={t('chat_split.close_pane')}
-                                            onClick={() =>
-                                                onClosePane(member.conversation)
-                                            }
-                                            className="shrink-0 text-muted-foreground hover:text-foreground"
-                                        >
-                                            <X aria-hidden="true" />
-                                        </Button>
-                                    </div>
-                                    {isTab ? (
-                                        <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background">
-                                            {renderTabPane(member)}
-                                        </div>
-                                    ) : (
-                                        <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background">
-                                            <ChatPanel
-                                                root={member.workspace}
-                                                onOpenTerminal={onNewTerminal}
-                                                onReplaceChat={() =>
-                                                    onReplaceChat(member)
-                                                }
-                                                onOpenChanges={
-                                                    codeDetachedRoots.includes(
-                                                        member.workspace,
-                                                    )
-                                                        ? undefined
-                                                        : onOpenChanges
-                                                }
-                                                projects={projects}
-                                                fill
-                                                showHeader={false}
-                                                onSelectionChange={(
-                                                    selection,
-                                                ) => {
-                                                    setChatSelections(
-                                                        (current) => ({
-                                                            ...current,
-                                                            [member.conversation]:
-                                                                selection,
-                                                        }),
-                                                    );
-                                                    setChatSelection(
-                                                        member.workspace,
-                                                        member.conversation,
-                                                        selection.cli,
-                                                        selection.model,
-                                                    );
-                                                }}
-                                                onTooNarrow={ignore}
-                                                attachFile={
-                                                    attach?.conversation ===
-                                                    member.conversation
-                                                        ? attach
-                                                        : null
-                                                }
-                                                viewSubagent={null}
-                                                onLeaveSubagent={ignore}
-                                                collapsed={false}
-                                                newChat={0}
-                                                openConversation={
-                                                    opened.get(
-                                                        member.conversation,
-                                                    ) ?? null
-                                                }
-                                                onConversation={ignore}
-                                                onChanged={() => {
-                                                    onChanged(member.workspace);
-                                                    setRailRefresh(
-                                                        (count) => count + 1,
-                                                    );
-                                                }}
-                                                onSubagents={ignore}
-                                                onContext={(usage) =>
-                                                    setContexts((current) => ({
-                                                        ...current,
-                                                        [member.conversation]:
-                                                            usage,
-                                                    }))
-                                                }
-                                                onOpenRail={() =>
-                                                    toggleRailOf(
-                                                        member.conversation,
-                                                    )
-                                                }
-                                                popup={
-                                                    railConversation ===
-                                                    member.conversation ? (
-                                                        <RailPopup
-                                                            onClose={closeRail}
+                                            <span
+                                                data-testid="chat-split-pane-title"
+                                                title={`${member.workspace}${detail === '' ? '' : ` · ${detail}`} · ${t('chat_split.drag_pane')}`}
+                                                className="flex min-w-0 flex-1 items-center gap-1 text-xs"
+                                            >
+                                                <Folder
+                                                    aria-hidden="true"
+                                                    className="size-3.5 shrink-0 text-muted-foreground"
+                                                />
+                                                <span className="min-w-8 truncate font-medium text-foreground">
+                                                    {projectName}
+                                                </span>
+                                                {detail !== '' && (
+                                                    <>
+                                                        <span
+                                                            aria-hidden="true"
+                                                            className="shrink-0 text-muted-foreground"
                                                         >
-                                                            <SessionRail
-                                                                root={
-                                                                    member.workspace
-                                                                }
-                                                                projectName={
-                                                                    projectName
-                                                                }
-                                                                conversation={
-                                                                    member.conversation
-                                                                }
-                                                                context={
-                                                                    contexts[
-                                                                        member
-                                                                            .conversation
-                                                                    ] ?? null
-                                                                }
-                                                                refreshKey={
-                                                                    railRefresh
-                                                                }
-                                                                placementMenu={
-                                                                    null
-                                                                }
-                                                                onOpenSettings={() =>
-                                                                    onOpenSettings?.()
-                                                                }
-                                                                onOpenFile={(
-                                                                    path,
-                                                                ) =>
-                                                                    setOpenRequest(
-                                                                        (
-                                                                            current,
-                                                                        ) => ({
-                                                                            repo: `local:${member.workspace}`,
-                                                                            path,
-                                                                            id:
-                                                                                (current?.id ??
-                                                                                    0) +
-                                                                                1,
-                                                                        }),
-                                                                    )
-                                                                }
-                                                                onClearContext={
-                                                                    closeRail
-                                                                }
+                                                            ·
+                                                        </span>
+                                                        <span className="min-w-0 shrink-[100] truncate text-muted-foreground">
+                                                            {detail}
+                                                        </span>
+                                                    </>
+                                                )}
+                                            </span>
+                                            {isTopRight &&
+                                                treeClosed &&
+                                                !filesOnLeft &&
+                                                openTreeButton(PanelRightOpen)}
+                                            <span className="flex items-center gap-0.5">
+                                                <ChatHeaderActions
+                                                    onOpenInVscode={() =>
+                                                        onOpenInVscode?.(
+                                                            member.workspace,
+                                                        )
+                                                    }
+                                                    railOpen={
+                                                        railConversation ===
+                                                        member.conversation
+                                                    }
+                                                    contextUsage={
+                                                        contexts[
+                                                            member.conversation
+                                                        ] ?? null
+                                                    }
+                                                    onToggleRail={
+                                                        isTab
+                                                            ? undefined
+                                                            : () =>
+                                                                  toggleRailOf(
+                                                                      member.conversation,
+                                                                  )
+                                                    }
+                                                />
+                                            </span>
+                                            <Button
+                                                type="button"
+                                                variant="ghost"
+                                                size="icon-sm"
+                                                aria-label={t(
+                                                    'chat_split.close_pane',
+                                                )}
+                                                title={t(
+                                                    'chat_split.close_pane',
+                                                )}
+                                                onClick={() =>
+                                                    onClosePane(
+                                                        member.conversation,
+                                                    )
+                                                }
+                                                className="shrink-0 text-muted-foreground hover:text-foreground"
+                                            >
+                                                <X aria-hidden="true" />
+                                            </Button>
+                                        </div>
+                                        {isTab ? (
+                                            <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background">
+                                                {renderTabPane(member)}
+                                            </div>
+                                        ) : (
+                                            <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background">
+                                                <ChatPanel
+                                                    root={member.workspace}
+                                                    onOpenTerminal={
+                                                        onNewTerminal
+                                                    }
+                                                    onReplaceChat={() =>
+                                                        onReplaceChat(member)
+                                                    }
+                                                    onOpenChanges={
+                                                        codeDetachedRoots.includes(
+                                                            member.workspace,
+                                                        )
+                                                            ? undefined
+                                                            : onOpenChanges
+                                                    }
+                                                    projects={projects}
+                                                    fill
+                                                    showHeader={false}
+                                                    onSelectionChange={(
+                                                        selection,
+                                                    ) => {
+                                                        setChatSelections(
+                                                            (current) => ({
+                                                                ...current,
+                                                                [member.conversation]:
+                                                                    selection,
+                                                            }),
+                                                        );
+                                                        setChatSelection(
+                                                            member.workspace,
+                                                            member.conversation,
+                                                            selection.cli,
+                                                            selection.model,
+                                                        );
+                                                    }}
+                                                    onTooNarrow={ignore}
+                                                    attachFile={
+                                                        attach?.conversation ===
+                                                        member.conversation
+                                                            ? attach
+                                                            : null
+                                                    }
+                                                    viewSubagent={null}
+                                                    onLeaveSubagent={ignore}
+                                                    collapsed={false}
+                                                    newChat={0}
+                                                    openConversation={
+                                                        opened.get(
+                                                            member.conversation,
+                                                        ) ?? null
+                                                    }
+                                                    onConversation={ignore}
+                                                    onChanged={() => {
+                                                        onChanged(
+                                                            member.workspace,
+                                                        );
+                                                        setRailRefresh(
+                                                            (count) =>
+                                                                count + 1,
+                                                        );
+                                                    }}
+                                                    onSubagents={ignore}
+                                                    onContext={(usage) =>
+                                                        setContexts(
+                                                            (current) => ({
+                                                                ...current,
+                                                                [member.conversation]:
+                                                                    usage,
+                                                            }),
+                                                        )
+                                                    }
+                                                    onOpenRail={() =>
+                                                        toggleRailOf(
+                                                            member.conversation,
+                                                        )
+                                                    }
+                                                    popup={
+                                                        railConversation ===
+                                                        member.conversation ? (
+                                                            <RailPopup
                                                                 onClose={
                                                                     closeRail
                                                                 }
-                                                            />
-                                                        </RailPopup>
-                                                    ) : null
-                                                }
-                                            />
-                                        </div>
-                                    )}
-                                </section>
-                            );
-                        })}
-                        <SplitGutters
-                            panes={members}
-                            tracks={tracks}
-                            onChange={changeTracks}
-                        />
+                                                            >
+                                                                <SessionRail
+                                                                    root={
+                                                                        member.workspace
+                                                                    }
+                                                                    projectName={
+                                                                        projectName
+                                                                    }
+                                                                    conversation={
+                                                                        member.conversation
+                                                                    }
+                                                                    context={
+                                                                        contexts[
+                                                                            member
+                                                                                .conversation
+                                                                        ] ??
+                                                                        null
+                                                                    }
+                                                                    refreshKey={
+                                                                        railRefresh
+                                                                    }
+                                                                    placementMenu={
+                                                                        null
+                                                                    }
+                                                                    onOpenSettings={() =>
+                                                                        onOpenSettings?.()
+                                                                    }
+                                                                    onOpenFile={(
+                                                                        path,
+                                                                    ) => {
+                                                                        setFilesClosed(
+                                                                            false,
+                                                                        );
+                                                                        setOpenRequest(
+                                                                            (
+                                                                                current,
+                                                                            ) => ({
+                                                                                repo: `local:${member.workspace}`,
+                                                                                path,
+                                                                                id:
+                                                                                    (current?.id ??
+                                                                                        0) +
+                                                                                    1,
+                                                                            }),
+                                                                        );
+                                                                    }}
+                                                                    onClearContext={
+                                                                        closeRail
+                                                                    }
+                                                                    onClose={
+                                                                        closeRail
+                                                                    }
+                                                                />
+                                                            </RailPopup>
+                                                        ) : null
+                                                    }
+                                                />
+                                            </div>
+                                        )}
+                                    </section>
+                                );
+                            })}
+                            <SplitGutters
+                                panes={members}
+                                tracks={tracks}
+                                onChange={changeTracks}
+                            />
+                        </div>
                     </SplitDropTarget>
                 </div>
                 {picked !== undefined && (
@@ -867,7 +899,7 @@ export function ChatGrid({
                         }
                         className={cn(
                             'flex min-h-0 min-w-0',
-                            allDetached && 'hidden',
+                            (allDetached || isKeptClosed) && 'hidden',
                             editorVisible
                                 ? cn(
                                       'absolute inset-y-0 z-20 max-w-full bg-background shadow-lg',

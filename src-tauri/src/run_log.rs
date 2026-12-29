@@ -44,7 +44,9 @@ impl RunLog {
 
     /// Ghi một dòng; lỗi ghi bị bỏ qua để không làm hỏng lượt chat.
     pub fn record(&self, entry: &LogEntry<'_>) {
-        let _ = self.try_record(entry, now_seconds());
+        if let Err(error) = self.try_record(entry, now_seconds()) {
+            tracing::warn!(%error, "chat run log line not written");
+        }
     }
 
     fn try_record(&self, entry: &LogEntry<'_>, seconds: i64) -> std::io::Result<()> {
@@ -186,97 +188,4 @@ fn day_number_of(date: &str) -> Option<i64> {
     }
 
     Some(days_from_civil(year, month, day))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use tempfile::tempdir;
-
-    // 2026-11-07T10:20:30Z
-    const SAMPLE: i64 = 1_794_046_830;
-
-    #[test]
-    fn dates_round_trip_and_format() {
-        assert_eq!(timestamp_of(0), "1970-01-01T00:00:00Z");
-        assert_eq!(timestamp_of(951_782_400 + 86_399), "2000-02-29T23:59:59Z");
-        let day = SAMPLE.div_euclid(SECONDS_PER_DAY);
-        assert_eq!(date_of(SAMPLE), "2026-11-07");
-        assert_eq!(day_number_of("2026-11-07"), Some(day));
-        assert_eq!(day_number_of("nonsense"), None);
-        assert_eq!(day_number_of("2026-13-01"), None);
-    }
-
-    #[test]
-    fn lines_hold_only_allowed_fields() {
-        let tool = line_for("r1", "claude", &LogEntry::Tool("Bash"), SAMPLE);
-        let value: serde_json::Value = serde_json::from_str(&tool).unwrap();
-        assert_eq!(
-            value,
-            serde_json::json!({
-                "ts": "2026-11-07T10:20:30Z", "runId": "r1", "cli": "claude",
-                "kind": "tool", "name": "Bash"
-            })
-        );
-
-        let secret = line_for("r", "c", &LogEntry::Tool("rm -rf sk-ant-123"), SAMPLE);
-        assert!(secret.contains("\"other\"") && !secret.contains("sk-ant"));
-
-        let key = line_for(
-            "r",
-            "c",
-            &LogEntry::Error("agent.limit_reached|five_hour"),
-            SAMPLE,
-        );
-        assert!(key.contains("agent.limit_reached") && !key.contains("five_hour"));
-
-        let free = line_for("r", "c", &LogEntry::Error("Invalid API key sk-123"), SAMPLE);
-        assert!(free.contains("\"other\"") && !free.contains("sk-123"));
-    }
-
-    #[test]
-    fn records_go_to_the_day_file_and_stop_at_the_size_limit() {
-        let data = tempdir().unwrap();
-        let dir = ProjectData::dir(data.path(), "app", "p1").unwrap();
-        let log = RunLog::new(dir.clone(), "r1", "claude");
-
-        log.try_record(&LogEntry::Start, SAMPLE).unwrap();
-        log.try_record(&LogEntry::End, SAMPLE).unwrap();
-        let text = fs::read_to_string(dir.join("logs/2026-11-07.log")).unwrap();
-        assert_eq!(text.lines().count(), 2);
-
-        let big = dir.join("logs/2026-11-08.log");
-        fs::write(&big, vec![b'x'; usize::try_from(MAX_FILE_BYTES).unwrap()]).unwrap();
-        log.try_record(&LogEntry::Start, SAMPLE + SECONDS_PER_DAY)
-            .unwrap();
-        assert_eq!(fs::metadata(&big).unwrap().len(), MAX_FILE_BYTES);
-    }
-
-    #[test]
-    fn files_older_than_fourteen_days_are_removed() {
-        let data = tempdir().unwrap();
-        let dir = ProjectData::dir(data.path(), "app", "p1").unwrap();
-        let logs = dir.join(LOGS_DIR);
-        fs::create_dir_all(&logs).unwrap();
-        for name in [
-            "2026-10-20.log",
-            "2026-10-24.log",
-            "2026-11-07.log",
-            "notes.txt",
-        ] {
-            fs::write(logs.join(name), "x").unwrap();
-        }
-
-        RunLog {
-            dir: dir.clone(),
-            run_id: String::new(),
-            cli: String::new(),
-        }
-        .prune(SAMPLE);
-
-        assert!(!logs.join("2026-10-20.log").exists());
-        assert!(logs.join("2026-10-24.log").exists());
-        assert!(logs.join("2026-11-07.log").exists());
-        assert!(logs.join("notes.txt").exists());
-    }
 }

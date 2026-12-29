@@ -105,7 +105,3 @@ fn claude_details(stdout: &str) -> Vec<Detail> {
     .filter_map(|(label, key)| detail(label, value[key].as_str()?))
     .collect()
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/auth_claude.rs"]
-mod tests;

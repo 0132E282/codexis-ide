@@ -605,7 +605,11 @@ export function CodeViewer({
     const fileActions: FileActions = useMemo(
         () => ({
             copy: (path) => {
-                void copyPath(path);
+                void copyPath(
+                    localRoot === null
+                        ? path
+                        : `${localRoot.replace(/\/+$/, '')}/${path}`,
+                );
             },
             copyName: (path) => {
                 void copyPath(path.split('/').pop() ?? path);

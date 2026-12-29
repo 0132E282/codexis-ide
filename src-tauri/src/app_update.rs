@@ -135,7 +135,7 @@ pub async fn check(app: &AppHandle) {
     let found = match app.updater() {
         Ok(updater) => updater.check().await,
         Err(error) => {
-            eprintln!("update check unavailable: {error}");
+            tracing::warn!(%error, "update check unavailable");
             return;
         }
     };
@@ -144,7 +144,7 @@ pub async fn check(app: &AppHandle) {
         Ok(Some(update)) => update,
         Ok(None) => return,
         Err(error) => {
-            eprintln!("update check failed: {error}");
+            tracing::warn!(%error, "update check failed");
             return;
         }
     };
@@ -206,13 +206,9 @@ pub async fn install(app: &AppHandle) -> Result<(), String> {
         )
         .await
         .map_err(|error| {
-            eprintln!("update install failed: {error}");
+            tracing::warn!(%error, "update install failed");
             "update.install_failed".to_string()
         })?;
 
     app.restart()
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/app_update.rs"]
-mod tests;

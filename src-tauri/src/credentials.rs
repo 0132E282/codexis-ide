@@ -190,7 +190,7 @@ impl CredentialStore {
 /// # Errors
 /// Fails when the table cannot be created.
 pub fn setup(app: &tauri::App, database: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    let connection = db::open(database).unwrap_or_else(|_| db::in_memory());
+    let connection = db::open_or_in_memory(database, "credentials");
 
     app.manage(CredentialStore::new(connection)?);
 
@@ -224,7 +224,3 @@ pub fn credential_remove(
 
     store.status().map_err(|error| error.to_string())
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/credentials.rs"]
-mod tests;

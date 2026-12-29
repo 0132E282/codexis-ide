@@ -58,9 +58,7 @@ function restorePanes(saved: SavedPane[]): GridMember[] {
             : [];
     });
 
-    return panes.length === saved.length
-        ? panes
-        : layOutEvenly(readingOrder(panes));
+    return layOutEvenly(readingOrder(panes));
 }
 
 function serializePanes(panes: GridMember[]): SavedPane[] {

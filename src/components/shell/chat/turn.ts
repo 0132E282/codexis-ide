@@ -78,7 +78,9 @@ export function splitPrompt(prompt: string) {
         } else {
             const base = path.split('/').pop() ?? path;
 
-            files.push({ path, name: base.replace(SAVED_PREFIX, '') });
+            if (!files.some((file) => file.path === path)) {
+                files.push({ path, name: base.replace(SAVED_PREFIX, '') });
+            }
         }
     }
 

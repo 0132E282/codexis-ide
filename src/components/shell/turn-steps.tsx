@@ -14,8 +14,14 @@ import {
     NotebookPen,
     Search,
     Terminal,
+    User,
     Wrench,
 } from 'lucide-react';
+import {
+    ElapsedTime,
+    StatusDot,
+} from '@/components/shell/chat/subagent-status';
+import { UserMessage } from '@/components/shell/chat/user-message';
 import type { LucideIcon } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -215,13 +221,83 @@ function SpeakerLabel({ cli }: { cli: AgentCli }) {
     );
 }
 
+function SubagentCard({
+    step,
+    agent,
+    steps,
+    choices,
+}: {
+    step: ToolStep;
+    agent: NonNullable<ToolStep['agent']>;
+    steps: Step[] | undefined;
+    choices: ChoiceHandlers;
+}) {
+    const [isOpen, setIsOpen] = useState(false);
+    const isRunning = agent.endedAt === undefined;
+    const hasCall = step.input !== '' || step.output !== null;
+
+    return (
+        <div className="min-w-0 space-y-2">
+            <button
+                type="button"
+                aria-expanded={isOpen}
+                onClick={() => setIsOpen((open) => !open)}
+                className="w-full min-w-0 rounded-md border bg-card px-3 py-2 text-left hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            >
+                <span className="flex items-center gap-2 text-sm font-medium">
+                    <StatusDot isRunning={isRunning} />
+                    <span className="truncate">
+                        {step.description || step.name}
+                    </span>
+                    <span className="sr-only">
+                        {t(
+                            isRunning
+                                ? 'background_tasks.running'
+                                : 'background_tasks.done',
+                        )}
+                    </span>
+                </span>
+                <span className="block pl-4 text-xs text-muted-foreground">
+                    <ElapsedTime
+                        startedAt={agent.startedAt}
+                        endedAt={agent.endedAt}
+                    />
+                </span>
+            </button>
+            {isOpen && (
+                <div className="min-w-0 border-l pl-3">
+                    {steps !== undefined && steps.length > 0 ? (
+                        <TurnSteps
+                            steps={steps}
+                            running={isRunning}
+                            choices={choices}
+                        />
+                    ) : hasCall ? (
+                        <ToolView step={step} />
+                    ) : (
+                        <p className="text-sm text-muted-foreground">
+                            {t(
+                                isRunning
+                                    ? 'subagent_view.sub_agent_is_starting'
+                                    : 'subagent_view.this_sub_agent_recorded',
+                            )}
+                        </p>
+                    )}
+                </div>
+            )}
+        </div>
+    );
+}
+
 function StepMarker({ step }: { step: Step }) {
     const Icon =
         step.kind === 'speaker'
             ? CLI_ICONS[step.cli]
             : step.kind === 'text'
               ? MessageSquare
-              : (TOOL_ICONS[step.name.toLowerCase()] ?? Wrench);
+              : step.kind === 'user'
+                ? User
+                : (TOOL_ICONS[step.name.toLowerCase()] ?? Wrench);
     const className =
         step.kind === 'tool'
             ? TOOL_STATUS_ICON_CLASS[step.status]
@@ -341,7 +417,10 @@ export const TurnSteps = memo(function TurnSteps({
     choices,
     projectName = '',
     waitingSubagentCount = 0,
+    sub,
 }: {
+    /** What each running sub-agent has done so far, by the id of its card. */
+    sub?: Record<string, Step[]>;
     steps: Step[];
     running: boolean;
     changed?: ChangedFile[];
@@ -387,6 +466,8 @@ export const TurnSteps = memo(function TurnSteps({
                                 <StepMarker step={step} />
                                 {step.kind === 'speaker' ? (
                                     <SpeakerLabel cli={step.cli} />
+                                ) : step.kind === 'user' ? (
+                                    <UserMessage prompt={step.text} />
                                 ) : step.kind === 'text' ? (
                                     <div className="flex min-w-0 items-start gap-2">
                                         <div className="min-w-0 break-words [overflow-wrap:anywhere]">
@@ -402,6 +483,13 @@ export const TurnSteps = memo(function TurnSteps({
                                             />
                                         </div>
                                     </div>
+                                ) : step.agent !== undefined ? (
+                                    <SubagentCard
+                                        step={step}
+                                        agent={step.agent}
+                                        steps={sub?.[step.id]}
+                                        choices={choices}
+                                    />
                                 ) : (
                                     <ToolView step={step} />
                                 )}

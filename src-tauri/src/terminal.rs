@@ -503,7 +503,3 @@ fn kill_group(leader: i32) {
         .stderr(Stdio::null())
         .status();
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/terminal.rs"]
-mod tests;

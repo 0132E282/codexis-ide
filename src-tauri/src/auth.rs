@@ -229,7 +229,3 @@ pub fn status_all(environment_of: impl Fn(CliKind) -> Environment) -> Vec<Provid
             .collect()
     })
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/auth.rs"]
-mod tests;

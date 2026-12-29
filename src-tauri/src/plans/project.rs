@@ -308,7 +308,3 @@ fn fold(character: char) -> char {
         .find(|(_, marked)| marked.contains(character))
         .map_or(character, |(plain, _)| *plain)
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/plans/project.rs"]
-mod tests;

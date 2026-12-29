@@ -79,6 +79,7 @@ const DRAFT_SECTIONS: SettingsTab[] = [
     'files',
     'terminal',
     'version_control',
+    'mcp',
 ];
 
 const SECTIONS: SettingsSection[] = [
@@ -114,6 +115,12 @@ const SECTIONS: SettingsSection[] = [
                 label: 'advanced_tab.default_cli',
                 hint: 'advanced_tab.default_cli_hint',
                 searchTerms: ['default cli', 'claude', 'codex', 'cli mặc định'],
+            },
+            {
+                targetId: 'settings-limit-fallback',
+                label: 'limit_fallback.setting',
+                hint: 'limit_fallback.setting_hint',
+                searchTerms: ['fallback', 'limit', 'codex', 'hết hạn mức'],
             },
         ],
         icon: MessagesSquare,
@@ -398,6 +405,20 @@ const SECTIONS: SettingsSection[] = [
         description: 'settings_dialog.mcp_description',
         group: 'ai',
         searchTerms: ['mcp', 'server', 'tools', 'máy chủ', 'công cụ'],
+        fields: [
+            {
+                targetId: 'settings-claude-playwright-mcp',
+                label: 'mcp_tab.claude_playwright',
+                hint: 'mcp_tab.claude_playwright_hint',
+                searchTerms: ['playwright', 'browser', 'claude', 'trình duyệt'],
+            },
+            {
+                targetId: 'settings-claude-ide-mcp',
+                label: 'mcp_tab.claude_ide',
+                hint: 'mcp_tab.claude_ide_hint',
+                searchTerms: ['ide', 'git', 'claude', 'dự án'],
+            },
+        ],
         icon: Plug,
     },
     {
@@ -955,7 +976,7 @@ export function SettingsPage({
                                 value="mcp"
                                 className={TAB_CONTENT_CLASS}
                             >
-                                <McpTab />
+                                <McpTab settings={draft} onChange={setDraft} />
                             </TabsContent>
                             <TabsContent
                                 value="rules"

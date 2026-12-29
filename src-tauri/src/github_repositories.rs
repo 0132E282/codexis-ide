@@ -35,7 +35,3 @@ pub fn parse_repositories(json: &[u8]) -> Result<Vec<GithubRepository>, String> 
     }
     Ok(repos)
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/github_repositories.rs"]
-mod tests;

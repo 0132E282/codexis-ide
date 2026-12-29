@@ -15,11 +15,11 @@ import {
 } from '@/components/ui/trace';
 import type { ChoiceHandlers } from '@/components/ai-chat/choice-card';
 import { MarkdownContent } from '@/components/ai-chat/markdown-content';
-import { AttachmentView } from '@/components/shell/chat/attachment-view';
+import { isHandoverTurn } from '@/components/shell/chat/limit-fallback';
+import { UserMessage } from '@/components/shell/chat/user-message';
 import {
     isDuplicateLimitAnswer,
     isLimitError,
-    splitPrompt,
     turnStartedAt,
 } from '@/components/shell/chat/turn';
 import type { PermissionRequest, Turn } from '@/components/shell/chat/turn';
@@ -91,20 +91,6 @@ function describeRequest(request: PermissionRequest): string {
     return typeof detail === 'string'
         ? detail.slice(0, MAX_REQUEST_CHARACTERS)
         : JSON.stringify(input).slice(0, MAX_REQUEST_CHARACTERS);
-}
-
-function HighlightedText({ text }: { text: string }) {
-    return text
-        .split(/((?:^|(?<=\s))\/[\w:-]+(?=\s|$))/g)
-        .map((piece, index) =>
-            index % 2 === 1 ? (
-                <span key={index} className="font-medium text-primary">
-                    {piece}
-                </span>
-            ) : (
-                piece
-            ),
-        );
 }
 
 function AccountPicker({
@@ -217,6 +203,7 @@ export const TurnView = memo(function TurnView({
     onPermission,
     projectName,
     waitingSubagentCount = 0,
+    pendingPrompts,
 }: {
     turn: Turn;
     onSwitchAccount: (turn: Turn, account: number) => void;
@@ -232,6 +219,7 @@ export const TurnView = memo(function TurnView({
     choicesInPopup?: boolean;
     projectName: string;
     waitingSubagentCount?: number;
+    pendingPrompts?: string[];
 }) {
     const choices: ChoiceHandlers = useMemo(
         () => ({
@@ -244,7 +232,6 @@ export const TurnView = memo(function TurnView({
     );
     const typed = useTypewriter(turn.answer, turn.restored !== true);
     const language = useLanguage();
-    const { text, files } = splitPrompt(turn.prompt);
     const waiting = turn.permissions?.[0];
     const hitLimit = isLimitError(turn.error ?? '');
     // * The CLI reports a limit twice (as answer and as error).
@@ -272,31 +259,20 @@ export const TurnView = memo(function TurnView({
 
     return (
         <div className="min-w-0 space-y-3">
-            <div className="ml-auto flex w-fit max-w-[85%] min-w-0 flex-col items-end gap-2">
-                {files.length > 0 && (
-                    <ul className="flex flex-wrap justify-end gap-2">
-                        {files.map((file) => (
-                            <li key={file.path}>
-                                <AttachmentView
-                                    path={file.path}
-                                    name={file.name}
-                                />
-                            </li>
-                        ))}
-                    </ul>
-                )}
-                {text !== '' && (
-                    <div className="flex min-w-0 items-start gap-2">
-                        <p className="max-h-80 min-w-0 overflow-x-hidden overflow-y-auto rounded-2xl bg-muted px-4 py-2.5 whitespace-pre-wrap [overflow-wrap:anywhere]">
-                            <HighlightedText text={text} />
-                        </p>
-                    </div>
-                )}
-            </div>
+            <UserMessage prompt={turn.prompt} />
+            {isHandoverTurn(turn) && (
+                <p
+                    role="status"
+                    className="rounded-lg border bg-muted/40 px-3 py-2 text-sm"
+                >
+                    {t('limit_fallback.notice')}
+                </p>
+            )}
             {answerIsLimit ? null : turn.steps !== undefined &&
               turn.steps.length > 0 ? (
                 <TurnSteps
                     steps={turn.steps}
+                    sub={turn.sub}
                     running={turn.running}
                     changed={turn.changed}
                     choices={choices}
@@ -386,6 +362,18 @@ export const TurnView = memo(function TurnView({
             )}
             {interactive && hitLimit && (
                 <AccountPicker turn={turn} onSwitchAccount={onSwitchAccount} />
+            )}
+            {pendingPrompts !== undefined && pendingPrompts.length > 0 && (
+                <div role="status" className="space-y-2">
+                    {pendingPrompts.map((prompt, index) => (
+                        <UserMessage key={index} prompt={prompt} />
+                    ))}
+                    <p className="text-right text-xs text-muted-foreground">
+                        {t('chat_panel.waiting_title', {
+                            count: pendingPrompts.length,
+                        })}
+                    </p>
+                </div>
             )}
         </div>
     );

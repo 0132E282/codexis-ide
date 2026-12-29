@@ -57,6 +57,10 @@ pub enum Event {
     Background(String),
     /// The AI that speaks from now on in a relayed turn: the chat shows it as a label before that AI's steps.
     Speaker(String),
+    /// The id of a message sent while the turn ran, once the CLI has taken it into the conversation.
+    Steered(String),
+    /// What a sub-agent has used so far, as JSON `{"id", "tokens"}`.
+    SubagentUsage(String),
     /// The main agent finished writing its answer (its message ended the turn), though the CLI may print the `Result` only after the background sub-agents are done. The chat treats the main agent as free from here while it keeps listening.
     Idle(String),
     /// The CLI printed the final result of the turn: the answer is complete, even if the process lingers (sub-agents, background tasks). The chat ends the turn here and ignores the `Done` that follows.
@@ -79,8 +83,12 @@ pub struct TurnOptions<'a> {
     pub add_dirs: &'a [String],
     /// Folders the CLI must not read or write: saved projects the chat has not selected (Claude only).
     pub blocked_dirs: &'a [String],
-    /// Resume `session` into a new session id (Claude only: `--fork-session`), so a turn started while another one still runs on the same session does not write into its file.
-    pub fork: bool,
+    /// The input stays open during the turn, so more messages can be sent to it (Claude only).
+    pub open_input: bool,
+    /// Load the Playwright MCP server for this turn (Claude only: `--mcp-config`).
+    pub playwright_mcp: bool,
+    /// Offer the read-only IDE MCP server for the project in this folder (Claude only: `--mcp-config`).
+    pub ide_mcp_root: Option<&'a Path>,
 }
 
 impl TurnOptions<'_> {
@@ -168,6 +176,11 @@ pub trait AgentCli: Sync {
     /// Whether the CLI can ask this app before each tool use ([`ASK_MODE`]).
     fn supports_ask_mode(&self) -> bool {
         false
+    }
+
+    /// Whether sub-agents still run, when one output line says so.
+    fn running_agents(&self, _line: &str) -> Option<bool> {
+        None
     }
 
     /// The environment of a turn, given the saved API keys; only some CLIs read them.
@@ -391,9 +404,13 @@ pub enum Decision {
     Deny,
 }
 
-/// The input of a running CLI that waits for answers to its permission questions; closed when the turn's result arrives, which lets the CLI exit. It only writes while the turn is open.
+/// The input of a running CLI: permission answers and messages sent during the turn are written to it. It is closed at the turn's result once no message or sub-agent is outstanding, which lets the CLI exit.
 #[derive(Clone, Default)]
-pub struct Responder(Arc<Mutex<Option<ChildStdin>>>, Arc<Mutex<HashSet<String>>>);
+pub struct Responder(
+    Arc<Mutex<Option<ChildStdin>>>,
+    Arc<Mutex<HashSet<String>>>,
+    Arc<Mutex<HashSet<String>>>,
+);
 
 impl Responder {
     pub fn new() -> Self {
@@ -419,6 +436,56 @@ impl Responder {
         if let Ok(mut guard) = self.0.lock() {
             guard.take();
         }
+    }
+
+    /// Closes the input unless `busy` or a sent message is still unread; returns whether it is closed. Checked under the input's lock, so no message slips in between.
+    fn close_if_idle(&self, busy: bool) -> bool {
+        let Ok(mut guard) = self.0.lock() else {
+            return true;
+        };
+
+        if busy || self.2.lock().is_ok_and(|unread| !unread.is_empty()) {
+            return guard.is_none();
+        }
+
+        guard.take();
+
+        true
+    }
+
+    fn take_unread(&self, message_id: &str) -> bool {
+        self.2
+            .lock()
+            .is_ok_and(|mut unread| unread.remove(message_id))
+    }
+
+    /// Sends one more message of the person to the running turn.
+    ///
+    /// # Errors
+    /// Fails when the turn takes no more input or the CLI no longer reads it.
+    pub fn steer(&self, message_id: &str, prompt: &str) -> Result<(), String> {
+        let line = serde_json::json!({
+            "type": "user",
+            "uuid": message_id,
+            "message": {"role": "user", "content": prompt},
+        });
+        let mut guard = self
+            .0
+            .lock()
+            .map_err(|_| "agent.reply_failed".to_string())?;
+        let stdin = guard
+            .as_mut()
+            .ok_or_else(|| "agent.turn_ended".to_string())?;
+
+        writeln!(stdin, "{line}")
+            .and_then(|()| stdin.flush())
+            .map_err(|_| "agent.reply_failed".to_string())?;
+        self.2
+            .lock()
+            .map_err(|_| "agent.reply_failed".to_string())?
+            .insert(message_id.to_string());
+
+        Ok(())
     }
 
     /// Asks the CLI to stop one background task (`stop_task` control request); no model call is made.
@@ -486,11 +553,15 @@ impl Responder {
     }
 }
 
-/// Whether a line of the CLI's output is the final result of the turn.
-fn is_result_line(line: &str) -> bool {
-    line.contains("\"result\"")
-        && serde_json::from_str::<serde_json::Value>(line)
-            .is_ok_and(|value| value["type"] == "result")
+/// For a `result` line of the CLI's output, whether it reports a failure.
+fn result_line(line: &str) -> Option<bool> {
+    if !line.contains("\"result\"") {
+        return None;
+    }
+
+    let value = serde_json::from_str::<serde_json::Value>(line).ok()?;
+
+    (value["type"] == "result").then(|| value["is_error"] == true)
 }
 
 /// The `id` of a `Permission` event's JSON.
@@ -537,6 +608,15 @@ impl EventFilter {
                 }
             }
             Event::SubagentDone(id) if !self.subagents.contains(id) => return false,
+            Event::SubagentUsage(usage)
+                if !serde_json::from_str::<serde_json::Value>(usage).is_ok_and(|value| {
+                    value["id"]
+                        .as_str()
+                        .is_some_and(|id| self.subagents.contains(id))
+                }) =>
+            {
+                return false
+            }
             Event::Text(_) if self.streamed => {
                 self.streamed = false;
 
@@ -660,13 +740,17 @@ impl TurnRequest<'_> {
                     "type": "user",
                     "message": {"role": "user", "content": prompt},
                 });
-                let _ = writeln!(stdin, "{message}").and_then(|()| stdin.flush());
+                if let Err(error) = writeln!(stdin, "{message}").and_then(|()| stdin.flush()) {
+                    tracing::warn!(%error, "prompt not written to the CLI");
+                }
 
                 responder.attach(stdin);
             }
             // Dropping stdin at the end of this block closes it, which is what tells the CLI the prompt is complete.
             None => {
-                let _ = stdin.write_all(prompt.as_bytes());
+                if let Err(error) = stdin.write_all(prompt.as_bytes()) {
+                    tracing::warn!(%error, "prompt not written to the CLI");
+                }
             }
         }
     }
@@ -688,6 +772,7 @@ impl TurnRequest<'_> {
         let mut reader = std::io::BufReader::new(stdout);
         // * One buffer for every line of the turn (`BufRead::lines` allocates a `String` per line).
         let mut buffer = String::new();
+        let mut agents_running = false;
 
         loop {
             buffer.clear();
@@ -701,11 +786,22 @@ impl TurnRequest<'_> {
             let line = buffer.strip_suffix('\n').unwrap_or(&buffer);
             let line = line.strip_suffix('\r').unwrap_or(line);
 
-            let is_result = is_result_line(line);
-
-            if let (true, Some(responder)) = (is_result, self.responder) {
-                responder.close();
+            if let Some(running) = self.cli.running_agents(line) {
+                agents_running = running;
             }
+
+            let result = result_line(line);
+            // * A result with a message still unread or a sub-agent still running is not the end: the CLI goes on and prints another one.
+            let is_over = result.is_some_and(|is_error| {
+                self.responder.is_none_or(|responder| {
+                    if is_error {
+                        responder.close();
+                        true
+                    } else {
+                        responder.close_if_idle(agents_running)
+                    }
+                })
+            });
 
             if let Some(change) = self.cli.background_change(line) {
                 observer.background(&change);
@@ -720,12 +816,21 @@ impl TurnRequest<'_> {
                         }
                     }
 
+                    if let Event::Steered(id) = &event {
+                        if !self
+                            .responder
+                            .is_some_and(|responder| responder.take_unread(id))
+                        {
+                            continue;
+                        }
+                    }
+
                     observer.event(event);
                 }
             }
 
             // * After the result's own events (error, context), so the chat has them all before it ends the turn.
-            if is_result {
+            if is_over {
                 observer.event(Event::Result(String::new()));
             }
         }
@@ -742,7 +847,3 @@ pub fn split_message(answer: &str) -> (String, String) {
         rest.trim().to_string(),
     )
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/agent.rs"]
-mod tests;

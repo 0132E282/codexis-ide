@@ -8,6 +8,7 @@ import {
     useState,
 } from 'react';
 import { useLocalChanges } from '@/components/ai-chat/local-changes';
+import { useLiveRefresh } from '@/hooks/use-live-refresh';
 import { api } from '@/lib/api';
 import { ide } from '@/lib/ide';
 import { cachedRequest, forgetRequest } from '@/lib/ai-chat-cache';
@@ -154,74 +155,53 @@ export function useFileTree({
 
     // * Local trees follow the disk: files made, deleted or moved outside the app (agent, terminal, git) show up without a click.
     // * Silent: no loading state, open folders stay open, and nothing is set when the paths did not change.
-    const isRefreshingRef = useRef(false);
+    const generationRef = useRef(0);
 
-    useEffect(() => {
-        if (!localRoot) {
+    useEffect(
+        () => () => {
+            generationRef.current += 1;
+        },
+        [repo, branch, localRoot],
+    );
+
+    const refreshTree = useCallback(async () => {
+        const generation = generationRef.current;
+        const folders = openFolders();
+
+        forgetRequest(`tree.${repo}.${branch ?? ''}`);
+
+        const { merged, loaded } = await readTree(folders);
+        // * A folder was opened or closed while reading: this snapshot is stale, the next refresh takes it.
+        const current = openFolders();
+
+        if (
+            generation !== generationRef.current ||
+            current.length !== folders.length ||
+            current.some((folder, index) => folder !== folders[index])
+        ) {
             return;
         }
 
-        let cancelled = false;
-
-        const refresh = () => {
-            if (document.hidden || isRefreshingRef.current) {
-                return;
+        setPaths((previous) => {
+            if (
+                previous !== null &&
+                previous.length === merged.length &&
+                previous.every((path, index) => path === merged[index])
+            ) {
+                return previous;
             }
 
-            const folders = openFolders();
+            loadedRef.current = loaded;
 
-            isRefreshingRef.current = true;
-            forgetRequest(`tree.${repo}.${branch ?? ''}`);
-            readTree(folders)
-                .then(({ merged, loaded }) => {
-                    // * A folder was opened or closed while reading: this snapshot is stale, the next refresh takes it.
-                    const current = openFolders();
+            return merged;
+        });
+    }, [repo, branch, readTree, openFolders]);
 
-                    if (
-                        cancelled ||
-                        current.length !== folders.length ||
-                        current.some(
-                            (folder, index) => folder !== folders[index],
-                        )
-                    ) {
-                        return;
-                    }
-
-                    setPaths((previous) => {
-                        if (
-                            previous !== null &&
-                            previous.length === merged.length &&
-                            previous.every(
-                                (path, index) => path === merged[index],
-                            )
-                        ) {
-                            return previous;
-                        }
-
-                        loadedRef.current = loaded;
-
-                        return merged;
-                    });
-                })
-                .catch(() => undefined)
-                .finally(() => {
-                    isRefreshingRef.current = false;
-                });
-        };
-
-        const interval = window.setInterval(refresh, LIVE_REFRESH_MS);
-
-        document.addEventListener('visibilitychange', refresh);
-        window.addEventListener('focus', refresh);
-
-        return () => {
-            cancelled = true;
-            isRefreshingRef.current = false;
-            window.clearInterval(interval);
-            document.removeEventListener('visibilitychange', refresh);
-            window.removeEventListener('focus', refresh);
-        };
-    }, [repo, branch, localRoot, readTree, openFolders]);
+    useLiveRefresh({
+        root: localRoot,
+        refresh: refreshTree,
+        unwatchedPollMilliseconds: LIVE_REFRESH_MS,
+    });
 
     const changed = useMemo(
         () =>

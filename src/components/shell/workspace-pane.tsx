@@ -12,6 +12,7 @@ import { LocalBranchPopover } from '@/components/ai-chat/branch-popover';
 import { ChatHeaderActions } from '@/components/shell/chat-header-actions';
 import { ChatPanel } from '@/components/shell/chat-panel';
 import { OPEN_PROJECT_WINDOW_EVENT } from '@/lib/project-window';
+import { setFilesClosed } from '@/lib/files-closed';
 import { useStableCallback } from '@/components/shell/chat/use-stable-callback';
 import { DockLayout } from '@/components/shell/dock-layout';
 import { RailPopup } from '@/components/shell/rail-popup';
@@ -95,7 +96,6 @@ export function WorkspacePane({
     onShowTerminal,
     onOpenSettings,
     onOpenInVscode,
-    onSelectProject,
     onPatch,
     onRefreshConversations,
 }: {
@@ -113,7 +113,6 @@ export function WorkspacePane({
     onOpenSettings: () => void;
     onOpenPhone: () => void;
     onOpenInVscode: () => void;
-    onSelectProject: (root: string) => void;
     onPatch: (key: string, change: Partial<PaneState>) => void;
     onRefreshConversations: (root: string) => void;
 }) {
@@ -377,9 +376,10 @@ export function WorkspacePane({
                             widthBudget={workspaceWidth || undefined}
                             treeClosed={treeClosed}
                             onTreeClosedChange={setTreeClosed}
-                            onClosePanel={() =>
-                                onPatch(pane.key, { filesHidden: true })
-                            }
+                            onClosePanel={() => {
+                                setFilesClosed(true);
+                                onPatch(pane.key, { filesHidden: true });
+                            }}
                             onOpenSeparateWindow={() =>
                                 window.dispatchEvent(
                                     new Event(OPEN_PROJECT_WINDOW_EVENT),
@@ -475,7 +475,6 @@ export function WorkspacePane({
                             }
                             acceptsRemote={active}
                             projects={projects}
-                            onSelectProject={onSelectProject}
                             onSelectionChange={setAiSelection}
                             fill
                             headerActions={

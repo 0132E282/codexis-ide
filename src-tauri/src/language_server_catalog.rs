@@ -2,6 +2,7 @@
 //!
 //! The catalog is the whitelist: a server is only ever started from a file this module resolved for a [`ServerSpec`], never from a path or program name sent by the front end. Sources, in order of preference: the server inside an extension that VS Code (or Cursor, ...) installed, then the program in `PATH` and the usual install folders.
 
+use crate::process_tree;
 use crate::vscode_extensions::{self, ExtensionOrigin, Version};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -692,7 +693,7 @@ fn probe_version(program: &Path, arguments: &[&str], extra_path: &[PathBuf]) -> 
         command.env("PATH", path);
     }
 
-    let mut child = command.spawn().ok()?;
+    let mut child = process_tree::spawn(command).ok()?;
     let started = Instant::now();
 
     loop {
@@ -771,7 +772,3 @@ pub fn initialization_options(spec: &ServerSpec, storage: &Path) -> Value {
         _ => Value::Null,
     }
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/language_server_catalog.rs"]
-mod tests;

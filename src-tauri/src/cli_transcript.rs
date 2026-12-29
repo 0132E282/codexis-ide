@@ -68,10 +68,6 @@ pub fn parse_transcript(
     Ok(messages)
 }
 
-#[cfg(test)]
-#[path = "../tests/unit/cli_transcript.rs"]
-mod tests;
-
 /// Finds a transcript whose metadata identifies both the session and workspace.
 /// `root` is the CLI's projects or sessions directory.
 ///

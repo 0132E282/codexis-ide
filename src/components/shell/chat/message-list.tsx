@@ -1,6 +1,7 @@
 import { forwardRef } from 'react';
 import logo from '@/assets/logo.png';
 import { SubagentView } from '@/components/shell/chat/subagent-view';
+import { isLimitError } from '@/components/shell/chat/turn';
 import type { PermissionRequest, Turn } from '@/components/shell/chat/turn';
 import { TurnView } from '@/components/shell/chat/turn-view';
 import { t } from '@/lib/i18n';
@@ -70,7 +71,13 @@ export const MessageList = forwardRef<
                                     interactive={
                                         index === turns.length - 1 &&
                                         !turn.running &&
-                                        waiting.length === 0
+                                        (waiting.length === 0 ||
+                                            isLimitError(turn.error ?? ''))
+                                    }
+                                    pendingPrompts={
+                                        index === turns.length - 1
+                                            ? waiting
+                                            : undefined
                                     }
                                     followUp={
                                         turns[index + 1]?.prompt ??

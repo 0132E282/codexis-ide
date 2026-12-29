@@ -81,6 +81,14 @@ export const shellSettingsVietnamese: Record<string, string> = {
     'ide_settings.could_not_process_the': 'Không xử lý được ảnh.',
     'ide_settings.the_file_is_not': 'Tệp không phải ảnh.',
     'mcp_tab.command_url': 'Lệnh / URL',
+    'mcp_tab.claude_playwright': 'Playwright cho chat Claude',
+    'mcp_tab.claude_playwright_off': 'Tắt',
+    'mcp_tab.claude_playwright_on': 'Bật',
+    'mcp_tab.claude_playwright_hint':
+        'Cho phép chat Claude điều khiển trình duyệt qua Playwright MCP (chạy bằng npx). Áp dụng từ tin nhắn kế tiếp.',
+    'mcp_tab.claude_ide': 'Thông tin dự án cho chat Claude',
+    'mcp_tab.claude_ide_hint':
+        'Cho phép chat Claude đọc tên, thư mục, nhánh git và danh sách tệp thay đổi của dự án đang mở qua MCP của IDE (chỉ đọc). Áp dụng từ tin nhắn kế tiếp.',
     'mcp_tab.no_mcp_servers_configured':
         'Chưa có MCP server nào được cấu hình.',
     'rules_tab.beginning_of_content': 'Nội dung đầu',

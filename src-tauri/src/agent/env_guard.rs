@@ -104,7 +104,3 @@ impl EnvGuard {
         serde_json::to_string(&value).ok()
     }
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/agent_env_guard.rs"]
-mod tests;

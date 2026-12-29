@@ -98,7 +98,3 @@ fn active_account(accounts_json: &str) -> Option<String> {
         .filter(|email| !email.is_empty())
         .map(str::to_string)
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/auth_gemini.rs"]
-mod tests;

@@ -409,11 +409,12 @@ export const shellMainEnglish: Record<string, string> = {
     'chat_split.drop_hint': 'Drop to split the screen',
     'chat_split.append_hint':
         'Hold Option/Alt while dropping to add to an even grid',
-    'chat_split.full': 'The split screen holds at most 4 chats',
+    'chat_split.full': 'The split screen holds at most 12 chats',
     'chat_split.close_pane': 'Close from the split screen',
     'chat_split.drag_pane': 'Drag to move',
     'chat_split.resize_columns': 'Resize the split columns',
     'chat_split.resize_rows': 'Resize the split rows',
+    'chat_split.zone_column': 'Column {number}',
     'chat_split.zone_full': 'Full screen',
     'chat_split.zone_left_half': 'Left half',
     'chat_split.zone_right_half': 'Right half',
@@ -667,6 +668,7 @@ export const shellMainEnglish: Record<string, string> = {
     'errors.projects.no_folder': 'The project has no folder to open.',
     'errors.projects.save_failed': 'Could not save the project list.',
     'errors.files.tree_failed': 'Could not read the folder tree.',
+    'errors.files.watch_failed': 'Could not watch the project folder.',
     'errors.files.format_failed': 'Could not format the file.',
     'errors.git.nothing_to_commit': 'There are no changes to commit.',
     'errors.git.commit_failed':

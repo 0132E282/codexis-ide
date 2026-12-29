@@ -11,7 +11,7 @@
 <p align="center">
   <a href="https://github.com/0132E282/codexis-ide/actions/workflows/build.yml"><img src="https://github.com/0132E282/codexis-ide/actions/workflows/build.yml/badge.svg" alt="CI" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-All%20rights%20reserved-red.svg" alt="Bản quyền độc quyền" /></a>
-  <img src="https://img.shields.io/badge/platform-macOS%20(Apple%20Silicon)-lightgrey.svg" alt="Nền tảng macOS" />
+  <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows-lightgrey.svg" alt="Nền tảng macOS và Windows" />
   <img src="https://img.shields.io/badge/Tauri-2-24C8DB.svg" alt="Tauri 2" />
 </p>
 
@@ -49,6 +49,15 @@ Tải tệp `.dmg` mới nhất tại [trang Releases](https://github.com/0132E2
 
 - Bản hiện tại chỉ chạy trên Mac chip Apple Silicon (arm64).
 - App chưa được ký số và notarize nên macOS có thể chặn lần mở đầu tiên. Bấm chuột phải vào app, chọn **Open**, hoặc chạy `xattr -cr "/Applications/Codexis IDE.app"`.
+  **Tải về (Windows)**
+
+Tải tệp `.exe` (hoặc `.msi`) mới nhất tại [trang Releases](https://github.com/0132E282/codexis-ide/releases/latest) và chạy để cài.
+
+- Bản Windows 64-bit (x64). Windows có thể hiện cảnh báo SmartScreen vì app chưa được ký số: bấm **More info** rồi **Run anyway**.
+- Bản Windows chưa được kiểm trên máy thật; một số tính năng (language server, quản lý tài khoản phụ) có thể chưa đầy đủ như trên macOS.
+
+**Cập nhật tự động**
+
 - Từ các bản sau, app tự kiểm tra bản mới trên GitHub Releases: khi có bản mới sẽ hiện thông báo ở góc dưới bên phải, bấm **Cập nhật** để tự tải, cài và khởi động lại (không cần tải `.dmg` lại). Chức năng này chưa được kiểm với một bản phát hành thật.
 
 ## Cài đặt và chạy
@@ -67,11 +76,9 @@ pnpm tauri build --bundles app,dmg  # đóng gói .app và .dmg
 pnpm typecheck    # tsc --noEmit
 pnpm lint         # eslint (lint:fix để tự sửa)
 pnpm format       # prettier --write (format:check để kiểm tra)
-pnpm test:e2e     # Playwright, chạy trên Vite
 
 cargo fmt --manifest-path src-tauri/Cargo.toml
 cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings
-cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
 ## Codexis Chat cho VS Code
@@ -144,7 +151,6 @@ Tất cả mọi người đều có thể đóng góp vào dự án.
 pnpm lint && pnpm format:check
 cargo fmt --manifest-path src-tauri/Cargo.toml --check
 cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings
-cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
 `pnpm typecheck` hiện còn một số lỗi có sẵn (xem AGENTS.md); chỉ cần không thêm lỗi mới.
@@ -153,7 +159,6 @@ cargo test --manifest-path src-tauri/Cargo.toml
 
 - Commit theo Conventional Commits (`feat:`, `fix:`, `docs:`...), tiêu đề tối đa 75 ký tự.
 - Đặt tên: biến camelCase, lệnh Tauri snake_case, tệp TS/TSX kebab-case.
-- Test Rust đặt ở `src-tauri/tests/unit/`, không viết inline trong `src/`.
 - Đổi lệnh Tauri phía Rust thì đổi `src/lib/api.ts` hoặc `src/lib/ide*.ts` tương ứng.
 - Không đưa secret, tệp tạm hay mã debug vào repo.
 

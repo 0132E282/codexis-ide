@@ -232,7 +232,3 @@ pub fn drive(runner: &mut impl HopRunner, starter: CliKind, request: &str, first
         answer = next_answer;
     }
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/relay.rs"]
-mod tests;

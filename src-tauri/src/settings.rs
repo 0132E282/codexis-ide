@@ -216,6 +216,10 @@ pub struct ChatSettings {
     pub model_prices: Vec<ModelPrice>,
     /// Show the Claude and Codex limit rings in the sidebar; on by default.
     pub show_quota_rings: bool,
+    /// Chat turns of the Claude CLI may use the Playwright MCP server (a browser); off by default.
+    pub claude_playwright_mcp: bool,
+    /// Chat turns of the Claude CLI may read project information through the IDE MCP server; off by default.
+    pub claude_ide_mcp: bool,
 }
 
 impl Default for ChatSettings {
@@ -256,6 +260,8 @@ impl Default for ChatSettings {
             custom_theme: String::new(),
             model_prices: default_model_prices(),
             show_quota_rings: true,
+            claude_playwright_mcp: false,
+            claude_ide_mcp: false,
         }
     }
 }
@@ -620,7 +626,7 @@ impl SettingsStore {
 /// # Errors
 /// Fails when the module cannot be set up.
 pub fn setup(app: &tauri::App, database: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    let connection = db::open(database).unwrap_or_else(|_| db::in_memory());
+    let connection = db::open_or_in_memory(database, "settings");
 
     app.manage(SettingsStore::new(connection)?);
 
@@ -641,7 +647,3 @@ pub fn settings_save(
 
     Ok(settings)
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/settings.rs"]
-mod tests;

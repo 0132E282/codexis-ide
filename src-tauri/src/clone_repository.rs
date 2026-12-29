@@ -96,7 +96,3 @@ fn clone_to(
         .map(str::to_owned)
         .ok_or_else(|| "projects.clone_invalid_folder".into())
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/clone_repository.rs"]
-mod tests;

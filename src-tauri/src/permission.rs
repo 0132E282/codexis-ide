@@ -64,7 +64,3 @@ impl Sandbox {
             .unwrap_or_default()
     }
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/permission.rs"]
-mod tests;

@@ -49,6 +49,29 @@ export function withSpeaker(turn: Turn, cli: AgentCli): Turn {
     };
 }
 
+export function withUserMessage(turn: Turn, text: string): Turn {
+    return {
+        ...turn,
+        answer: turn.answer ? `${turn.answer}\n\n` : '',
+        steps: [...(turn.steps ?? []), { kind: 'user', text }],
+    };
+}
+
+export function withSubagentTokens(
+    turn: Turn,
+    id: string,
+    tokens: number,
+): Turn {
+    return {
+        ...turn,
+        steps: turn.steps?.map((step) =>
+            step.kind === 'tool' && step.id === id && step.agent !== undefined
+                ? { ...step, agent: { ...step.agent, tokens } }
+                : step,
+        ),
+    };
+}
+
 export function withText(turn: Turn, payload: string): Turn {
     return {
         ...turn,
@@ -96,8 +119,20 @@ export function withToolCall(turn: Turn, call: ToolCallEvent): Turn {
     const list =
         call.parent === undefined ? turn.steps : turn.sub?.[call.parent];
 
-    if (list?.some((item) => item.kind === 'tool' && item.id === call.id)) {
-        return turn;
+    const known = list?.find(
+        (item) => item.kind === 'tool' && item.id === call.id,
+    );
+
+    if (known?.kind === 'tool') {
+        // * The sub-agent was announced before its call: the card takes the call's details.
+        return known.agent !== undefined && known.input === ''
+            ? {
+                  ...turn,
+                  steps: turn.steps?.map((item) =>
+                      item === known ? { ...step, agent: known.agent } : item,
+                  ),
+              }
+            : turn;
     }
 
     return call.parent === undefined
@@ -113,6 +148,64 @@ export function withToolCall(turn: Turn, call: ToolCallEvent): Turn {
                   [call.parent]: [...(turn.sub?.[call.parent] ?? []), step],
               },
           };
+}
+
+/** * Turns the call that started a sub-agent into its card, or adds one for a CLI that reports no call. */
+export function withSubagent(
+    turn: Turn,
+    started: SubagentEvent,
+    startedAt: number,
+): Turn {
+    const steps = turn.steps ?? [];
+    const isKnown = steps.some(
+        (step) => step.kind === 'tool' && step.id === started.id,
+    );
+
+    return {
+        ...turn,
+        steps: isKnown
+            ? steps.map((step) =>
+                  step.kind === 'tool' && step.id === started.id
+                      ? { ...step, agent: step.agent ?? { startedAt } }
+                      : step,
+              )
+            : [
+                  ...steps,
+                  {
+                      kind: 'tool',
+                      id: started.id,
+                      name: 'Agent',
+                      description: started.label,
+                      input: '',
+                      output: null,
+                      status: 'running',
+                      agent: { startedAt },
+                  },
+              ],
+    };
+}
+
+/** * Ends the card of one sub-agent, or of every sub-agent still running when no id is given. */
+export function withSubagentEnd(
+    turn: Turn,
+    endedAt: number,
+    id?: string,
+): Turn {
+    return {
+        ...turn,
+        steps: turn.steps?.map((step) =>
+            step.kind === 'tool' &&
+            step.agent !== undefined &&
+            step.agent.endedAt === undefined &&
+            (id === undefined || step.id === id)
+                ? {
+                      ...step,
+                      status: step.status === 'running' ? 'ok' : step.status,
+                      agent: { ...step.agent, endedAt },
+                  }
+                : step,
+        ),
+    };
 }
 
 export function withToolResult(turn: Turn, result: ToolResultEvent): Turn {

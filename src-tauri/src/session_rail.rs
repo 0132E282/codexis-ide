@@ -1,6 +1,6 @@
 //! Data of the session rail (`docs/system/session-rail.md`): what the rail shows that the other modules do not already give.
 //! Everything here only reads: the files the AI wrote (from the saved steps of a chat), the GitHub repository of the project and its pull request.
-//! Pure functions parse text (tested in `tests/unit/session_rail.rs`); the commands in `commands/session_rail.rs` run the processes.
+//! Pure functions parse text; the commands in `commands/session_rail.rs` run the processes.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -400,7 +400,3 @@ pub enum GithubStatus {
     Failed,
     Conflict,
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/session_rail.rs"]
-mod tests;

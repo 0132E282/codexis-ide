@@ -7,6 +7,7 @@ import {
 } from 'react';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import type { ContextUsage } from '@/components/shell/chat/turn-events';
+import { isHandoverTurn } from '@/components/shell/chat/limit-fallback';
 import { restoreContext, restoreTurns } from '@/components/shell/chat/turn';
 import type { Turn } from '@/components/shell/chat/turn';
 import { ide } from '@/lib/ide';
@@ -224,14 +225,16 @@ export function useChatSession({
                 shared.workspace.current = history.workspace;
                 shared.conversation.current = history.conversation;
                 shared.sessions.current = { ...history.sessions };
-                const last = history.turns.at(-1);
+                const restored = restoreTurns(history);
+                const last = restored.at(-1);
 
+                // * A takeover leaves the chat on Claude, with Claude's permission mode.
                 if (last !== undefined) {
-                    onRestoreCli(last.cli);
+                    onRestoreCli(isHandoverTurn(last) ? 'claude' : last.cli);
                 }
 
                 publish(shared, {
-                    turns: restoreTurns(history),
+                    turns: restored,
                     subagents: [],
                     context: restoreContext(history),
                 });

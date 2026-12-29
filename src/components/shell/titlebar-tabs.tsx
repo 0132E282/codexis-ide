@@ -739,7 +739,9 @@ export function TitlebarTabs({
                             <ContextMenuSeparator />
                             <ContextMenuItem
                                 onSelect={() =>
-                                    void navigator.clipboard.writeText(tab.path)
+                                    void navigator.clipboard.writeText(
+                                        `${tab.root.replace(/\/+$/, '')}/${tab.path}`,
+                                    )
                                 }
                             >
                                 {t('common.copy_path')}
@@ -885,25 +887,23 @@ export function TitlebarTabs({
             return;
         }
         const updateBounds = () => {
-            const measureBounds = measure.getBoundingClientRect();
             const targetBounds = target.getBoundingClientRect();
             const stripBounds = strip.getBoundingClientRect();
-            const total = measure.scrollWidth;
-            const viewport = Math.min(
-                total,
-                stripBounds.width +
-                    Math.max(0, space.getBoundingClientRect().width - 16),
+            const spaceBounds = space.getBoundingClientRect();
+            const lastTab = [
+                ...strip.querySelectorAll<HTMLElement>('[data-tab-key]'),
+            ].at(-1);
+            const end = Math.min(
+                lastTab === undefined
+                    ? stripBounds.left
+                    : lastTab.getBoundingClientRect().right,
+                stripBounds.right,
             );
-            const targetStart = targetBounds.left - measureBounds.left;
-            let scroll = Math.min(
-                strip.scrollLeft,
-                Math.max(0, total - viewport),
-            );
-            if (targetStart < scroll) scroll = targetStart;
-            if (targetStart + targetBounds.width > scroll + viewport)
-                scroll = targetStart + targetBounds.width - viewport;
             const next = {
-                left: stripBounds.left + targetStart - scroll,
+                left: Math.max(
+                    stripBounds.left,
+                    Math.min(end, spaceBounds.right - targetBounds.width),
+                ),
                 top: stripBounds.top,
                 width: targetBounds.width,
                 height: stripBounds.height,

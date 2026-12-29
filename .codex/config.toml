@@ -10,3 +10,6 @@ args = [
     "-c",
     'exec npx @playwright/mcp@latest --output-dir "$HOME/Library/Application Support/ai.geteasy.rynox-ide/playwright-mcp/$(basename "$PWD")" --viewport-size 1440x900 --caps devtools',
 ]
+
+[features]
+multi_agent_v2 = true

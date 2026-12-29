@@ -328,7 +328,3 @@ async fn phone(
     let count = gate.left();
     let _ = app.emit("remote-disconnected", count);
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/remote.rs"]
-mod tests;

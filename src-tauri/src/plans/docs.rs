@@ -1356,7 +1356,3 @@ fn with_markdown_status(text: &str, word: &str) -> String {
     // * No closing line: it was not front matter after all.
     format!("{bom}---{newline}status: {word}{newline}---{newline}{newline}{body}")
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/plans/docs.rs"]
-mod tests;

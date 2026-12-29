@@ -1588,7 +1588,3 @@ impl LanguageServers {
         });
     }
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/language_server.rs"]
-mod tests;

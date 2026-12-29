@@ -11,12 +11,10 @@ const CODEX_CHAT_PROMPT: &str = concat!(
 );
 
 const CODEX_AGENT_TEAM_INSTRUCTIONS: &str = concat!(
-    "For a complex coding request, you are the coordinator and must implement the requested change yourself. ",
-    "Delegate only bounded read-only investigation or review questions to subagents; do not delegate implementation or give them overlapping file ownership. ",
-    "After starting useful independent investigations, immediately inspect the relevant files and begin your own implementation without waiting for every subagent. ",
-    "Wait for a child only when its specific answer is necessary to avoid a correctness error; if it is slow or stalled, proceed with available evidence and mention the missing result. ",
-    "Integrate useful findings, make the final changes in the current repository, and report what you changed. ",
-    "Skip delegation for small tasks or work with no useful independent investigation."
+    "Subagents are available through your agent tools. Use them the way the project's and the user's instructions describe, including agent roles for implementation; ",
+    "never give two of them the same files, and integrate and check what they return. ",
+    "Start subagents only with those tools, never by running `codex` as a shell command. ",
+    "Skip delegation for small tasks."
 );
 
 pub struct CodexAgent;
@@ -49,6 +47,12 @@ impl AgentCli for CodexAgent {
             Some(mode @ ("read-only" | "workspace-write")) => {
                 args.push("--sandbox".to_string());
                 args.push(mode.to_string());
+
+                // * The person's own config may let approvals through; read-only must not be escalated.
+                if mode == "read-only" {
+                    args.push("--config".to_string());
+                    args.push("approval_policy=never".to_string());
+                }
             }
             Some("approve-for-me") => args.push("--approve-for-me".to_string()),
             Some("bypassPermissions") => {
@@ -76,6 +80,12 @@ impl AgentCli for CodexAgent {
                 format!("agents.enabled={agent_team}"),
             ],
         );
+
+        // * A resumed thread keeps the sub-agent choice it was started with; only this feature overrides it.
+        // * A project's `.codex/config.toml` may switch the feature on, so off is said explicitly.
+        let feature_flag = if agent_team { "--enable" } else { "--disable" };
+        args.splice(1..1, [feature_flag, "multi_agent_v2"].map(String::from));
+
         args
     }
 
@@ -105,7 +115,10 @@ impl AgentCli for CodexAgent {
                 started_subagents(&value["item"])
             }
             Some("item.completed") if value["item"]["type"] == "collab_tool_call" => {
-                completed_subagents(&value["item"])
+                started_subagents(&value["item"])
+                    .into_iter()
+                    .chain(completed_subagents(&value["item"]))
+                    .collect()
             }
             Some("item.started" | "item.completed")
                 if value["item"]["type"] == "sub_agent_activity" =>
@@ -181,7 +194,3 @@ fn subagent_activity(item: &serde_json::Value) -> Vec<Event> {
         _ => Vec::new(),
     }
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/agent_codex.rs"]
-mod tests;

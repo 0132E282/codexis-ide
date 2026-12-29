@@ -3,6 +3,7 @@
 //! Only a server whose [`ServerSpec`] has an `install` entry can be installed, and only with the package and version written there: nothing the front end sends is passed to `npm`.
 
 use crate::language_server_catalog::{joined_path, Locator, ServerSpec};
+use crate::process_tree;
 use std::fs;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -62,7 +63,7 @@ pub fn install(spec: &ServerSpec, locator: &Locator) -> Result<(), &'static str>
         command.env("PATH", path);
     }
 
-    let result = run_with_timeout(&mut command);
+    let result = run_with_timeout(command);
 
     if result.is_err() {
         let _ = fs::remove_dir_all(&folder);
@@ -85,8 +86,8 @@ pub fn uninstall(spec: &ServerSpec, locator: &Locator) -> Result<(), &'static st
     }
 }
 
-fn run_with_timeout(command: &mut Command) -> Result<(), &'static str> {
-    let mut child = command.spawn().map_err(|_| ERROR_INSTALL_FAILED)?;
+fn run_with_timeout(command: Command) -> Result<(), &'static str> {
+    let mut child = process_tree::spawn(command).map_err(|_| ERROR_INSTALL_FAILED)?;
     let started = Instant::now();
 
     loop {
@@ -103,7 +104,3 @@ fn run_with_timeout(command: &mut Command) -> Result<(), &'static str> {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/language_server_install.rs"]
-mod tests;

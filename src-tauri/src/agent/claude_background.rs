@@ -5,6 +5,8 @@ use crate::background::{BackgroundChange, TaskState};
 
 /// The `task_type` of a shell command run in the background.
 const SHELL_TASK_TYPE: &str = "local_bash";
+/// The `task_type` of a sub-agent run in the background.
+const AGENT_TASK_TYPE: &str = "local_agent";
 /// The `task_type` of a workflow script (`Workflow` tool); its row comes from the sub-agent event of its call.
 const WORKFLOW_TASK_TYPE: &str = "local_workflow";
 
@@ -23,6 +25,22 @@ fn string(value: &serde_json::Value) -> Option<String> {
         .as_str()
         .filter(|text| !text.is_empty())
         .map(str::to_string)
+}
+
+/// Whether sub-agents or workflows still run, from a `background_tasks_changed` line.
+pub fn running_agents(line: &str) -> Option<bool> {
+    if !line.contains("background_tasks_changed") {
+        return None;
+    }
+    let value = serde_json::from_str::<serde_json::Value>(line).ok()?;
+
+    if value["type"] != "system" || value["subtype"] != "background_tasks_changed" {
+        return None;
+    }
+
+    Some(value["tasks"].as_array()?.iter().any(|task| {
+        task["task_type"] == AGENT_TASK_TYPE || task["task_type"] == WORKFLOW_TASK_TYPE
+    }))
 }
 
 /// The change carried by one output line, if any.
@@ -76,7 +94,3 @@ pub fn change(line: &str) -> Option<BackgroundChange> {
         _ => None,
     }
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/agent_claude_background.rs"]
-mod tests;

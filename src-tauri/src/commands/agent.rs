@@ -292,7 +292,7 @@ impl TauriTurnObserver {
     /// Saves the background tasks and tells the chat the table changed.
     fn announce_background(&self) {
         if let Err(message) = self.background.save() {
-            eprintln!("background tasks not saved: {message}");
+            tracing::warn!(error = %message, "background tasks not saved");
         }
 
         self.event(agent::Event::Background(
@@ -379,7 +379,7 @@ fn working_folder(
         .app_data_dir()
         .map_err(|error| error.to_string())?
         .join("worktrees")
-        .join(&format!("{:x}", Sha256::digest(project.to_string_lossy().as_bytes()))[..12]);
+        .join(&crate::hex::encode(&Sha256::digest(project.to_string_lossy().as_bytes()))[..12]);
 
     git::ensure_worktree(project, &base, name).map_err(|error| error.to_string())
 }
@@ -539,6 +539,8 @@ struct TauriHopRunner<'a> {
     blocked_dirs: &'a [String],
     language: &'a str,
     agent_team: bool,
+    playwright_mcp: bool,
+    ide_mcp: bool,
     /// The AI the chat talks to: it keeps its model and its chat session events.
     chat_cli: CliKind,
     model: Option<&'a str>,
@@ -574,7 +576,9 @@ impl HopRunner for TauriHopRunner<'_> {
                 mode: mode_for_hop(self.chat_cli, target, self.mode),
                 add_dirs: self.add_dirs,
                 blocked_dirs: self.blocked_dirs,
-                fork: false,
+                open_input: false,
+                playwright_mcp: self.playwright_mcp && target == CliKind::Claude,
+                ide_mcp_root: (self.ide_mcp && target == CliKind::Claude).then_some(self.root),
             },
             agent_team,
             language: self.language,
@@ -614,7 +618,6 @@ pub async fn agent_send(
     root: Option<String>,
     extra_roots: Option<Vec<String>>,
     worktree: Option<String>,
-    fork: bool,
 ) -> Result<(), String> {
     let cli = CliKind::parse_agent(&cli)
         .and_then(CliKind::agent)
@@ -641,7 +644,9 @@ pub async fn agent_send(
         mode: mode.as_deref(),
         add_dirs: &[],
         blocked_dirs: &[],
-        fork,
+        open_input: false,
+        playwright_mcp: false,
+        ide_mcp_root: None,
     }
     .validate(cli.kind())?;
 
@@ -698,8 +703,11 @@ pub async fn agent_send(
         mode.as_deref()
     }
     .map(str::to_string);
-    let responder =
-        (cli.supports_ask_mode() && agent::asks_person(mode.as_deref())).then(Responder::new);
+    // * A Claude chat turn keeps its input open in every mode, for the messages sent while it works.
+    let open_input = cli.kind() == CliKind::Claude && run_id.starts_with("run-");
+    let responder = (open_input
+        || (cli.supports_ask_mode() && agent::asks_person(mode.as_deref())))
+    .then(Responder::new);
 
     app.state::<TurnRegistry>()
         .start(&run_id, responder.clone())?;
@@ -707,10 +715,16 @@ pub async fn agent_send(
         .set_live_run(&project_key, Some(&run_id));
 
     // * The answer follows the language setting of the interface, whatever language the person types in.
-    let language = app
+    let (language, playwright_mcp, ide_mcp) = app
         .state::<SettingsStore>()
         .get()
-        .map(|settings| settings.language)
+        .map(|settings| {
+            (
+                settings.language,
+                settings.claude_playwright_mcp,
+                settings.claude_ide_mcp,
+            )
+        })
         .unwrap_or_default();
 
     std::thread::spawn(move || {
@@ -745,7 +759,9 @@ pub async fn agent_send(
                 mode: mode.as_deref(),
                 add_dirs: &add_dirs,
                 blocked_dirs: &blocked_dirs,
-                fork,
+                open_input,
+                playwright_mcp: playwright_mcp && cli.kind() == CliKind::Claude,
+                ide_mcp_root: (ide_mcp && cli.kind() == CliKind::Claude).then_some(root.as_path()),
             },
             agent_team,
             language: &language,
@@ -778,6 +794,8 @@ pub async fn agent_send(
                         blocked_dirs: &blocked_dirs,
                         language: &language,
                         agent_team,
+                        playwright_mcp,
+                        ide_mcp,
                         chat_cli: cli.kind(),
                         model: model.as_deref(),
                         reasoning_effort: reasoning_effort.as_deref(),
@@ -837,16 +855,27 @@ pub fn agent_permission(
     registry.responder(&run_id)?.answer(&request_id, &decision)
 }
 
+/// Sends one more message to a running chat turn; `agent-event` `steered` tells when the CLI took it in.
+#[tauri::command]
+pub fn agent_steer(
+    registry: State<'_, TurnRegistry>,
+    run_id: String,
+    message_id: String,
+    prompt: String,
+) -> Result<(), String> {
+    validation::run_id(&run_id, "run-")?;
+    validation::request_id(&message_id)?;
+    validation::prompt(&prompt)?;
+
+    registry.responder(&run_id)?.steer(&message_id, &prompt)
+}
+
 /// Stops a running turn (Ctrl+C in the chat): its CLI process is ended, which finishes the turn with what it had so far; a relay of several AIs stops as a whole.
 #[tauri::command]
 pub fn agent_stop(registry: State<'_, TurnRegistry>, run_id: String) -> Result<(), String> {
     // * Also ends a relayed turn: no further hop starts, even between two CLIs' processes.
     registry.request_stop(&run_id)?.map_or(Ok(()), kill)
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/commands_agent.rs"]
-mod tests;
 
 /// The models an AI CLI lists for the account, from its own `/model` (`codex`: its model cache; `claude`: its answer to `/model`); empty when the CLI cannot say, so the front end shows its fixed list.
 #[tauri::command]

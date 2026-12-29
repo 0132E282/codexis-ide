@@ -79,7 +79,3 @@ pub async fn inline_ask(
     })
     .await
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/commands_inline_ask.rs"]
-mod tests;

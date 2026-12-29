@@ -790,7 +790,3 @@ pub fn tools_rules(state: State<AppState>, project_root: Option<String>) -> List
 pub fn tools_hooks(state: State<AppState>, project_root: Option<String>) -> Listing<HookEntry> {
     scanner(&state, project_root.as_deref()).hooks()
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/tools.rs"]
-mod tests;

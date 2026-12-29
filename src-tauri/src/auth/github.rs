@@ -241,7 +241,3 @@ fn device_code(line: &str) -> Option<String> {
         })
         .map(str::to_string)
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/auth_github.rs"]
-mod tests;

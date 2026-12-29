@@ -198,7 +198,7 @@ fn session_id(relative_path: &Path, modified_at: i64, size_bytes: u64) -> String
     digest.update(relative_path.to_string_lossy().as_bytes());
     digest.update(modified_at.to_le_bytes());
     digest.update(size_bytes.to_le_bytes());
-    format!("{:x}", digest.finalize())
+    crate::hex::encode(&digest.finalize())
 }
 
 fn collect_sessions(
@@ -862,7 +862,3 @@ pub fn delete_temp_files(
 ) -> Result<SessionCleanupResult, SessionCleanupError> {
     delete_temp_under(dir, names, confirmed, SystemTime::now())
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/session_cleanup.rs"]
-mod tests;

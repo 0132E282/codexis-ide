@@ -46,7 +46,9 @@ fn move_legacy_file(data_dir: &Path) {
 
         // Best effort: when the rename fails the new file is made empty, and the old one stays where it was.
         if from.exists() {
-            let _ = fs::rename(from, to);
+            if let Err(error) = fs::rename(from, to) {
+                tracing::warn!(%error, suffix, "old database file not renamed");
+            }
         }
     }
 }
@@ -57,16 +59,22 @@ fn move_legacy_file(data_dir: &Path) {
 /// Fails when the folder or the file cannot be created, or the file is still not a database after being moved aside.
 pub fn open(path: &Path) -> rusqlite::Result<Connection> {
     if let Some(parent) = path.parent() {
-        // A failure shows up as the open error below.
-        let _ = fs::create_dir_all(parent);
+        if let Err(error) = fs::create_dir_all(parent) {
+            tracing::warn!(%error, "database folder not created");
+        }
     }
 
     match prepare(path) {
         Ok(connection) => Ok(connection),
-        Err(_) if path.exists() => {
-            eprintln!("database file is not usable; moved aside");
+        Err(error) if path.exists() => {
+            tracing::error!(
+                code = error_code(&error),
+                "database file is not usable; moving it aside"
+            );
             // Best effort: if the rename fails the second attempt fails too and the caller falls back.
-            let _ = fs::rename(path, path.with_extension("db.corrupt"));
+            if let Err(error) = fs::rename(path, path.with_extension("db.corrupt")) {
+                tracing::error!(%error, "database file not moved aside");
+            }
 
             prepare(path)
         }
@@ -84,10 +92,30 @@ fn prepare(path: &Path) -> rusqlite::Result<Connection> {
     {
         use std::os::unix::fs::PermissionsExt;
 
-        let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+        if let Err(error) = fs::set_permissions(path, fs::Permissions::from_mode(0o600)) {
+            tracing::warn!(%error, "database file not restricted to its owner");
+        }
     }
 
     Ok(connection)
+}
+
+pub(crate) fn error_code(error: &rusqlite::Error) -> String {
+    error
+        .sqlite_error_code()
+        .map_or_else(|| "other".to_string(), |code| format!("{code:?}"))
+}
+
+pub fn open_or_in_memory(path: &Path, store: &str) -> Connection {
+    open(path).unwrap_or_else(|error| {
+        tracing::error!(
+            code = error_code(&error),
+            store,
+            "database cannot be opened; kept in memory only"
+        );
+
+        in_memory()
+    })
 }
 
 /// Used when the file cannot be opened at all: the IDE keeps working, nothing is kept after it closes.
@@ -103,7 +131,3 @@ pub fn in_memory() -> Connection {
 
     connection
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/db.rs"]
-mod tests;

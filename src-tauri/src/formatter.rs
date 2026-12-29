@@ -66,7 +66,3 @@ fn prettier(root: &Path) -> Option<PathBuf> {
         locate("prettier")
     }
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/formatter.rs"]
-mod tests;

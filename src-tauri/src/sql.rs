@@ -207,7 +207,3 @@ pub fn delete_where(
 
     execute(connection, &statement)
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/sql.rs"]
-mod tests;

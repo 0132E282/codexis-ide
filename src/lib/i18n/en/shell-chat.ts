@@ -66,6 +66,13 @@ export const shellChatEnglish: Record<string, string> = {
     'limit_usage.near_limit_no_time': 'Almost out',
     'message_list.send_amessage_to':
         'Send a message to work with the AI in this project.',
+    'agent_map.title': 'Agent map',
+    'agent_map.chip': '{count} agent',
+    'agent_map.summary': '{count} agent(s) · click an agent for details',
+    'agent_map.tokens': '{tokens} tokens',
+    'agent_map.tokens_in_context': '{tokens} tokens in context',
+    'background_tasks.done': 'Done',
+    'background_tasks.running': 'running',
     'chat_panel.waiting_title': 'Waiting to be handled ({count})',
     'chat_panel.starter_set_up': 'Set up this project for {project}',
     'chat_panel.starter_next_steps': 'Suggest next steps for {project}',
@@ -120,6 +127,14 @@ export const shellChatEnglish: Record<string, string> = {
     'turn_view.choose_account': 'Select account',
     'turn_view.account_load_error': 'Could not load accounts',
     'turn_view.switch_account': 'Switch account',
+    'limit_fallback.setting': 'Continue with Codex when Claude is out of quota',
+    'limit_fallback.setting_hint':
+        'Sends recent chat history and the unanswered message to Codex once. Codex is read-only unless the chat bypasses permissions; its sandbox can still read files that are closed to Claude, such as .env.',
+    'limit_fallback.off': 'Off',
+    'limit_fallback.on': 'On',
+    'limit_fallback.notice':
+        'Claude is out of quota, so Codex is continuing this chat.',
+    'limit_fallback.codex_failed': 'Codex cannot take over: {error}',
     'use_agent_turns.all_ais_in_the':
         'All AIs in the list have hit their usage limit.',
     'use_agent_turns.could_not_save_the':
@@ -214,9 +229,5 @@ export const shellChatEnglish: Record<string, string> = {
     'errors.attachments.save_failed': 'Could not save the attachment.',
     'errors.inline.question_empty': 'Enter a question.',
     'errors.inline.ask_failed': 'The AI could not answer.',
-    'subagents.title': 'Sub-agents',
-    'subagent_panel.show': 'Show sub-agents panel',
-    'subagent_panel.hide': 'Collapse sub-agents panel',
     'subagent_panel.back': 'Back to sub-agents',
-    'subagent_panel.all_done': 'All done',
 };

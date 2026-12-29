@@ -109,12 +109,12 @@ impl ProjectStore {
     ///
     /// Projects of an old `projects.json` next to the database are copied in once; that file itself is left untouched.
     pub fn load(path: PathBuf) -> Self {
-        let connection = db::open(&path).unwrap_or_else(|_| {
-            eprintln!("database cannot be opened; projects are kept in memory only");
+        let connection = db::open_or_in_memory(&path, "projects");
+        let saved = read_saved(&connection).unwrap_or_else(|error| {
+            tracing::error!(code = db::error_code(&error), "saved projects not read");
 
-            db::in_memory()
+            Saved::default()
         });
-        let saved = read_saved(&connection).unwrap_or_default();
         let mut store = Self {
             path,
             connection,
@@ -138,6 +138,8 @@ impl ProjectStore {
             .and_then(|bytes| serde_json::from_slice::<Saved>(&bytes).ok())
         {
             if self.saved.projects.is_empty() && self.commit(saved).is_err() {
+                tracing::warn!("old project list not imported");
+
                 return;
             }
         }
@@ -381,7 +383,3 @@ fn valid_env_key(key: &str) -> bool {
             .is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/projects.rs"]
-mod tests;

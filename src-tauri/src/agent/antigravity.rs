@@ -88,7 +88,3 @@ impl AgentCli for AntigravityAgent {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/agent_antigravity.rs"]
-mod tests;

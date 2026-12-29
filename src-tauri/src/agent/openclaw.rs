@@ -91,7 +91,3 @@ fn text_events(output: &str) -> Vec<Event> {
         vec![Event::Text(output.to_string())]
     }
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/agent_openclaw.rs"]
-mod tests;

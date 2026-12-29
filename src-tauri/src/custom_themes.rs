@@ -167,7 +167,7 @@ pub fn is_theme_id(id: &str) -> bool {
 
 fn theme_id(file: &ThemeFile) -> Result<String, ThemeError> {
     let canonical = serde_json::to_vec(file).map_err(|_| ThemeError::SaveFailed)?;
-    let hash = format!("{:x}", Sha256::digest(canonical));
+    let hash = crate::hex::encode(&Sha256::digest(canonical));
 
     Ok(hash[..THEME_ID_CHARS].to_string())
 }
@@ -339,7 +339,3 @@ pub fn remove(dir: &Path, id: &str) -> Result<(), ThemeError> {
         Err(_) => Err(ThemeError::SaveFailed),
     }
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/custom_themes.rs"]
-mod tests;

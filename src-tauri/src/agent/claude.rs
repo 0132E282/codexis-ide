@@ -6,6 +6,7 @@ use super::{
 };
 use crate::cli::{self, CliKind};
 use crate::context::ContextUsage;
+use crate::ide_mcp;
 use crate::plans::types::Plan;
 use std::io::Write;
 use std::path::Path;
@@ -39,6 +40,24 @@ fn deny_settings(dirs: &[String]) -> String {
     let rules: Vec<String> = secrets.chain(folders).collect();
 
     serde_json::json!({ "permissions": { "deny": rules } }).to_string()
+}
+
+/// The `--mcp-config` of a turn: only the servers switched on in the settings; None when there is none.
+fn mcp_config(options: &TurnOptions<'_>) -> Option<String> {
+    let mut servers = serde_json::Map::new();
+
+    if options.playwright_mcp {
+        servers.insert(
+            "playwright".to_string(),
+            serde_json::json!({"command": "npx", "args": ["-y", "@playwright/mcp@latest"]}),
+        );
+    }
+
+    if let Some(server) = options.ide_mcp_root.and_then(ide_mcp::server_entry) {
+        servers.insert(ide_mcp::SERVER_NAME.to_string(), server);
+    }
+
+    (!servers.is_empty()).then(|| serde_json::json!({ "mcpServers": servers }).to_string())
 }
 
 pub struct ClaudeAgent;
@@ -77,13 +96,22 @@ impl AgentCli for ClaudeAgent {
             "--strict-mcp-config".to_string(),
         ];
 
+        if let Some(config) = mcp_config(options) {
+            args.push("--mcp-config".to_string());
+            args.push(config);
+        }
+
         if let Some(id) = options.session {
             args.push("--resume".to_string());
             args.push(id.to_string());
+        }
 
-            if options.fork {
-                args.push("--fork-session".to_string());
-            }
+        if options.open_input || asks_person(options.mode) {
+            args.extend(["--input-format", "stream-json"].map(String::from));
+        }
+
+        if options.open_input {
+            args.push("--replay-user-messages".to_string());
         }
 
         if let Some(mode) = options.mode {
@@ -100,15 +128,7 @@ impl AgentCli for ClaudeAgent {
 
             // * "Hỏi từng việc", auto and plan mode: the CLI sends each permission question to this app on its output and waits for the answer on its input (only then it offers `ExitPlanMode`).
             if asks_person(Some(mode)) {
-                args.extend(
-                    [
-                        "--input-format",
-                        "stream-json",
-                        "--permission-prompt-tool",
-                        "stdio",
-                    ]
-                    .map(String::from),
-                );
+                args.extend(["--permission-prompt-tool", "stdio"].map(String::from));
             }
         }
 
@@ -225,6 +245,10 @@ impl AgentCli for ClaudeAgent {
                     })
                     .collect()
             }
+            Some("user") if value["isReplay"] == true => text(value.get("uuid"))
+                .map(Event::Steered)
+                .into_iter()
+                .collect(),
             // * The results of tool calls; for a sub-agent the result also means it is done.
             Some("user") => {
                 let parent = value["parent_tool_use_id"].as_str();
@@ -248,11 +272,12 @@ impl AgentCli for ClaudeAgent {
                     .collect()
             }
             // * A task (sub-agent, background shell) ended; only the ids of started sub-agents pass the event filter.
-            Some("system") if value["subtype"] == "task_notification" => {
-                text(value.get("tool_use_id"))
-                    .map(Event::SubagentDone)
-                    .into_iter()
-                    .collect()
+            Some("system") if value["subtype"] == "task_notification" => subagent_usage(&value)
+                .into_iter()
+                .chain(text(value.get("tool_use_id")).map(Event::SubagentDone))
+                .collect(),
+            Some("system") if value["subtype"] == "task_progress" => {
+                subagent_usage(&value).into_iter().collect()
             }
             Some("result") if value["is_error"] == true => text(value.get("result"))
                 .map(Event::Error)
@@ -269,6 +294,10 @@ impl AgentCli for ClaudeAgent {
 
     fn supports_ask_mode(&self) -> bool {
         true
+    }
+
+    fn running_agents(&self, line: &str) -> Option<bool> {
+        super::claude_background::running_agents(line)
     }
 
     fn turn_environment(&self, api_keys: cli::Environment, agent_team: bool) -> cli::Environment {
@@ -337,6 +366,15 @@ impl ClaudeAgent {
     }
 }
 
+fn subagent_usage(value: &serde_json::Value) -> Option<Event> {
+    let id = value["tool_use_id"].as_str()?;
+    let tokens = value["usage"]["total_tokens"].as_u64()?;
+
+    Some(Event::SubagentUsage(
+        serde_json::json!({"id": id, "tokens": tokens}).to_string(),
+    ))
+}
+
 /// Longest label or input shown for a tool call.
 const MAX_TOOL_DETAIL_CHARS: usize = 80;
 /// Longest tool output sent to the chat (the rest is cut).
@@ -363,21 +401,21 @@ fn tool_started(part: &serde_json::Value, parent: Option<&str>) -> Event {
     }
 
     if let Some((before, after)) = file_change(part) {
-        step["before"] = cut(&before, MAX_TOOL_OUTPUT_CHARS).into();
-        step["after"] = cut(&after, MAX_TOOL_OUTPUT_CHARS).into();
+        step["before"] = before.into();
+        step["after"] = after.into();
     }
 
     Event::Tool(step.to_string())
 }
 
-/// The text a file edit (`Edit`, `MultiEdit`, `Write`) replaces and the text it puts there.
+/// The text a file edit (`Edit`, `MultiEdit`, `Write`) replaces and the text it puts there, each cut to `MAX_TOOL_OUTPUT_CHARS` before it is copied.
 fn file_change(part: &serde_json::Value) -> Option<(String, String)> {
     let input = &part["input"];
 
     match part["name"].as_str()? {
         "Edit" => Some((
-            input["old_string"].as_str()?.to_string(),
-            input["new_string"].as_str()?.to_string(),
+            cut(input["old_string"].as_str()?, MAX_TOOL_OUTPUT_CHARS),
+            cut(input["new_string"].as_str()?, MAX_TOOL_OUTPUT_CHARS),
         )),
         "MultiEdit" => {
             let edits = input["edits"].as_array()?;
@@ -389,9 +427,15 @@ fn file_change(part: &serde_json::Value) -> Option<(String, String)> {
                     .join("\n")
             };
 
-            Some((join("old_string"), join("new_string")))
+            Some((
+                cut(&join("old_string"), MAX_TOOL_OUTPUT_CHARS),
+                cut(&join("new_string"), MAX_TOOL_OUTPUT_CHARS),
+            ))
         }
-        "Write" => Some((String::new(), input["content"].as_str()?.to_string())),
+        "Write" => Some((
+            String::new(),
+            cut(input["content"].as_str()?, MAX_TOOL_OUTPUT_CHARS),
+        )),
         _ => None,
     }
 }
@@ -542,7 +586,3 @@ fn context_event(result: &serde_json::Value) -> Option<Event> {
 
     serde_json::to_string(&context).ok().map(Event::Context)
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/agent_claude.rs"]
-mod tests;

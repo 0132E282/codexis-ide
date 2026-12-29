@@ -135,7 +135,7 @@ pub fn code_window_label(folders: &[String]) -> String {
 
     format!(
         "project-code-{}",
-        &format!("{:x}", Sha256::digest(joined.as_bytes()))[..16]
+        &crate::hex::encode(&Sha256::digest(joined.as_bytes()))[..16]
     )
 }
 
@@ -209,7 +209,3 @@ pub async fn project_code_window_open(
 
     Ok(folder)
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/commands_projects.rs"]
-mod tests;

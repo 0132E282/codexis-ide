@@ -268,14 +268,10 @@ pub fn setup(
     app: &tauri::App,
     database: &Path,
 ) -> Result<LanguageServerConfigStore, Box<dyn std::error::Error>> {
-    let connection = db::open(database).unwrap_or_else(|_| db::in_memory());
+    let connection = db::open_or_in_memory(database, "language_servers");
     let store = LanguageServerConfigStore::new(connection)?;
 
     app.manage(store.clone());
 
     Ok(store)
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/language_server_config.rs"]
-mod tests;

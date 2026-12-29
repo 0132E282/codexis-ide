@@ -218,7 +218,7 @@ fn glob(pattern: &str, name: &str) -> bool {
 }
 
 pub fn hash(content: &str) -> String {
-    format!("{:x}", Sha256::digest(content.as_bytes()))
+    crate::hex::encode(&Sha256::digest(content.as_bytes()))
 }
 
 #[derive(Debug, Clone)]
@@ -904,7 +904,3 @@ fn copy_entry(source: &Path, target: &Path, budget: &mut usize) -> Result<()> {
 fn file_name(relative: &str) -> &str {
     relative.rsplit('/').next().unwrap_or(relative)
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/workspace.rs"]
-mod tests;

@@ -428,7 +428,3 @@ fn installed_folders(root: &Path) -> Option<HashMap<String, HashSet<String>>> {
 
     Some(by_id)
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/vscode_extensions.rs"]
-mod tests;

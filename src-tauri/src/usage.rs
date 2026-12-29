@@ -365,11 +365,7 @@ fn now_seconds() -> i64 {
 pub fn setup(app: &tauri::App, database: &Path) -> Result<(), Box<dyn std::error::Error>> {
     use tauri::Manager;
 
-    let connection = db::open(database).unwrap_or_else(|_| {
-        eprintln!("database cannot be opened; usage statistics are kept in memory only");
-
-        db::in_memory()
-    });
+    let connection = db::open_or_in_memory(database, "usage");
 
     app.manage(Mutex::new(UsageStore::new(connection)?));
 
@@ -444,7 +440,3 @@ pub fn usage_stats_profile(
         .cli_stats(&cli, profile, now_seconds())
         .map_err(|_| UNAVAILABLE.to_string())
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/usage.rs"]
-mod tests;

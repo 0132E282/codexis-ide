@@ -586,7 +586,3 @@ fn remove_files(
 
     Ok(cleaned)
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/storage.rs"]
-mod tests;

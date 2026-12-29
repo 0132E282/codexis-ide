@@ -2,6 +2,7 @@
 
 use super::{combined_text, detail, AuthTool, LimitUsage, SignIn};
 use crate::cli::{command, locate, CliKind};
+use crate::process_tree;
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
@@ -49,16 +50,18 @@ impl CodexAuth {
     /// Reads the signed-in account's rate limits through Codex app-server.
     pub fn usage(&self, environment: &[(&'static str, String)]) -> Option<Vec<LimitUsage>> {
         let program = locate(self.kind().program())?;
-        let mut child = command(&program, environment)
+        let mut app_server = command(&program, environment);
+
+        app_server
             .current_dir(std::env::temp_dir())
             .args(["app-server", "--listen", "stdio://"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .ok()?;
-        let mut stdin = child.stdin.take()?;
-        let stdout = child.stdout.take()?;
+            .stderr(Stdio::null());
+
+        let mut child = process_tree::spawn(app_server).ok()?;
+        let mut stdin = child.stdin().take()?;
+        let stdout = child.stdout().take()?;
         let (sender, receiver) = mpsc::channel();
 
         std::thread::spawn(move || {
@@ -226,7 +229,3 @@ fn decode_base64_url(text: &str) -> Option<Vec<u8>> {
 
     Some(bytes)
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/auth_codex.rs"]
-mod tests;

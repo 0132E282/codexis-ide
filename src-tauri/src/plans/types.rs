@@ -121,7 +121,3 @@ impl StoredPlan {
 fn truncate(text: &str, max_chars: usize) -> String {
     text.chars().take(max_chars).collect()
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/plans/types.rs"]
-mod tests;

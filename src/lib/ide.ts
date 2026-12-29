@@ -35,8 +35,10 @@ export type AgentSelection = { cli: AgentCli; model: string | null };
 /** One step of a turn that is shown live: the AI's words, or a tool call with its result. */
 export type Step =
     | { kind: 'text'; text: string; streaming?: boolean }
+    /** A message the person sent while the turn was running, where the AI took it in. */
+    | { kind: 'user'; text: string }
     /** In a turn relayed between AIs: the AI whose steps follow. */
-    | { kind: 'speaker'; cli: AgentCli }
+    | { kind: 'speaker'; cli: AgentCli; handover?: boolean }
     | {
           kind: 'tool';
           id: string;
@@ -52,6 +54,8 @@ export type Step =
           /** Pictures the call returned (a screenshot), as data URLs. */
           images?: string[];
           status: 'running' | 'ok' | 'error';
+          /** Set when the call started a sub-agent: when the app heard of its start and its end. */
+          agent?: { startedAt: number; endedAt?: number; tokens?: number };
       };
 /** A file with uncommitted changes in a git workspace. */
 export type ChangedFile = {
@@ -101,7 +105,14 @@ export type GitBranchesInfo = {
     remotes: string[];
 };
 /** A sub-agent the AI started in the current turn. */
-export type Subagent = { id: string; label: string; done: boolean };
+export type Subagent = {
+    id: string;
+    label: string;
+    done: boolean;
+    /** * When the app heard of the start and the end of the sub-agent. */
+    startedAt?: number;
+    endedAt?: number;
+};
 /** The cells one chat covers on the split screen, a grid of six columns by two rows (halves, thirds and quarters all fall on it). */
 export type GridTile = {
     column: number;
@@ -154,6 +165,9 @@ export const ide = {
         invoke<void>('window_buttons_visible', { visible }),
     windowIsFullscreen: () => invoke<boolean>('window_is_fullscreen'),
     info: () => invoke<ProjectInfo>('workspace_info'),
+    watchWorkspace: (root: string) => invoke<void>('workspace_watch', { root }),
+    unwatchWorkspace: (root: string) =>
+        invoke<void>('workspace_unwatch', { root }),
     tree: (root?: string) =>
         invoke<{ paths: string[]; truncated: boolean }>('workspace_tree', {
             root,
@@ -260,12 +274,9 @@ export const ide = {
         extraRoots?: string[],
         /** Runs the turn in a git worktree of this name (own branch, project untouched). */
         worktree?: string,
-        /** Resumes the session into a new one (Claude's `--fork-session`): for a turn that starts while another still runs on the same session. */
-        fork = false,
         reasoningEffort: AgentReasoningEffort | null = null,
     ) =>
         invoke<void>('agent_send', {
-            fork,
             runId,
             cli,
             prompt,
@@ -278,6 +289,9 @@ export const ide = {
             extraRoots,
             worktree,
         }),
+    /** Sends one more message to a running Claude turn; a `steered` event carries `messageId` once the CLI took it in. */
+    agentSteer: (runId: string, messageId: string, prompt: string) =>
+        invoke<void>('agent_steer', { runId, messageId, prompt }),
     /** Files with uncommitted changes in the workspace (empty when it is not a git repository). */
     localChanges: async (root?: string) =>
         (
@@ -383,6 +397,8 @@ export type AgentEvent = {
         | 'subtext'
         | 'subagent'
         | 'subagentdone'
+        | 'subagentusage'
+        | 'steered'
         | 'permission'
         | 'context'
         | 'plan'
@@ -394,6 +410,12 @@ export type AgentEvent = {
         | 'done';
     text: string;
 };
+
+/** Listens to watched project folders changing on disk (the handler gets the folder). */
+export const onWorkspaceChanged = (handler: (root: string) => void) =>
+    listen<{ root: string }>('workspace-changed', ({ payload }) =>
+        handler(payload.root),
+    );
 
 /** What the phone app needs to connect (the QR code holds it). */
 export type RemoteInfo = { host: string; port: number; token: string };

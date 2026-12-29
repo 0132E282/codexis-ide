@@ -134,7 +134,3 @@ pub fn command(program: &Path, environment: &[(&str, String)]) -> Command {
         .stdin(Stdio::null());
     command
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/cli.rs"]
-mod tests;

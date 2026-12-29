@@ -1,15 +1,19 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import type { PermissionRequest, Turn } from '@/components/shell/chat/turn';
 import { splitPrompt, turnStartedAt } from '@/components/shell/chat/turn';
 import {
     parsePayload,
     withDelta,
+    withSubagent,
+    withSubagentEnd,
+    withSubagentTokens,
     withSpeaker,
     withSubtext,
     withText,
     withToolCall,
     withToolResult,
+    withUserMessage,
 } from '@/components/shell/chat/turn-events';
 import type {
     ContextUsage,
@@ -18,7 +22,14 @@ import type {
     ToolCallEvent,
     ToolResultEvent,
 } from '@/components/shell/chat/turn-events';
-import { waitForSession } from '@/components/shell/chat/session-wait';
+import {
+    handoverMode,
+    handoverPrompt,
+    isClaudeLimit,
+    isHandoverTurn,
+    useFallbackEnabled,
+} from '@/components/shell/chat/limit-fallback';
+import type { ClaudeLaunch } from '@/components/shell/chat/limit-fallback';
 import { useStableCallback } from '@/components/shell/chat/use-stable-callback';
 import { errorText, ide, onAgentEvent, onRemoteSend } from '@/lib/ide';
 import { noteAgentFileEdit } from '@/lib/workbench-tabs';
@@ -34,11 +45,48 @@ import type {
 import { t, translateError } from '@/lib/i18n';
 
 type Waiting = {
+    id: string;
     prompt: string;
     replyContext?: string;
     cli: AgentCli;
     conversation: number | null;
+    bound: RunSession;
+    /** The run the message was written to, until the CLI reports it took it in. */
+    steeredTo?: string;
+    start: (
+        prompt: string,
+        target: AgentCli,
+        tried: AgentCli[],
+        fromComposer: boolean,
+        triedAccounts: number[],
+        replyContext?: string,
+    ) => void;
 };
+
+function isStale(item: Waiting): boolean {
+    return (
+        item.conversation !== null &&
+        item.conversation !== item.bound.conversation.current
+    );
+}
+
+function composePrompt(prompt: string, replyContext?: string): string {
+    const imagePaths = splitPrompt(prompt)
+        .files.filter((file) => /\.(png|jpe?g|gif|webp)$/i.test(file.path))
+        .map((file) => file.path);
+
+    return [
+        replyContext === undefined
+            ? ''
+            : `Ngữ cảnh tin nhắn được trả lời: ${JSON.stringify(replyContext)}`,
+        prompt,
+        imagePaths.length === 0
+            ? ''
+            : `Đường dẫn tệp ảnh trên máy: ${JSON.stringify(imagePaths)}`,
+    ]
+        .filter(Boolean)
+        .join('\n');
+}
 
 const recordUsage = (turn: Turn, model: string | null): Promise<boolean> =>
     ideUsage
@@ -63,6 +111,16 @@ type RunSession = {
     workspace: MutableRefObject<string | null>;
     conversation: MutableRefObject<number | null>;
 };
+
+type Handover = { launch: ClaudeLaunch; bound: RunSession };
+
+function readTurns(bound: RunSession): Turn[] {
+    let turns: Turn[] = [];
+
+    bound.setTurns((current) => (turns = current));
+
+    return turns;
+}
 
 export function useAgentTurns({
     root,
@@ -132,18 +190,35 @@ export function useAgentTurns({
     const accountChains = useRef(new Map<string, number[]>());
     const turnModels = useRef(new Map<string, string | null>());
     const replyContexts = useRef(new Map<string, string>());
-    const working = useRef(new Set<string>());
+    const working = useRef(new Map<string, string>());
     const queued = useRef<Waiting[]>([]);
     const [waiting, setWaiting] = useState<Waiting[]>([]);
     const keepQueue = (next: Waiting[]) => {
         queued.current = next;
         setWaiting(next);
     };
-    const flushQueue = useRef<(() => void) | null>(null);
-    const sessionWaiters = useRef(new Set<() => void>());
+    const flushQueue = useRef<((bound: RunSession) => void) | null>(null);
+    const releaseSteered = (runId: string) => {
+        if (queued.current.some((item) => item.steeredTo === runId)) {
+            keepQueue(
+                queued.current.map((item) =>
+                    item.steeredTo === runId
+                        ? { ...item, steeredTo: undefined }
+                        : item,
+                ),
+            );
+        }
+    };
+    const release = useStableCallback(releaseSteered);
     const counter = useRef(0);
     const readChanges = useStableCallback(() => ide.localChanges(root));
     const before = useRef(new Map<string, Map<string, string>>());
+    const isFallbackEnabled = useFallbackEnabled();
+    const launches = useRef(new Map<string, ClaudeLaunch>());
+    const limitedRuns = useRef(new Set<string>());
+    const takeOver = useRef<
+        ((finished: Turn, handover: Handover) => void) | null
+    >(null);
 
     const persist = useStableCallback(
         (turn: Turn, bound: RunSession = sessionBinding) => {
@@ -222,10 +297,6 @@ export function useAgentTurns({
                 case 'session':
                     sessions.current[runCli] = payload;
 
-                    for (const resume of sessionWaiters.current) {
-                        resume();
-                    }
-
                     if (
                         workspace.current !== null &&
                         conversation.current !== null
@@ -285,12 +356,21 @@ export function useAgentTurns({
                     const started = parsePayload<SubagentEvent>(payload);
 
                     if (started !== null) {
-                        working.current.add(started.id);
-                        flushQueue.current?.();
+                        working.current.set(started.id, runId);
+                        update(runId, (turn) =>
+                            withSubagent(turn, started, Date.now()),
+                        );
                         setSubagents((current) =>
                             current.some((agent) => agent.id === started.id)
                                 ? current
-                                : [...current, { ...started, done: false }],
+                                : [
+                                      ...current,
+                                      {
+                                          ...started,
+                                          done: false,
+                                          startedAt: Date.now(),
+                                      },
+                                  ],
                         );
                     }
 
@@ -298,7 +378,13 @@ export function useAgentTurns({
                 }
                 case 'subagentdone':
                     working.current.delete(payload);
-                    update(runId, (turn) => {
+                    update(runId, (current) => {
+                        const turn = withSubagentEnd(
+                            current,
+                            Date.now(),
+                            payload,
+                        );
+
                         if (turn.sub?.[payload] === undefined) {
                             return turn;
                         }
@@ -312,11 +398,40 @@ export function useAgentTurns({
                     setSubagents((current) =>
                         current.map((agent) =>
                             agent.id === payload
-                                ? { ...agent, done: true }
+                                ? { ...agent, done: true, endedAt: Date.now() }
                                 : agent,
                         ),
                     );
                     break;
+                case 'subagentusage': {
+                    const usage = parsePayload<{ id: string; tokens: number }>(
+                        payload,
+                    );
+
+                    if (usage !== null) {
+                        update(runId, (turn) =>
+                            withSubagentTokens(turn, usage.id, usage.tokens),
+                        );
+                    }
+
+                    break;
+                }
+                case 'steered': {
+                    const taken = queued.current.find(
+                        (item) => item.id === payload,
+                    );
+
+                    if (taken !== undefined) {
+                        keepQueue(
+                            queued.current.filter((item) => item !== taken),
+                        );
+                        update(runId, (turn) =>
+                            withUserMessage(turn, taken.prompt),
+                        );
+                    }
+
+                    break;
+                }
                 case 'permission': {
                     const asked = parsePayload<PermissionRequest>(payload);
 
@@ -352,35 +467,53 @@ export function useAgentTurns({
 
                     break;
                 case 'error':
-                    update(runId, (turn) => ({
-                        ...turn,
-                        error: translateError(payload),
-                    }));
-                    break;
-                case 'background':
-                    break;
-                case 'idle':
-                    if (working.current.size > 0) {
-                        update(runId, (turn) => ({
-                            ...turn,
-                            running: false,
-                            permissions: undefined,
-                        }));
-                        flushQueue.current?.();
+                    // * A relayed hop speaks after the chat's own AI answered: it is not taken over.
+                    if (
+                        runCli === 'claude' &&
+                        isClaudeLimit(payload) &&
+                        !drafts.current
+                            .get(runId)
+                            ?.steps?.some((step) => step.kind === 'speaker')
+                    ) {
+                        limitedRuns.current.add(runId);
                     }
 
+                    update(runId, (turn) => ({
+                        ...turn,
+                        error: isHandoverTurn(turn)
+                            ? t('limit_fallback.codex_failed', {
+                                  error: translateError(payload),
+                              })
+                            : translateError(payload),
+                    }));
+                    break;
+                case 'idle':
+                case 'background':
                     break;
                 // * After `result` the chat is free even if the CLI lingers; the `done` after it is ignored.
                 case 'result':
                 default: {
                     runs.current.delete(runId);
                     runSessions.current.delete(runId);
-                    working.current.clear();
+                    release(runId);
+                    const ended = new Set<string>();
+
+                    for (const [agentId, owner] of working.current) {
+                        if (owner === runId) {
+                            ended.add(agentId);
+                            working.current.delete(agentId);
+                        }
+                    }
+
                     setSubagents((current) =>
-                        current.map((agent) => ({ ...agent, done: true })),
+                        current.map((agent) =>
+                            ended.has(agent.id)
+                                ? { ...agent, done: true, endedAt: Date.now() }
+                                : agent,
+                        ),
                     );
                     update(runId, (turn) => ({
-                        ...turn,
+                        ...withSubagentEnd(turn, Date.now()),
                         running: false,
                         permissions: undefined,
                     }));
@@ -416,23 +549,34 @@ export function useAgentTurns({
 
                     turnModels.current.delete(runId);
 
+                    const launch = launches.current.get(runId);
+                    const isTakenOver =
+                        limitedRuns.current.delete(runId) &&
+                        isFallbackEnabled.current;
+
+                    launches.current.delete(runId);
+
                     if (finished !== undefined) {
                         persist(finished, bound);
                         void recordUsage(finished, model).then((limited) => {
-                            if (!limited) {
-                                flushQueue.current?.();
+                            if (!limited && !isTakenOver) {
+                                flushQueue.current?.(bound);
                             }
                         });
                         drafts.current.delete(runId);
+
+                        if (isTakenOver && launch !== undefined) {
+                            takeOver.current?.(finished, { launch, bound });
+                        }
                     } else {
-                        flushQueue.current?.();
+                        flushQueue.current?.(bound);
                     }
                 }
             }
         });
 
         return () => void stop.then((unlisten) => unlisten());
-    }, [persist, readChanges]);
+    }, [persist, readChanges, isFallbackEnabled, release]);
 
     const startTurn = (
         prompt: string,
@@ -441,12 +585,24 @@ export function useAgentTurns({
         fromComposer: boolean,
         triedAccounts: number[] = [],
         replyContext?: string,
+        handover?: Handover,
     ) => {
+        const bound = handover?.bound ?? sessionBinding;
+        const { setTurns, setSubagents, sessions, conversation } = bound;
+        const place = handover?.launch ?? {
+            root,
+            worktree,
+            extraRoots: extraRoots.filter((extra) =>
+                projects.some((project) => project.root === extra),
+            ),
+        };
+        const mode =
+            handover === undefined
+                ? modes[target]
+                : handoverMode(handover.launch.mode, modes.claude);
         const overlapping = runs.current.size > 0;
 
-        if (!overlapping) {
-            setSubagents([]);
-        }
+        setSubagents([]);
 
         const id = `run-${Date.now().toString(36)}-${counter.current++}`;
         if (replyContext !== undefined)
@@ -459,10 +615,18 @@ export function useAgentTurns({
             error: null,
             running: true,
             cli: target,
+            steps:
+                handover === undefined
+                    ? undefined
+                    : [{ kind: 'speaker', cli: target, handover: true }],
         };
 
+        if (target === 'claude') {
+            launches.current.set(id, { ...place, mode });
+        }
+
         runs.current.set(id, target);
-        runSessions.current.set(id, sessionBinding);
+        runSessions.current.set(id, bound);
         chains.current.set(id, tried);
         accountChains.current.set(id, triedAccounts);
         drafts.current.set(id, turn);
@@ -489,32 +653,27 @@ export function useAgentTurns({
                 )
                 .catch(() => undefined);
         }
-        persist(turn);
-        const sessionKnown = waitForSession(
-            sessionWaiters.current,
-            () => !overlapping || sessions.current[target] !== undefined,
-        );
-
-        void sessionKnown
+        persist(turn, bound);
+        void Promise.resolve()
             .then(() => {
-                const session = sessions.current[target] ?? null;
+                // * A takeover starts a new thread: the history is in its prompt, and no earlier thread's choices come with it.
+                const session =
+                    handover === undefined
+                        ? (sessions.current[target] ?? null)
+                        : null;
                 const model = models[target] || null;
 
                 turnModels.current.set(id, model);
 
-                const imagePaths = splitPrompt(prompt)
-                    .files.filter((file) =>
-                        /\.(png|jpe?g|gif|webp)$/i.test(file.path),
-                    )
-                    .map((file) => file.path);
                 const agentPrompt = [
-                    replyContext === undefined
+                    handover === undefined
                         ? ''
-                        : `Ngữ cảnh tin nhắn được trả lời: ${JSON.stringify(replyContext)}`,
-                    prompt,
-                    imagePaths.length === 0
-                        ? ''
-                        : `Đường dẫn tệp ảnh trên máy: ${JSON.stringify(imagePaths)}`,
+                        : handoverPrompt(
+                              readTurns(bound).filter((item) => item.id !== id),
+                              prompt,
+                              handover.launch,
+                          ),
+                    composePrompt(prompt, replyContext),
                 ]
                     .filter(Boolean)
                     .join('\n');
@@ -525,18 +684,19 @@ export function useAgentTurns({
                     agentPrompt,
                     session,
                     models[target] ?? null,
-                    modes[target] === 'default' ? null : modes[target],
-                    (target === 'claude' || target === 'codex') && agentTeam,
-                    root,
-                    extraRoots.filter((extra) =>
-                        projects.some((project) => project.root === extra),
-                    ),
-                    worktree && conversation.current !== null
+                    mode === 'default' ? null : mode,
+                    // * Sub-agent roles may set their own sandbox, so a takeover runs without them.
+                    handover === undefined &&
+                        (target === 'claude' || target === 'codex') &&
+                        agentTeam,
+                    place.root,
+                    // * `--add-dir` grants writing, which a read-only takeover must not get.
+                    handover !== undefined && mode === 'read-only'
+                        ? []
+                        : place.extraRoots,
+                    place.worktree && conversation.current !== null
                         ? `c${conversation.current}`
                         : undefined,
-                    target === 'claude' &&
-                        session !== null &&
-                        runs.current.size > 1,
                     target === 'codex'
                         ? codexReasoningEffort
                         : target === 'claude'
@@ -548,74 +708,184 @@ export function useAgentTurns({
                 runs.current.delete(id);
                 runSessions.current.delete(id);
                 drafts.current.delete(id);
+                release(id);
 
                 const failed = {
                     ...turn,
-                    error: errorText(caught),
+                    error:
+                        handover === undefined
+                            ? errorText(caught)
+                            : t('limit_fallback.codex_failed', {
+                                  error: errorText(caught),
+                              }),
                     running: false,
                 };
 
                 setTurns((current) =>
                     current.map((item) => (item.id === id ? failed : item)),
                 );
-                persist(failed);
-                recordUsage(failed, turnModels.current.get(id) ?? null);
+                persist(failed, bound);
+                void recordUsage(
+                    failed,
+                    turnModels.current.get(id) ?? null,
+                ).then((limited) => {
+                    if (!limited) {
+                        flushQueue.current?.(bound);
+                    }
+                });
                 turnModels.current.delete(id);
             });
     };
 
-    const choose = useStableCallback((picked: string) => {
-        startTurn(picked, cli, [], false);
-    });
+    const runOf = (bound: RunSession) =>
+        [...runSessions.current].find(
+            ([, run]) => run.conversation === bound.conversation,
+        )?.[0];
+
+    const flush = (bound: RunSession) => {
+        if (runOf(bound) !== undefined) {
+            return;
+        }
+
+        const pending = queued.current.filter(
+            (item) => item.bound.conversation === bound.conversation,
+        );
+
+        if (pending.length === 0) {
+            return;
+        }
+
+        const [first] = pending;
+        const isCommand = (item: Waiting) => item.prompt.startsWith('/');
+        const end = pending.findIndex(
+            (item, index) =>
+                index > 0 &&
+                (item.cli !== first.cli || isCommand(item) || isCommand(first)),
+        );
+        const batch = end === -1 ? pending : pending.slice(0, end);
+
+        keepQueue(queued.current.filter((item) => !batch.includes(item)));
+
+        if (isStale(first)) {
+            flush(bound);
+
+            return;
+        }
+
+        const replied = batch.flatMap((item) => item.replyContext ?? []);
+        const start =
+            bound.conversation === conversation ? startTurn : first.start;
+
+        start(
+            batch.map((item) => item.prompt).join('\n\n'),
+            first.cli,
+            [],
+            false,
+            [],
+            replied.length === 0 ? undefined : replied.join('\n\n'),
+        );
+    };
+
+    // * Only Claude takes input while it works; anything else waits for the turn to end.
+    const steer = (runId: string, message: Waiting) => {
+        const mustWait =
+            runs.current.get(runId) !== 'claude' ||
+            message.cli !== 'claude' ||
+            message.prompt.startsWith('/') ||
+            queued.current.some(
+                (item) =>
+                    item !== message &&
+                    item.bound.conversation === message.bound.conversation &&
+                    item.steeredTo !== runId,
+            );
+
+        if (mustWait) {
+            return;
+        }
+
+        keepQueue(
+            queued.current.map((item) =>
+                item === message ? { ...item, steeredTo: runId } : item,
+            ),
+        );
+        void ide
+            .agentSteer(
+                runId,
+                message.id,
+                composePrompt(message.prompt, message.replyContext),
+            )
+            .catch((caught) => {
+                console.error(errorText(caught));
+                releaseSteered(runId);
+            });
+    };
 
     const send = (
         prompt: string,
         fromComposer = true,
         replyContext?: string,
     ) => {
-        if (runs.current.size > 0 && working.current.size === 0) {
-            keepQueue([
-                ...queued.current,
-                {
-                    prompt,
-                    cli,
-                    conversation: conversation.current,
-                    replyContext,
-                },
-            ]);
+        const runId = runOf(sessionBinding);
+        const held = queued.current.filter(
+            (item) =>
+                item.bound.conversation === conversation && !isStale(item),
+        );
 
-            if (fromComposer) {
-                onComposerSent();
-            }
+        if (runId === undefined && held.length === 0) {
+            startTurn(prompt, cli, [], fromComposer, [], replyContext);
 
             return;
         }
 
-        startTurn(prompt, cli, [], fromComposer, [], replyContext);
-    };
+        const message: Waiting = {
+            id: crypto.randomUUID(),
+            prompt,
+            cli,
+            conversation: conversation.current,
+            replyContext,
+            bound: sessionBinding,
+            start: startTurn,
+        };
 
-    const flush = () => {
-        if (
-            queued.current.length > 0 &&
-            (runs.current.size === 0 ||
-                (working.current.size > 0 && runs.current.size === 1))
-        ) {
-            const [next, ...rest] = queued.current;
+        keepQueue([
+            ...queued.current.map((item) =>
+                runId === undefined && held.includes(item)
+                    ? { ...item, cli }
+                    : item,
+            ),
+            message,
+        ]);
 
-            keepQueue(rest);
-            startTurn(next.prompt, next.cli, [], false, [], next.replyContext);
+        if (fromComposer) {
+            onComposerSent();
+        }
+
+        if (runId === undefined) {
+            flush(sessionBinding);
+        } else {
+            steer(runId, message);
         }
     };
 
+    const choose = useStableCallback((picked: string) => {
+        send(picked, false);
+    });
+
     useEffect(() => {
         flushQueue.current = flush;
+        takeOver.current = (finished, handover) =>
+            startTurn(
+                finished.prompt,
+                'codex',
+                [],
+                false,
+                [],
+                replyContexts.current.get(finished.id),
+                handover,
+            );
 
-        const stale = (item: Waiting) =>
-            item.conversation !== null &&
-            item.conversation !== conversation.current;
-
-        if (queued.current.some(stale)) {
-            keepQueue(queued.current.filter((item) => !stale(item)));
+        if (queued.current.some(isStale)) {
+            keepQueue(queued.current.filter((item) => !isStale(item)));
         }
     });
 
@@ -714,14 +984,31 @@ export function useAgentTurns({
                         false,
                         [...triedAccounts, account],
                         replyContexts.current.get(finished.id),
+                        isHandoverTurn(finished)
+                            ? {
+                                  launch: {
+                                      mode: modes.claude,
+                                      root,
+                                      extraRoots,
+                                      worktree,
+                                  },
+                                  bound: sessionBinding,
+                              }
+                            : undefined,
                     );
                 })
                 .catch((caught) => console.error(errorText(caught)));
         },
     );
 
+    const waitingHere = useMemo(
+        () =>
+            waiting.filter((item) => item.bound.conversation === conversation),
+        [waiting, conversation],
+    );
+
     return {
-        waiting,
+        waiting: waitingHere,
         choose,
         sendFromComposer,
         sendPrompt,

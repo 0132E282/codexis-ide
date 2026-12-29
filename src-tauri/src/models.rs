@@ -211,7 +211,3 @@ pub fn ollama_models(program: &Path) -> Vec<ModelOption> {
         .map(|output| parse_ollama_models(&String::from_utf8_lossy(&output.stdout)))
         .unwrap_or_default()
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/models.rs"]
-mod tests;

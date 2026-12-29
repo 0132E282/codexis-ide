@@ -14,10 +14,13 @@ pub mod context;
 pub mod credentials;
 pub mod custom_themes;
 pub mod db;
+pub mod file_watch;
 pub mod formatter;
 pub mod git;
 pub mod git_history;
 mod github_repositories;
+mod hex;
+pub mod ide_mcp;
 pub mod language_server;
 pub mod language_server_catalog;
 pub mod language_server_config;
@@ -25,10 +28,12 @@ pub mod language_server_convert;
 pub mod language_server_install;
 pub mod language_server_protocol;
 pub mod linter;
+mod logging;
 pub mod migrations;
 pub mod models;
 pub mod permission;
 pub mod plans;
+pub mod process_tree;
 pub mod profiles;
 pub mod project_data;
 pub mod projects;
@@ -55,8 +60,25 @@ pub mod workspace;
 
 use tauri::{Emitter, Manager};
 
+pub fn serve_mcp_if_requested() -> bool {
+    let Some(root) = ide_mcp::requested_root(std::env::args_os()) else {
+        return false;
+    };
+
+    logging::init();
+
+    if let Err(error) = ide_mcp::serve(root) {
+        tracing::error!(%error, "IDE MCP server ended with an error");
+        std::process::exit(1);
+    }
+
+    true
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    logging::init();
+
     tauri::Builder::default()
         .menu(app_menu::build)
         .on_menu_event(|app, event| app_menu::handle_event(app, &event))
@@ -72,6 +94,10 @@ pub fn run() {
                     .flatten();
 
                 terminals.close_owned(window.label());
+                window
+                    .app_handle()
+                    .state::<file_watch::FileWatchers>()
+                    .release(window.label());
 
                 // * The main window shows the code side of that folder again.
                 if let Some(root) = code_root {
@@ -93,6 +119,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::files::workspace_info,
+            commands::watch::workspace_watch,
+            commands::watch::workspace_unwatch,
             commands::projects::projects_list,
             commands::projects::projects_add,
             commands::projects::projects_clone_repository,
@@ -181,6 +209,7 @@ pub fn run() {
             commands::language_server::language_server_apply_edit,
             commands::agent::agent_send,
             commands::agent::agent_permission,
+            commands::agent::agent_steer,
             commands::agent::agent_stop,
             commands::attachments::attachment_save,
             commands::attachments::attachment_read,

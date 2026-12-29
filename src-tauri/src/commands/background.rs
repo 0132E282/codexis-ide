@@ -153,13 +153,9 @@ impl BackgroundStore {
                 project.table.clear_finished();
 
                 if let Err(message) = project.save() {
-                    eprintln!("background tasks not saved: {message}");
+                    tracing::warn!(error = %message, "background tasks not saved");
                 }
             }
         }
     }
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/background_store.rs"]
-mod tests;

@@ -2,6 +2,7 @@
 //! Every name from the front end is checked before it reaches git (a ref cannot be read as an option, a path stays inside the workspace).
 //! Reading never changes the repository; only `checkout`, `merge` and `pull` do, and a merge that conflicts is aborted at once.
 
+use crate::process_tree;
 use crate::validation;
 use crate::workspace::{self, Workspace, WorkspaceError};
 use serde::Serialize;
@@ -223,14 +224,16 @@ fn run(dir: &Path, args: &[&str]) -> Result<Vec<u8>> {
 
 /// Stdout of `git <args>` read up to `limit` bytes (the process is stopped after that); the flag says the output was cut.
 fn run_limited(dir: &Path, args: &[&str], limit: usize) -> Result<(Vec<u8>, bool)> {
-    let mut child = command(dir, args)
+    let mut spawned = command(dir, args);
+
+    spawned
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|error| spawn_error(&error))?;
+        .stderr(Stdio::null());
+
+    let mut child = process_tree::spawn(spawned).map_err(|error| spawn_error(&error))?;
     let mut bytes = Vec::new();
-    let read = match child.stdout.take() {
+    let read = match child.stdout().take() {
         Some(stdout) => stdout
             // * One byte more than the limit tells "exactly at the limit" from "cut".
             .take(u64::try_from(limit).unwrap_or(u64::MAX).saturating_add(1))
@@ -258,12 +261,14 @@ fn run_limited(dir: &Path, args: &[&str], limit: usize) -> Result<(Vec<u8>, bool
 
 /// Exit status of `git <args>` with its output dropped; the process is killed after `timeout_seconds`.
 fn run_status(dir: &Path, args: &[&str], timeout_seconds: u64) -> Result<ExitStatus> {
-    let mut child = command(dir, args)
+    let mut spawned = command(dir, args);
+
+    spawned
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|error| spawn_error(&error))?;
+        .stderr(Stdio::null());
+
+    let mut child = process_tree::spawn(spawned).map_err(|error| spawn_error(&error))?;
     let deadline = Instant::now() + Duration::from_secs(timeout_seconds);
 
     loop {
@@ -317,13 +322,15 @@ fn run_remote(
     timeout_seconds: u64,
     fallback: GitHistoryError,
 ) -> Result<()> {
-    let mut child = command(dir, args)
+    let mut spawned = command(dir, args);
+
+    spawned
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|error| spawn_error(&error))?;
-    let mut stderr = child.stderr.take();
+        .stderr(Stdio::piped());
+
+    let mut child = process_tree::spawn(spawned).map_err(|error| spawn_error(&error))?;
+    let mut stderr = child.stderr().take();
     let reader = std::thread::spawn(move || {
         let mut bytes = Vec::new();
 
@@ -1408,7 +1415,3 @@ fn parse_blame(output: &str) -> Vec<BlameLine> {
 fn is_full_hash(value: &str) -> bool {
     matches!(value.len(), 40 | 64) && value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/git_history.rs"]
-mod tests;

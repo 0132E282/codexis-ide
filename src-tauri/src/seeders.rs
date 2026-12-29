@@ -15,10 +15,16 @@ pub fn is_done(connection: &Connection, name: &str) -> bool {
 /// Records that the seed `name` ran, so it is not run again.
 pub fn mark_done(connection: &Connection, name: &str) {
     // Best effort: without the flag the seed is only tried again at the next start.
-    let _ = sql::upsert(
+    if let Err(error) = sql::upsert(
         connection,
         "meta",
         &["key"],
         vec![("key", Value::from(name)), ("value", Value::from("1"))],
-    );
+    ) {
+        tracing::warn!(
+            code = crate::db::error_code(&error),
+            name,
+            "seed not marked as done"
+        );
+    }
 }

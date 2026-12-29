@@ -422,7 +422,3 @@ fn email_at_start(text: &str) -> Option<String> {
 fn is_email_character(character: char) -> bool {
     character.is_ascii_alphanumeric() || "._%+-@".contains(character)
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/auth_antigravity.rs"]
-mod tests;

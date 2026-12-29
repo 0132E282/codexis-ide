@@ -4,8 +4,6 @@ import { ResizeHandle } from '@/components/ai-chat/resize-handle';
 import type { GridMember } from '@/lib/ide';
 import { t } from '@/lib/i18n';
 import {
-    SPLIT_COLUMNS,
-    SPLIT_ROWS,
     evenTracks,
     moveBoundary,
     splitGutters,
@@ -28,19 +26,19 @@ function gutterStyle(gutter: SplitGutter, tracks: SplitTracks): CSSProperties {
     });
 
     if (gutter.axis === 'x') {
-        const { start, length } = across(tracks.rows, SPLIT_ROWS);
+        const { start, length } = across(tracks.rows, tracks.rows.length);
 
         return {
-            left: `calc(${at(tracks.columns, SPLIT_COLUMNS, gutter.boundary)} + ${gutter.boundary - 0.5}px)`,
+            left: `calc(${at(tracks.columns, tracks.columns.length, gutter.boundary)} + ${gutter.boundary - 0.5}px)`,
             top: start,
             height: length,
         };
     }
 
-    const { start, length } = across(tracks.columns, SPLIT_COLUMNS);
+    const { start, length } = across(tracks.columns, tracks.columns.length);
 
     return {
-        top: `calc(${at(tracks.rows, SPLIT_ROWS, gutter.boundary)} + ${gutter.boundary - 0.5}px)`,
+        top: `calc(${at(tracks.rows, tracks.rows.length, gutter.boundary)} + ${gutter.boundary - 0.5}px)`,
         left: start,
         width: length,
     };
@@ -275,7 +273,7 @@ export function SplitGutters({
             onPointerUp={end}
             onPointerCancel={end}
             onLostPointerCapture={end}
-            onDoubleClick={() => onChange(evenTracks())}
+            onDoubleClick={() => onChange(evenTracks(tracks.columns.length))}
             onKeyDown={(event) => step(event, gutter)}
             className="duration-150 ease-out motion-reduce:transition-none motion-reduce:[&>span]:transition-none"
         />

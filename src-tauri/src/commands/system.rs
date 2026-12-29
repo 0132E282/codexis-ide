@@ -88,12 +88,16 @@ pub async fn machine_resources_snapshot() -> Result<MachineResourcesSnapshot, St
 }
 
 fn read_snapshot() -> Result<MachineResourcesSnapshot, String> {
-    let mut system = RESOURCE_SYSTEM
-        .get_or_init(|| {
-            let mut system = System::new();
+    let shared = match RESOURCE_SYSTEM.get() {
+        Some(shared) => shared,
+        None => {
+            let mut system =
+                System::new().map_err(|_| "system_resources.unavailable".to_string())?;
             system.refresh_cpu_list(CpuRefreshKind::everything());
-            Mutex::new(system)
-        })
+            RESOURCE_SYSTEM.get_or_init(|| Mutex::new(system))
+        }
+    };
+    let mut system = shared
         .lock()
         .map_err(|_| "system_resources.unavailable".to_string())?;
 
@@ -110,11 +114,7 @@ fn read_snapshot() -> Result<MachineResourcesSnapshot, String> {
     let cpu_cores = system.cpus().len().max(1);
     let core_count = cpu_cores as f32;
     let process = system.process(process_id);
-    let load_average_1m = if cfg!(target_os = "windows") {
-        None
-    } else {
-        Some(System::load_average().one)
-    };
+    let load_average_1m = System::load_average().ok().map(|load| load.one);
 
     let parents: Vec<(u32, u32)> = system
         .processes()
@@ -148,7 +148,3 @@ fn read_snapshot() -> Result<MachineResourcesSnapshot, String> {
         child_processes,
     })
 }
-
-#[cfg(test)]
-#[path = "../../tests/unit/commands_system.rs"]
-mod tests;

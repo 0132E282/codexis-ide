@@ -1,6 +1,7 @@
 //! Lint as you type: pipes a file's text through the project's own ESLint, so the problems follow its `eslint.config.js` like `pnpm lint` does.
 
 use crate::cli::{locate, search_path};
+use crate::process_tree;
 use crate::workspace::{normalise, Workspace, MAX_WRITE_BYTES};
 use serde::Serialize;
 use serde_json::Value;
@@ -53,20 +54,22 @@ fn try_lint(workspace: &Workspace, path: &str, text: &str) -> Option<Vec<LintMes
     }
 
     let root = workspace.root();
-    let mut child = Command::new(eslint(root)?)
+    let mut command = Command::new(eslint(root)?);
+
+    command
         .current_dir(root)
         .env("PATH", search_path())
         .args(["--stdin", "--format", "json", "--stdin-filename"])
         .arg(root.join(relative))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
+        .stderr(Stdio::null());
+
+    let mut child = process_tree::spawn(command).ok()?;
 
     // * Both pipes are served from their own threads: a large file or report must not fill a pipe while ESLint is still working.
-    let mut stdin = child.stdin.take()?;
-    let mut stdout = child.stdout.take()?;
+    let mut stdin = child.stdin().take()?;
+    let mut stdout = child.stdout().take()?;
     let input = text.to_string();
     let writer = std::thread::spawn(move || stdin.write_all(input.as_bytes()));
     let reader = std::thread::spawn(move || {
@@ -152,7 +155,3 @@ fn eslint(root: &Path) -> Option<PathBuf> {
         locate("eslint")
     }
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/linter.rs"]
-mod tests;

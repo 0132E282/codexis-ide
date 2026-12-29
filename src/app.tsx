@@ -18,10 +18,10 @@ import type { PanelChoice } from '@/components/shell/titlebar-tabs';
 import { SplitDropTarget } from '@/components/shell/split-drop-target';
 import type { SplitDrop } from '@/components/shell/split-drop-target';
 import { AppRail, HomeScreen } from '@/components/shell/home-screen';
-import { OnboardingScreen } from '@/components/shell/onboarding';
 import { PullRequestsScreen } from '@/components/shell/pull-requests-screen';
 import { LoginScreen } from '@/components/shell/accounts';
 import { OPEN_PROJECT_WINDOW_EVENT } from '@/lib/project-window';
+import { setFilesClosed } from '@/lib/files-closed';
 import { t } from '@/lib/i18n';
 import { toast } from 'sonner';
 import { OPEN_USAGE_EVENT } from '@/components/shell/chat/builtin-commands';
@@ -91,6 +91,11 @@ import {
 const SettingsPage = lazy(() =>
     import('@/components/shell/settings-dialog').then((module) => ({
         default: module.SettingsPage,
+    })),
+);
+const OnboardingScreen = lazy(() =>
+    import('@/components/shell/onboarding').then((module) => ({
+        default: module.OnboardingScreen,
     })),
 );
 const UsagePage = lazy(() =>
@@ -1348,14 +1353,16 @@ export default function App() {
             setActiveTab(activeRoot, chatTabKey(activeState.conversation));
         }
 
+        const filesHidden = !(activeState.filesHidden || isTerminalShown);
+
+        if (panel === 'files' && filesHidden) {
+            setFilesClosed(true);
+        }
+
         patchPane(
             activeKey,
             panel === 'files'
-                ? {
-                      filesHidden: !(
-                          activeState.filesHidden || isTerminalShown
-                      ),
-                  }
+                ? { filesHidden }
                 : { changesShown: activeState.changesShown + 1 },
         );
     };
@@ -2021,21 +2028,23 @@ export default function App() {
                                     !showPanel &&
                                     !showGrid &&
                                     (onboardingOpen ? (
-                                        <OnboardingScreen
-                                            projects={projects}
-                                            authStatuses={auth.statuses}
-                                            authError={auth.error}
-                                            onOpenFolder={
-                                                createProjectFromFolder
-                                            }
-                                            onOpenSettings={() =>
-                                                setSettingsTab('agent')
-                                            }
-                                            onOpenRemote={() =>
-                                                setPhoneOpen(true)
-                                            }
-                                            onFinish={finishOnboarding}
-                                        />
+                                        <Suspense fallback={null}>
+                                            <OnboardingScreen
+                                                projects={projects}
+                                                authStatuses={auth.statuses}
+                                                authError={auth.error}
+                                                onOpenFolder={
+                                                    createProjectFromFolder
+                                                }
+                                                onOpenSettings={() =>
+                                                    setSettingsTab('agent')
+                                                }
+                                                onOpenRemote={() =>
+                                                    setPhoneOpen(true)
+                                                }
+                                                onFinish={finishOnboarding}
+                                            />
+                                        </Suspense>
                                     ) : (
                                         // * A chat or project dropped on the start screen opens it (two drops in a row split the screen).
                                         <SplitDropTarget
