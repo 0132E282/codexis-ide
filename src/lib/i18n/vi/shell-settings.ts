@@ -88,7 +88,7 @@ export const shellSettingsVietnamese: Record<string, string> = {
         'Cho phép chat Claude điều khiển trình duyệt qua Playwright MCP (chạy bằng npx). Áp dụng từ tin nhắn kế tiếp.',
     'mcp_tab.claude_ide': 'Thông tin dự án cho chat Claude',
     'mcp_tab.claude_ide_hint':
-        'Cho phép chat Claude đọc tên, thư mục, nhánh git và danh sách tệp thay đổi của dự án đang mở qua MCP của IDE (chỉ đọc). Áp dụng từ tin nhắn kế tiếp.',
+        'Cho phép chat Claude đọc tên, thư mục, nhánh git và danh sách tệp thay đổi của dự án đang mở, tìm trong mã và liệt kê ký hiệu của một tệp qua MCP của IDE (chỉ đọc). Áp dụng từ tin nhắn kế tiếp.',
     'mcp_tab.no_mcp_servers_configured':
         'Chưa có MCP server nào được cấu hình.',
     'rules_tab.beginning_of_content': 'Nội dung đầu',
@@ -429,4 +429,57 @@ export const shellSettingsVietnamese: Record<string, string> = {
     'errors.custom_themes.not_found': 'Chủ đề đã bị xóa trước đó.',
     'errors.custom_themes.read_failed': 'Không đọc được tệp chủ đề.',
     'errors.custom_themes.save_failed': 'Không lưu được tệp chủ đề.',
+    'connections.title': 'Kết nối',
+    'connections.hint':
+        'Mỗi kết nối là một tài khoản, chỉ được nạp cho các AI đã đánh dấu, từ tin nhắn kế tiếp. Lưu ngay, không sửa cấu hình CLI của bạn. Token được lưu không mã hoá trong tệp dữ liệu của app (chỉ tài khoản máy của bạn đọc được) và được đưa cho CLI qua biến môi trường, nên lệnh do AI chạy trong lượt đó cũng đọc được. Đăng nhập trình duyệt do CLI giữ, riêng cho từng CLI và từng tài khoản CLI. Antigravity và OpenClaw chưa nạp được kết nối.',
+    'connections.add': 'Thêm kết nối',
+    'connections.service': 'Dịch vụ',
+    'connections.label': 'Tên gợi nhớ',
+    'connections.account': 'Email hoặc workspace (tuỳ chọn)',
+    'connections.client_id': 'OAuth client ID',
+    'connections.client_secret': 'OAuth client secret',
+    'connections.token': 'Token truy cập',
+    'connections.token_optional': 'Token / API key (tuỳ chọn)',
+    'connections.products': 'Sản phẩm (mỗi sản phẩm đăng nhập một lần)',
+    'connections.load_in': 'Nạp cho',
+    'connections.google_setup':
+        'Google yêu cầu OAuth client của riêng bạn: tạo client loại Web application trong Google Cloud, bật MCP API của từng sản phẩm và thêm redirect URI {url}. Chỉ Claude và Ollama dùng được.',
+    'connections.slack_setup':
+        'Slack yêu cầu app Slack của riêng bạn (đã bật MCP): thêm redirect URL {url} rồi nhập client ID và secret. Chỉ Claude và Ollama dùng được.',
+    'connections.duplicate_secret':
+        'Token này đã được dùng ở kết nối “{label}”.',
+    'connections.duplicate_account':
+        'Tài khoản này đã được thêm ở kết nối “{label}”.',
+    'connections.duplicate_label': 'Đã có kết nối cùng dịch vụ tên “{label}”.',
+    'connections.add_anyway': 'Vẫn thêm',
+    'connections.token_saved': 'Đã lưu token',
+    'connections.sign_in': 'Đăng nhập cho {target}',
+    'connections.sign_in_again': 'Đăng nhập lại cho {target}',
+    'connections.waiting':
+        'Đang chờ đăng nhập trong trình duyệt. Muốn dùng tài khoản khác thì đổi tài khoản trên trang đó.',
+    'connections.cancel': 'Huỷ',
+    'connections.keep': 'Giữ lại',
+    'connections.remove_title': 'Xoá kết nối {name}?',
+    'connections.remove_text':
+        'Xoá token đã lưu và đăng xuất các CLI đã đăng nhập từ app. Quyền đã cấp ở dịch vụ thì thu hồi trên trang của dịch vụ.',
+    'connections.sign_out_failed':
+        'Đã xoá kết nối, nhưng có CLI chưa đăng xuất được. Hãy thu hồi quyền trên trang của dịch vụ.',
+    'connections.product_gmail': 'Gmail',
+    'connections.product_drive': 'Drive',
+    'connections.product_calendar': 'Lịch',
+    'connections.product_docs': 'Tài liệu',
+    'connections.product_sheets': 'Trang tính',
+    'connections.product_slides': 'Trang trình bày',
+    'connections.product_chat': 'Chat',
+    'connections.product_tasks': 'Việc cần làm',
+    'connections.product_people': 'Danh bạ',
+    'errors.connections.invalid': 'Thông tin kết nối không hợp lệ.',
+    'errors.connections.too_many': 'Đã đủ số kết nối tối đa (20).',
+    'errors.connections.not_found': 'Không tìm thấy kết nối.',
+    'errors.connections.failed': 'Không xử lý được kết nối.',
+    'errors.connections.unsupported': 'AI này không dùng được kết nối đó.',
+    'errors.connections.cli_missing': 'Chưa cài CLI cần để đăng nhập.',
+    'errors.connections.sign_in_busy': 'Đang có một lần đăng nhập khác.',
+    'errors.connections.sign_in_failed': 'Đăng nhập không thành công.',
+    'errors.connections.sign_in_cancelled': 'Đã huỷ đăng nhập.',
 };

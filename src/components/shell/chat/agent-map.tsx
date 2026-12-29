@@ -1,3 +1,4 @@
+import { Square } from 'lucide-react';
 import { useState } from 'react';
 import {
     ElapsedTime,
@@ -5,6 +6,17 @@ import {
 } from '@/components/shell/chat/subagent-status';
 import { SubagentView } from '@/components/shell/chat/subagent-view';
 import type { Turn } from '@/components/shell/chat/turn';
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+    AlertDialogTrigger,
+} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import {
     Dialog,
@@ -22,21 +34,63 @@ type MappedAgent = {
     startedAt: number;
     endedAt?: number;
     tokens?: number;
+    activity?: string;
 };
+
+const LEADING_SETUP =
+    /^(?:\s*(?:cd\s+(?:"[^"]*"|'[^']*'|[^\s;&|]+)|(?:export\s+)?\w+=(?:"[^"]*"|'[^']*'|[^\s;&|]*)|env(?=\s))(?:\s*(?:&&|;|\n)|(?=\s))\s*)+/;
+
+function shortCommand(command: string): string {
+    const [first] = command
+        .trim()
+        .replace(LEADING_SETUP, '')
+        .split(/\s+(?:&&|\|\||\|)\s+|;\s|\n/);
+
+    return first.replace(/^[^\s"']*\//, '');
+}
+
+function describeActivity(steps: Turn['steps']): string | undefined {
+    const step = [...(steps ?? [])]
+        .reverse()
+        .find((item) => item.kind === 'tool' && item.status === 'running');
+
+    if (step?.kind !== 'tool') {
+        return undefined;
+    }
+
+    const input = step.input.trim();
+    const target =
+        step.name === 'Bash'
+            ? shortCommand(input)
+            : /^\/[^\n]*$/.test(input)
+              ? input.slice(input.lastIndexOf('/') + 1)
+              : input.split('\n')[0];
+
+    return [step.name, step.description || target].filter(Boolean).join(' · ');
+}
+
+function toMappedAgent(
+    turn: Turn,
+    id: string,
+    call: { name: string; description: string },
+    agent: { startedAt: number; endedAt?: number; tokens?: number },
+): MappedAgent {
+    const done = agent.endedAt !== undefined || !turn.running;
+
+    return {
+        ...agent,
+        id,
+        label: call.description || call.name,
+        done,
+        activity: done ? undefined : describeActivity(turn.sub?.[id]),
+    };
+}
 
 function listAgents(turns: Turn[]): MappedAgent[] {
     return turns.flatMap((turn) =>
         (turn.steps ?? []).flatMap((step) =>
             step.kind === 'tool' && step.agent !== undefined
-                ? [
-                      {
-                          ...step.agent,
-                          id: step.id,
-                          label: step.description || step.name,
-                          done:
-                              step.agent.endedAt !== undefined || !turn.running,
-                      },
-                  ]
+                ? [toMappedAgent(turn, step.id, step, step.agent)]
                 : [],
         ),
     );
@@ -51,11 +105,13 @@ export function AgentMap({
     title,
     model,
     contextTokens,
+    onStopAll,
 }: {
     turns: Turn[];
     title: string;
     model: string | null;
     contextTokens: number | null;
+    onStopAll: () => void;
 }) {
     const [isOpen, setIsOpen] = useState(false);
     const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -103,6 +159,42 @@ export function AgentMap({
                             })}
                         </DialogDescription>
                     </DialogHeader>
+                    {isAnyRunning && (
+                        <AlertDialog>
+                            <AlertDialogTrigger asChild>
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    className="justify-self-end"
+                                >
+                                    <Square
+                                        aria-hidden="true"
+                                        className="size-3.5"
+                                    />
+                                    {t('agent_map.stop_all')}
+                                </Button>
+                            </AlertDialogTrigger>
+                            <AlertDialogContent>
+                                <AlertDialogHeader>
+                                    <AlertDialogTitle>
+                                        {t('agent_map.stop_all_title')}
+                                    </AlertDialogTitle>
+                                    <AlertDialogDescription>
+                                        {t('agent_map.stop_all_description')}
+                                    </AlertDialogDescription>
+                                </AlertDialogHeader>
+                                <AlertDialogFooter>
+                                    <AlertDialogCancel>
+                                        {t('common.cancel')}
+                                    </AlertDialogCancel>
+                                    <AlertDialogAction onClick={onStopAll}>
+                                        {t('agent_map.stop_all')}
+                                    </AlertDialogAction>
+                                </AlertDialogFooter>
+                            </AlertDialogContent>
+                        </AlertDialog>
+                    )}
                     {selected ? (
                         <SubagentView
                             id={selected.id}
@@ -111,8 +203,8 @@ export function AgentMap({
                             backLabel={t('subagent_panel.back')}
                         />
                     ) : (
-                        <div className="flex min-w-0 items-center">
-                            <div className="w-2/5 min-w-0 rounded-md border bg-card px-3 py-2">
+                        <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:gap-0">
+                            <div className="min-w-0 rounded-md border bg-card px-3 py-2 sm:w-2/5">
                                 <p className="flex items-center gap-2 text-sm font-semibold">
                                     <StatusDot
                                         isRunning={turns.some(
@@ -131,9 +223,9 @@ export function AgentMap({
                             </div>
                             <span
                                 aria-hidden="true"
-                                className="w-6 shrink-0 border-t"
+                                className="hidden w-6 shrink-0 border-t sm:block"
                             />
-                            <ul className="max-h-[50vh] min-w-0 flex-1 overflow-y-auto">
+                            <ul className="max-h-[50vh] min-w-0 overflow-x-hidden overflow-y-auto sm:flex-1">
                                 {subagents.map((agent) => (
                                     <li
                                         key={agent.id}
@@ -144,14 +236,14 @@ export function AgentMap({
                                             onClick={() =>
                                                 setSelectedId(agent.id)
                                             }
-                                            className="w-full min-w-0 rounded-md border bg-card px-3 py-2 text-left hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                            className="w-full min-w-0 rounded-md border bg-card px-3 py-2 text-left hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
                                         >
                                             <span className="flex items-center gap-2 text-sm font-medium">
                                                 <StatusDot
                                                     isRunning={!agent.done}
                                                 />
                                                 <span
-                                                    className="truncate"
+                                                    className="min-w-0 truncate"
                                                     title={agent.label}
                                                 >
                                                     {agent.label}
@@ -177,6 +269,14 @@ export function AgentMap({
                                                 {agent.tokens !== undefined &&
                                                     ` · ${t('agent_map.tokens', { tokens: formatTokens(agent.tokens) })}`}
                                             </span>
+                                            {agent.activity !== undefined && (
+                                                <span
+                                                    className="block truncate pl-4 font-mono text-xs text-muted-foreground"
+                                                    title={agent.activity}
+                                                >
+                                                    {agent.activity}
+                                                </span>
+                                            )}
                                         </button>
                                     </li>
                                 ))}

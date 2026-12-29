@@ -102,6 +102,48 @@ impl CredentialStore {
         Ok(())
     }
 
+    pub fn save_connection_secret(&self, id: i64, value: &str) -> Result<(), CredentialError> {
+        validation::api_key(value).map_err(|_| CredentialError::Invalid)?;
+
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| CredentialError::SaveFailed)?;
+
+        sql::upsert(
+            &connection,
+            "credentials",
+            &["name"],
+            vec![
+                ("name", Value::from(connection_secret_name(id))),
+                ("value", Value::from(value)),
+            ],
+        )
+        .map_err(|_| CredentialError::SaveFailed)?;
+
+        Ok(())
+    }
+
+    pub fn connection_secret(&self, id: i64) -> Result<Option<String>, CredentialError> {
+        self.get(&connection_secret_name(id))
+    }
+
+    pub fn remove_connection_secret(&self, id: i64) -> Result<(), CredentialError> {
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| CredentialError::SaveFailed)?;
+
+        sql::delete_where(
+            &connection,
+            "credentials",
+            Condition::all().add(Expr::col(Alias::new("name")).eq(connection_secret_name(id))),
+        )
+        .map_err(|_| CredentialError::SaveFailed)?;
+
+        Ok(())
+    }
+
     /// Forgets the key `name`.
     ///
     /// # Errors
@@ -183,6 +225,10 @@ impl CredentialStore {
     pub fn openai_api_key(&self) -> Result<Option<String>, CredentialError> {
         self.get(OPENAI_API_KEY)
     }
+}
+
+fn connection_secret_name(id: i64) -> String {
+    format!("mcp_connection_{id}")
 }
 
 /// Called once at start-up with the database path.

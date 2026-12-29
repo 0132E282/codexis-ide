@@ -467,6 +467,37 @@ const workbenchTabsSlice = createSlice({
                       },
             );
         },
+        viewerFileRemoved: (
+            state,
+            action: PayloadAction<{ root: string; path: string }>,
+        ) => {
+            const { root, path: closed } = action.payload;
+            const key = fileTabKey(closed);
+
+            return changeProject(state, root, (project) =>
+                !project.viewer.tabs.includes(closed) &&
+                !project.restoreFiles.includes(closed)
+                    ? project
+                    : {
+                          ...project,
+                          viewer: {
+                              tabs: project.viewer.tabs.filter(
+                                  (path) => path !== closed,
+                              ),
+                              preview:
+                                  project.viewer.preview === closed
+                                      ? null
+                                      : project.viewer.preview,
+                          },
+                          restoreFiles: project.restoreFiles.filter(
+                              (path) => path !== closed,
+                          ),
+                          order: project.order.filter((item) => item !== key),
+                          active:
+                              project.active === key ? null : project.active,
+                      },
+            );
+        },
         restoreFilesTaken: (state, action: PayloadAction<{ root: string }>) =>
             changeProject(state, action.payload.root, (project) =>
                 project.restoreFiles.length === 0
@@ -532,6 +563,7 @@ export const {
     tabRemoved,
     tabMoved,
     viewerFilesReported,
+    viewerFileRemoved,
     restoreFilesTaken,
     gitChangesReported,
     agentFileEdited,

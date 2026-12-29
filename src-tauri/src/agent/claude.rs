@@ -5,6 +5,7 @@ use super::{
     UNASKED_AUTO_MODE,
 };
 use crate::cli::{self, CliKind};
+use crate::connections::{McpEndpoint, CALLBACK_PORT};
 use crate::context::ContextUsage;
 use crate::ide_mcp;
 use crate::plans::types::Plan;
@@ -42,6 +43,20 @@ fn deny_settings(dirs: &[String]) -> String {
     serde_json::json!({ "permissions": { "deny": rules } }).to_string()
 }
 
+pub(crate) fn claude_mcp_entry(endpoint: &McpEndpoint) -> serde_json::Value {
+    let mut entry = serde_json::json!({"type": "http", "url": endpoint.url});
+
+    if let Some(variable) = endpoint.secret_variable {
+        entry["headers"] = serde_json::json!({"Authorization": format!("Bearer ${{{variable}}}")});
+    }
+
+    if let Some(client_id) = &endpoint.client_id {
+        entry["oauth"] = serde_json::json!({"clientId": client_id, "callbackPort": CALLBACK_PORT});
+    }
+
+    entry
+}
+
 /// The `--mcp-config` of a turn: only the servers switched on in the settings; None when there is none.
 fn mcp_config(options: &TurnOptions<'_>) -> Option<String> {
     let mut servers = serde_json::Map::new();
@@ -55,6 +70,10 @@ fn mcp_config(options: &TurnOptions<'_>) -> Option<String> {
 
     if let Some(server) = options.ide_mcp_root.and_then(ide_mcp::server_entry) {
         servers.insert(ide_mcp::SERVER_NAME.to_string(), server);
+    }
+
+    for endpoint in options.connections {
+        servers.insert(endpoint.name.clone(), claude_mcp_entry(endpoint));
     }
 
     (!servers.is_empty()).then(|| serde_json::json!({ "mcpServers": servers }).to_string())

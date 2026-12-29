@@ -724,6 +724,7 @@ export const shellMainEnglish: Record<string, string> = {
     'voice_transcript.speak': 'Say something…',
     'voice_transcript.failed':
         'Could not listen: allow the microphone for the app.',
+    'voice_transcript.thinking': 'Thinking…',
     'voice_transcript.close': 'Stop listening',
     'voice_quick.title': 'Voice and reading speed',
     'voice_quick.voice': 'Voice',
@@ -778,4 +779,19 @@ export const shellMainEnglish: Record<string, string> = {
         'Cannot close while the group contains a file. Save your changes; closing a file in a group is not yet supported.',
     'titlebar_tabs.group_members': 'Panes of the group',
     'titlebar_tabs.ungroup': 'Remove {title} from the group',
+    'browser.title': 'Browser',
+    'browser.back': 'Back',
+    'browser.forward': 'Forward',
+    'browser.reload': 'Reload',
+    'browser.open_external': 'Open in system browser',
+    'browser.close': 'Close browser panel',
+    'browser.address': 'Address',
+    'browser.address_placeholder': 'Enter an address, e.g. localhost:3000',
+    'browser.empty': 'Enter an address to open a page here.',
+    'browser.covered': 'The page is hidden while something is shown over it.',
+    'browser.resize': 'Resize browser panel',
+    'errors.browser.invalid_url':
+        'Only http and https addresses can be opened.',
+    'errors.browser.failed': 'The browser panel could not do that.',
+    'errors.browser.ipc_denied': 'Web pages cannot use the app.',
 };

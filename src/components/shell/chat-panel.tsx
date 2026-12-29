@@ -12,15 +12,6 @@ import {
 } from 'react';
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import {
-    Files,
-    FolderOpen,
-    ListChecks,
-    Search,
-    Sparkles,
-    Terminal,
-} from 'lucide-react';
-import logo from '@/assets/logo.png';
 import { ChoiceCard } from '@/components/ai-chat/choice-card';
 import { ResizeHandle } from '@/components/ai-chat/resize-handle';
 import { ProjectRow } from '@/components/shell/chat/project-row';
@@ -33,14 +24,14 @@ import { useChatSession } from '@/components/shell/chat/use-chat-session';
 import { useStableCallback } from '@/components/shell/chat/use-stable-callback';
 import { useFreshAnswer } from '@/components/shell/chat/use-fresh-answer';
 import { useTooNarrow } from '@/components/shell/chat/use-too-narrow';
-import { ChatStartUsage } from '@/components/shell/chat/chat-start-usage';
+import { StartScreen } from '@/components/shell/chat/start-screen';
 import {
     OPEN_USAGE_EVENT,
     type BuiltinCommand,
 } from '@/components/shell/chat/builtin-commands';
 import type { ContextUsage } from '@/components/shell/context-panel';
 import { Composer } from '@/components/shell/composer';
-import { Button } from '@/components/ui/button';
+import { useVoiceConversation } from '@/hooks/use-voice-conversation';
 import { cn } from '@/lib/utils';
 import { useResizableWidth } from '@/hooks/use-resizable-width';
 import { markChatActive } from '@/hooks/use-voice-preferences';
@@ -67,27 +58,6 @@ import { agentModesSet } from '@/store/ui-slice';
 
 const CHAT_MAX_WIDTH = 560;
 const conversationScrollPositions = new Map<string, number>();
-const IS_MAC =
-    typeof navigator !== 'undefined' &&
-    /Mac|iPhone|iPad/.test(navigator.userAgent);
-const SHORTCUT_MODIFIER = IS_MAC ? '⌘' : 'Ctrl';
-const SHORTCUT_SHIFT = IS_MAC ? '⇧' : 'Shift';
-const SHORTCUT_ARIA_MODIFIER = IS_MAC ? 'Meta' : 'Control';
-const SHORTCUT_HINT_CLASS =
-    'inline-flex h-5 min-w-5 items-center justify-center rounded border border-border/70 bg-muted/40 px-1 font-mono text-[10px] leading-none text-muted-foreground';
-
-function ShortcutKeys({ keys }: { keys: string[] }) {
-    return (
-        <span aria-hidden="true" className="ml-auto inline-flex shrink-0 gap-1">
-            {keys.map((key) => (
-                <kbd key={key} className={SHORTCUT_HINT_CLASS}>
-                    {key}
-                </kbd>
-            ))}
-        </span>
-    );
-}
-
 export type SharedChatOptions = {
     modes: Record<AgentCli, string>;
     agentTeam: boolean;
@@ -120,6 +90,8 @@ export function ChatPanel({
     onLeaveSubagent,
     attachFile,
     sendRequest = null,
+    draftRequest = null,
+    onFindFile,
     selectedFile = null,
     headerStart,
     headerActions,
@@ -148,6 +120,8 @@ export function ChatPanel({
     viewSubagent: string | null;
     attachFile: { path: string; n: number } | null;
     sendRequest?: { text: string; n: number } | null;
+    draftRequest?: { text: string; n: number } | null;
+    onFindFile?: () => void;
     selectedFile?: string | null;
     onLeaveSubagent: () => void;
     headerStart?: ReactNode;
@@ -650,6 +624,25 @@ export function ChatPanel({
         }
     }, [sendRequest, sendPrompt]);
 
+    const seenDraftRequest = useRef(draftRequest);
+
+    useEffect(() => {
+        if (
+            draftRequest === null ||
+            draftRequest === seenDraftRequest.current
+        ) {
+            return;
+        }
+
+        seenDraftRequest.current = draftRequest;
+        setText((current) =>
+            current.trim() === ''
+                ? draftRequest.text
+                : `${current}\n${draftRequest.text}`,
+        );
+        setFocusRequest((request) => request + 1);
+    }, [draftRequest]);
+
     // * Stable so the memoised composer skips re-rendering on every streamed piece.
     const send = useStableCallback(() => {
         sendFromComposer(
@@ -688,6 +681,11 @@ export function ChatPanel({
         },
         [root, setCli, setModels],
     );
+    const replyTo = useStableCallback((replyText: string) => {
+        setReply({ key: selectionKey, text: replyText });
+        setFocusRequest((current) => current + 1);
+    });
+
     const waitingPrompts = useMemo(
         () => waiting.map((item) => item.prompt),
         [waiting],
@@ -696,7 +694,6 @@ export function ChatPanel({
         turns.length === 0 &&
         viewSubagent === null &&
         waitingPrompts.length === 0;
-    const isPlanCli = cli === 'claude' || cli === 'codex';
     useEffect(() => {
         if (!acceptsRemote || !isNewEmptyChat) {
             return;
@@ -755,6 +752,24 @@ export function ChatPanel({
         [pendingChoices, viewSubagent, lastTurnId, choose],
     );
 
+    const permissionId = lastTurn?.running
+        ? (lastTurn.permissions?.[0]?.id ?? null)
+        : null;
+    const voice = useVoiceConversation({
+        value: text,
+        onChange: setText,
+        onSend: send,
+        busy,
+        lastTurn,
+        lastAnswer,
+        freshAnswer,
+        promptId:
+            permissionId ??
+            (pendingChoices === null ? null : (lastTurnId ?? null)),
+        conversation: session.sessions,
+        newChat,
+    });
+
     const projectName =
         projects.find((project) => project.root === root)?.name ??
         root.split('/').pop() ??
@@ -763,20 +778,6 @@ export function ChatPanel({
         () => projects.filter((project) => project.root !== root),
         [projects, root],
     );
-    const starterPrompts = [
-        {
-            text: t('chat_panel.starter_set_up', { project: projectName }),
-            icon: FolderOpen,
-        },
-        {
-            text: t('chat_panel.starter_next_steps', { project: projectName }),
-            icon: ListChecks,
-        },
-        {
-            text: t('chat_panel.starter_instructions'),
-            icon: Sparkles,
-        },
-    ];
     const composerControls = useMemo(
         () =>
             sharedOptions === undefined ? (
@@ -856,7 +857,7 @@ export function ChatPanel({
     );
     const composer = (
         <>
-            {reply?.key === selectionKey && (
+            {!voice.isActive && reply?.key === selectionKey && (
                 <div className="mx-4 flex items-center gap-2 rounded border px-3 py-2 text-sm">
                     <span className="min-w-0 flex-1 truncate">
                         Trả lời: {reply.text}
@@ -884,6 +885,7 @@ export function ChatPanel({
                                 title={turns[0]?.prompt ?? t('agent_map.title')}
                                 model={selectedModel}
                                 contextTokens={context?.used ?? null}
+                                onStopAll={stopTurns}
                             />
                         </div>
                     )
@@ -911,7 +913,7 @@ export function ChatPanel({
                 onPasteReference={attachmentState.pasteReference}
                 onRemoveAttachment={attachmentState.removeAttachment}
                 lastAnswer={lastAnswer}
-                freshAnswer={freshAnswer}
+                voice={voice}
                 popup={popup ?? choicesPopup}
             />
         </>
@@ -1002,127 +1004,18 @@ export function ChatPanel({
             <div className="relative flex min-h-0 flex-1 flex-col bg-background">
                 <ProjectRootContext.Provider value={root}>
                     {isNewEmptyChat ? (
-                        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 py-6 sm:px-5">
-                            <div className="mx-auto my-auto flex w-full max-w-3xl flex-col items-center justify-center gap-6">
-                                <div className="flex w-full min-w-0 flex-col items-center gap-4">
-                                    <img
-                                        src={logo}
-                                        alt=""
-                                        className="size-12"
-                                    />
-                                    <nav
-                                        aria-label={t(
-                                            'chat_panel.quick_actions',
-                                        )}
-                                        className="w-full max-w-md"
-                                    >
-                                        <ul className="space-y-1">
-                                            {onOpenTerminal && (
-                                                <li>
-                                                    <Button
-                                                        type="button"
-                                                        variant="ghost"
-                                                        size="sm"
-                                                        aria-keyshortcuts={`${SHORTCUT_ARIA_MODIFIER}+T`}
-                                                        onClick={onOpenTerminal}
-                                                        className="h-9 w-full justify-start gap-3 px-3 text-muted-foreground"
-                                                    >
-                                                        <Terminal
-                                                            aria-hidden="true"
-                                                            className="size-4"
-                                                        />
-                                                        <span className="min-w-0 flex-1 truncate text-left">
-                                                            {t(
-                                                                'workspace_pane.mobile_terminal',
-                                                            )}
-                                                        </span>
-                                                        <ShortcutKeys
-                                                            keys={[
-                                                                SHORTCUT_MODIFIER,
-                                                                'T',
-                                                            ]}
-                                                        />
-                                                    </Button>
-                                                </li>
-                                            )}
-                                            {openChanges && (
-                                                <li>
-                                                    <Button
-                                                        type="button"
-                                                        variant="ghost"
-                                                        size="sm"
-                                                        aria-keyshortcuts={`${SHORTCUT_ARIA_MODIFIER}+Shift+G`}
-                                                        onClick={openChanges}
-                                                        className="h-9 w-full justify-start gap-3 px-3 text-muted-foreground"
-                                                    >
-                                                        <Files
-                                                            aria-hidden="true"
-                                                            className="size-4"
-                                                        />
-                                                        <span className="min-w-0 flex-1 truncate text-left">
-                                                            {t(
-                                                                'workspace_pane.mobile_changes',
-                                                            )}
-                                                        </span>
-                                                        <ShortcutKeys
-                                                            keys={[
-                                                                SHORTCUT_MODIFIER,
-                                                                SHORTCUT_SHIFT,
-                                                                'G',
-                                                            ]}
-                                                        />
-                                                    </Button>
-                                                </li>
-                                            )}
-                                            <li>
-                                                <div className="flex h-9 items-center gap-3 rounded-sm px-3 text-sm text-muted-foreground">
-                                                    <Search
-                                                        aria-hidden="true"
-                                                        className="size-4"
-                                                    />
-                                                    <span className="min-w-0 flex-1 truncate">
-                                                        {t(
-                                                            'quick_open.find_file',
-                                                        )}
-                                                    </span>
-                                                    <ShortcutKeys
-                                                        keys={[
-                                                            SHORTCUT_MODIFIER,
-                                                            'P',
-                                                        ]}
-                                                    />
-                                                </div>
-                                            </li>
-                                        </ul>
-                                    </nav>
-                                </div>
-                                {isPlanCli && <ChatStartUsage cli={cli} />}
-                                {composer}
-                                <div
-                                    data-testid="chat-empty-starters"
-                                    className="flex w-full flex-col gap-1.5 px-2"
-                                >
-                                    {starterPrompts.map(
-                                        ({ text, icon: Icon }) => (
-                                            <Button
-                                                key={text}
-                                                type="button"
-                                                variant="ghost"
-                                                size="sm"
-                                                onClick={() => setText(text)}
-                                                className="min-h-9 w-full justify-start gap-2 whitespace-normal text-left text-xs text-muted-foreground"
-                                            >
-                                                <Icon
-                                                    aria-hidden="true"
-                                                    className="size-4 shrink-0"
-                                                />
-                                                <span>{text}</span>
-                                            </Button>
-                                        ),
-                                    )}
-                                </div>
-                            </div>
-                        </div>
+                        <StartScreen
+                            root={root}
+                            projectName={projectName}
+                            isActive={acceptsRemote}
+                            isVoiceActive={voice.isActive}
+                            cli={cli}
+                            composer={composer}
+                            onPickStarter={setText}
+                            onOpenTerminal={onOpenTerminal}
+                            onOpenChanges={openChanges}
+                            onFindFile={onFindFile}
+                        />
                     ) : (
                         <MessageList
                             ref={bottom}
@@ -1130,13 +1023,7 @@ export function ChatPanel({
                             viewSubagent={viewSubagent}
                             onLeaveSubagent={onLeaveSubagent}
                             onChoose={choose}
-                            onReply={(replyText) => {
-                                setReply({
-                                    key: selectionKey,
-                                    text: replyText,
-                                });
-                                setFocusRequest((current) => current + 1);
-                            }}
+                            onReply={replyTo}
                             choicesInPopup
                             onSwitchAccount={switchAccount}
                             onPermission={answerPermission}

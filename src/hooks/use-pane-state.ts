@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { setFilesClosed } from '@/lib/files-closed';
-import type { Subagent } from '@/lib/ide';
+import type { AgentCli, Subagent } from '@/lib/ide';
 
 /** A project whose chat and viewer are open: they stay mounted (hidden) while another project is shown, so tabs, unsaved edits and the chat survive the switch. */
 export type Pane = { key: string; root: string; name: string };
@@ -36,6 +36,12 @@ export type PaneState = {
     closeFile: { path: string; id: number } | null;
     pinFile: { path: string; id: number } | null;
     revealFolder: { path: string; id: number } | null;
+    /** A message to put in the composer without sending it (`n` changes on every click). */
+    draftPrompt: { text: string; n: number } | null;
+    /** Counter bumped to open the viewer's find-file dialog. */
+    quickOpenRequest: number;
+    /** CLI picked in the chat shown. */
+    cli: AgentCli;
 };
 
 export const FRESH: PaneState = {
@@ -55,6 +61,9 @@ export const FRESH: PaneState = {
     closeFile: null,
     pinFile: null,
     revealFolder: null,
+    draftPrompt: null,
+    quickOpenRequest: 0,
+    cli: 'claude',
 };
 
 /** The per-pane state, keyed by pane; `patchPane` changes some fields of one pane and does nothing when nothing differs. */

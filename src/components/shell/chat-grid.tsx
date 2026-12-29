@@ -75,6 +75,7 @@ export function ChatGrid({
     onOpenChanges,
     onNewTerminal,
     filesRequest = 0,
+    closeRequest = null,
     renderTabPane,
     onOpenSettings,
     onChanged,
@@ -92,6 +93,7 @@ export function ChatGrid({
     onOpenChanges: () => void;
     onNewTerminal?: () => void;
     filesRequest?: number;
+    closeRequest?: { root: string; path: string; id: number } | null;
     renderTabPane: (member: GridMember) => ReactNode;
     onOpenSettings?: () => void;
     onChanged: (root: string) => void;
@@ -941,6 +943,11 @@ export function ChatGrid({
                                         !allDetached
                                     }
                                     openRequest={openRequest}
+                                    closeRequest={
+                                        closeRequest?.root === root
+                                            ? closeRequest
+                                            : null
+                                    }
                                     treePlacement={treePlacement}
                                     treeClosed={treeClosed}
                                     aiSelection={

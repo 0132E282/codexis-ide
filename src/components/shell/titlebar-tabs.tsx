@@ -95,7 +95,10 @@ export function TitlebarTabs({
     activeKey: string | null;
     gitMarks: Record<string, GitMark>;
     onActivate: (tab: WorkbenchTab) => void;
-    onClose: (tab: WorkbenchTab) => void | Promise<void>;
+    onClose: (
+        tab: WorkbenchTab,
+        closing?: WorkbenchTab[],
+    ) => void | Promise<void>;
     onPin: (tab: WorkbenchTab) => void;
     onMove: (key: string, before: string | null) => void;
     onNewTerminal: () => void;
@@ -580,7 +583,7 @@ export function TitlebarTabs({
 
     const closeMany = async (list: WorkbenchTab[]) => {
         for (const item of list) {
-            await onClose(item);
+            await onClose(item, list);
             await new Promise((resolve) => requestAnimationFrame(resolve));
         }
     };

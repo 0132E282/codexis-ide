@@ -87,7 +87,7 @@ export function ChatStartUsage({ cli }: { cli: LimitCli }) {
     return (
         <section
             aria-label={t('app.usage')}
-            className="w-full max-w-md rounded-lg border border-border/70 bg-card/60 px-4 py-3 text-sm"
+            className="w-full rounded-lg border border-border/70 bg-card/60 px-4 py-3 text-sm"
         >
             <h2 className="mb-2 text-xs font-medium text-muted-foreground">
                 {provider} · {t('app.usage')}

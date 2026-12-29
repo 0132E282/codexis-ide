@@ -157,5 +157,5 @@ export function useSpeechInput(
 
     useEffect(() => stop, [stop]);
 
-    return { supported, listening, interim, failed, toggle, stop };
+    return { supported, listening, interim, failed, start, toggle, stop };
 }

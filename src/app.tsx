@@ -6,8 +6,11 @@ import {
     useRef,
     useState,
 } from 'react';
-import { Code2, GitCompareArrows } from 'lucide-react';
+import { Code2, GitCompareArrows, Globe, SquareCode } from 'lucide-react';
+import { BrowserPanel } from '@/components/shell/browser-panel';
 import { ChatGrid } from '@/components/shell/chat-grid';
+import { DeveloperPanel } from '@/components/shell/developer-panel';
+import { DeveloperPanelContext } from '@/contexts/developer-panel-context';
 import { FilePane } from '@/components/shell/tab-pane';
 import {
     TerminalSlot,
@@ -68,6 +71,7 @@ import {
     moveTab,
     paneIdOfTab,
     removeTab,
+    removeViewerFile,
     setActiveTab,
     tabOfPane,
     useProjectTabs,
@@ -278,6 +282,9 @@ export default function App() {
     const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
     const [usageOpen, setUsageOpen] = useState(false);
     const [phoneOpen, setPhoneOpen] = useState(false);
+    const [rightPanel, setRightPanel] = useState<
+        'browser' | 'developer' | null
+    >(null);
     const openUsagePage = useCallback(() => {
         setSettingsTab(null);
         setUsageOpen(true);
@@ -1250,7 +1257,15 @@ export default function App() {
             activateTab(terminal);
         }
     };
-    const closeWorkbenchTab = async (tab: WorkbenchTab) => {
+    const [gridCloseRequest, setGridCloseRequest] = useState<{
+        root: string;
+        path: string;
+        id: number;
+    } | null>(null);
+    const closeWorkbenchTab = async (
+        tab: WorkbenchTab,
+        closing: WorkbenchTab[] = [],
+    ) => {
         if (tab.kind === 'file' && gridHas(paneOfTab(tab))) {
             toast.warning(t('titlebar_tabs.close_group_file_blocked'));
             return;
@@ -1274,7 +1289,16 @@ export default function App() {
         }
 
         const index = stripTabs.findIndex((item) => item.key === tab.key);
-        const neighbour = stripTabs[index + 1] ?? stripTabs[index - 1];
+        const neighbour = [
+            ...stripTabs.slice(index + 1),
+            ...stripTabs.slice(0, index).reverse(),
+        ].find(
+            (item) =>
+                !closing.some(
+                    (other) =>
+                        other.root === item.root && other.key === item.key,
+                ),
+        );
         const wasShown = projectTabs.active === tab.key && !showGrid;
         const pane = paneOfTab(tab);
 
@@ -1284,9 +1308,14 @@ export default function App() {
 
         // * A file opened by hand is the editor's tab: the editor closes it (and asks about unsaved text); the strip follows.
         if (tab.kind === 'file' && !tab.isAuto) {
-            patchPane(activeKey, {
-                closeFile: { path: tab.path, id: nextRequestId() },
-            });
+            if (settingsTab !== null || usageOpen) {
+                removeViewerFile(tab.root, tab.path);
+            } else {
+                const request = { path: tab.path, id: nextRequestId() };
+
+                patchPane(activeKey, { closeFile: request });
+                setGridCloseRequest({ ...request, root: tab.root });
+            }
         } else {
             removeTab(tab.root, tab.key);
         }
@@ -1330,7 +1359,60 @@ export default function App() {
             changesShown: activeState.changesShown + 1,
         });
     };
+    const isOnboardingShown =
+        onboardingOpen && !gitWorkspaceOpen && !showPanel && !showGrid;
+    const isRightDockShown =
+        settingsTab === null && !usageOpen && !isOnboardingShown;
+    const isBrowserVisible = rightPanel === 'browser' && isRightDockShown;
+    const isDeveloperVisible = rightPanel === 'developer' && isRightDockShown;
+    const toggleRightPanel = (panel: 'browser' | 'developer') => {
+        if (rightPanel === panel && isRightDockShown) {
+            setRightPanel(null);
+
+            return;
+        }
+
+        setSettingsTab(null);
+        setUsageOpen(false);
+        setRightPanel(panel);
+    };
+    function openConnections() {
+        setSettingsTab('mcp');
+    }
+    const closeOverlaidPanel = () => {
+        if (isCompactWindow) {
+            setRightPanel(null);
+        }
+    };
+    const revealChat = () => {
+        closeOverlaidPanel();
+
+        if (isTerminalShown && activeRoot !== null) {
+            setActiveTab(activeRoot, chatTabKey(activeState.conversation));
+        }
+
+        setGitWorkspaceOpen(false);
+        setHomeVisible(false);
+        leaveGrid();
+    };
+    const draftInChat = (text: string) => {
+        revealChat();
+        patchPane(activeKey, {
+            chatCollapsed: false,
+            draftPrompt: { text, n: (activeState.draftPrompt?.n ?? 0) + 1 },
+        });
+    };
+    const showInFiles = (change: Partial<typeof activeState>) => {
+        revealChat();
+        patchPane(activeKey, { filesHidden: false, ...change });
+    };
     const openPanel = (panel: PanelChoice) => {
+        if (panel === 'browser' || panel === 'developer') {
+            toggleRightPanel(panel);
+
+            return;
+        }
+
         if (panel === 'mobile') {
             setPhoneOpen(true);
 
@@ -1671,6 +1753,38 @@ export default function App() {
                     +{projectTabs.addedLines}
                 </button>
             )}
+            <button
+                type="button"
+                data-testid="titlebar-developer"
+                title={t('developer.title')}
+                aria-label={t('developer.title')}
+                aria-pressed={isDeveloperVisible}
+                onClick={() => toggleRightPanel('developer')}
+                className={cn(
+                    'mr-1 flex size-7 shrink-0 items-center justify-center self-center rounded-md hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                    isDeveloperVisible
+                        ? 'bg-accent text-foreground'
+                        : 'text-muted-foreground',
+                )}
+            >
+                <SquareCode aria-hidden="true" className="size-4" />
+            </button>
+            <button
+                type="button"
+                data-testid="titlebar-browser"
+                title={t('browser.title')}
+                aria-label={t('browser.title')}
+                aria-pressed={isBrowserVisible}
+                onClick={() => toggleRightPanel('browser')}
+                className={cn(
+                    'mr-1 flex size-7 shrink-0 items-center justify-center self-center rounded-md hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                    isBrowserVisible
+                        ? 'bg-accent text-foreground'
+                        : 'text-muted-foreground',
+                )}
+            >
+                <Globe aria-hidden="true" className="size-4" />
+            </button>
             <div
                 ref={setWorkspaceTitlebarTarget}
                 data-testid="titlebar-workspace-slot"
@@ -1689,7 +1803,7 @@ export default function App() {
     return (
         <div className="fixed inset-0 flex flex-col overflow-hidden bg-background text-sm text-foreground">
             {appTitlebar}
-            <div className="flex min-h-0 flex-1 overflow-clip">
+            <div className="relative flex min-h-0 flex-1 overflow-clip">
                 <AppRail
                     isCompactWindow
                     isProjectsActive={
@@ -1923,331 +2037,399 @@ export default function App() {
                         </div>
                     </div>
                     <main className="flex min-w-0 flex-1 flex-col overflow-clip">
-                        {settingsTab !== null ? (
-                            <Suspense fallback={null}>
-                                <SettingsPage
-                                    tab={settingsTab}
-                                    onTabChange={setSettingsTab}
-                                    onClose={() => setSettingsTab(null)}
-                                    onOpenOnboarding={openOnboarding}
-                                />
-                            </Suspense>
-                        ) : usageOpen ? (
-                            <Suspense fallback={null}>
-                                <UsagePage />
-                            </Suspense>
-                        ) : (
-                            <>
-                                {gitWorkspaceOpen && (
-                                    <section className="flex min-h-0 min-w-0 flex-1 flex-col">
-                                        <div className="flex min-h-0 min-w-0 flex-1">
-                                            <PullRequestsScreen
-                                                root={activeRoot}
-                                                refreshSequence={0}
+                        <DeveloperPanelContext.Provider
+                            value={isDeveloperVisible}
+                        >
+                            {settingsTab !== null ? (
+                                <Suspense fallback={null}>
+                                    <SettingsPage
+                                        tab={settingsTab}
+                                        onTabChange={setSettingsTab}
+                                        onClose={() => setSettingsTab(null)}
+                                        onOpenOnboarding={openOnboarding}
+                                    />
+                                </Suspense>
+                            ) : usageOpen ? (
+                                <Suspense fallback={null}>
+                                    <UsagePage />
+                                </Suspense>
+                            ) : (
+                                <>
+                                    {gitWorkspaceOpen && (
+                                        <section className="flex min-h-0 min-w-0 flex-1 flex-col">
+                                            <div className="flex min-h-0 min-w-0 flex-1">
+                                                <PullRequestsScreen
+                                                    root={activeRoot}
+                                                    refreshSequence={0}
+                                                />
+                                            </div>
+                                        </section>
+                                    )}
+                                    {/* * The split stays mounted while another tab is shown: coming back to its group finds every pane as it was (scroll, drafts, terminals). */}
+                                    {grid.length >= 2 && (
+                                        <div
+                                            className={
+                                                showGrid
+                                                    ? 'flex min-h-0 min-w-0 flex-1 flex-col'
+                                                    : 'hidden'
+                                            }
+                                        >
+                                            <ChatGrid
+                                                key={activeGroup}
+                                                members={grid}
+                                                isVisible={showGrid}
+                                                codeDetachedRoots={
+                                                    detachedRoots
+                                                }
+                                                onOpenInVscode={(root) =>
+                                                    void openInVscode(root)
+                                                }
+                                                onNewTerminal={newTerminalTab}
+                                                filesRequest={gridFilesRequest}
+                                                closeRequest={gridCloseRequest}
+                                                renderTabPane={(member) => {
+                                                    const owner = tabOfPane(
+                                                        member.conversation,
+                                                    );
+
+                                                    if (owner === null) {
+                                                        return null;
+                                                    }
+
+                                                    return owner.key.startsWith(
+                                                        'file:',
+                                                    ) ? (
+                                                        <FilePane
+                                                            root={owner.root}
+                                                            path={owner.key.slice(
+                                                                'file:'.length,
+                                                            )}
+                                                        />
+                                                    ) : (
+                                                        <TerminalSlot
+                                                            root={owner.root}
+                                                            tabKey={owner.key}
+                                                            isShown={showGrid}
+                                                        />
+                                                    );
+                                                }}
+                                                onOpenSettings={() =>
+                                                    setSettingsTab('chat')
+                                                }
+                                                onOpenChanges={
+                                                    openWorkspaceChanges
+                                                }
+                                                projects={chatProjects}
+                                                onChanged={refreshConversations}
+                                                onDropChat={dropOnSplit}
+                                                onClosePane={(conversation) => {
+                                                    const member = grid.find(
+                                                        (pane) =>
+                                                            pane.conversation ===
+                                                            conversation,
+                                                    );
+                                                    if (member !== undefined) {
+                                                        void closeWorkbenchTab(
+                                                            tabOfGroupMember(
+                                                                member,
+                                                            ),
+                                                        );
+                                                    }
+                                                }}
+                                                onReplaceChat={replaceSplitChat}
+                                                onPickPane={
+                                                    setPickedSplitConversation
+                                                }
+                                                pickedConversation={
+                                                    pickedSplitConversation
+                                                }
                                             />
                                         </div>
-                                    </section>
-                                )}
-                                {/* * The split stays mounted while another tab is shown: coming back to its group finds every pane as it was (scroll, drafts, terminals). */}
-                                {grid.length >= 2 && (
-                                    <div
-                                        className={
-                                            showGrid
-                                                ? 'flex min-h-0 min-w-0 flex-1 flex-col'
-                                                : 'hidden'
-                                        }
-                                    >
-                                        <ChatGrid
-                                            key={activeGroup}
-                                            members={grid}
-                                            isVisible={showGrid}
-                                            codeDetachedRoots={detachedRoots}
-                                            onOpenInVscode={(root) =>
-                                                void openInVscode(root)
-                                            }
-                                            onNewTerminal={newTerminalTab}
-                                            filesRequest={gridFilesRequest}
-                                            renderTabPane={(member) => {
-                                                const owner = tabOfPane(
-                                                    member.conversation,
-                                                );
-
-                                                if (owner === null) {
-                                                    return null;
-                                                }
-
-                                                return owner.key.startsWith(
-                                                    'file:',
-                                                ) ? (
-                                                    <FilePane
-                                                        root={owner.root}
-                                                        path={owner.key.slice(
-                                                            'file:'.length,
-                                                        )}
-                                                    />
-                                                ) : (
-                                                    <TerminalSlot
-                                                        root={owner.root}
-                                                        tabKey={owner.key}
-                                                        isShown={showGrid}
-                                                    />
-                                                );
-                                            }}
-                                            onOpenSettings={() =>
-                                                setSettingsTab('chat')
-                                            }
-                                            onOpenChanges={openWorkspaceChanges}
-                                            projects={chatProjects}
-                                            onChanged={refreshConversations}
-                                            onDropChat={dropOnSplit}
-                                            onClosePane={(conversation) => {
-                                                const member = grid.find(
-                                                    (pane) =>
-                                                        pane.conversation ===
-                                                        conversation,
-                                                );
-                                                if (member !== undefined) {
-                                                    void closeWorkbenchTab(
-                                                        tabOfGroupMember(
-                                                            member,
-                                                        ),
-                                                    );
-                                                }
-                                            }}
-                                            onReplaceChat={replaceSplitChat}
-                                            onPickPane={
-                                                setPickedSplitConversation
-                                            }
-                                            pickedConversation={
-                                                pickedSplitConversation
-                                            }
-                                        />
-                                    </div>
-                                )}
-                                {!gitWorkspaceOpen &&
-                                    !showPanel &&
-                                    !showGrid &&
-                                    (onboardingOpen ? (
-                                        <Suspense fallback={null}>
-                                            <OnboardingScreen
-                                                projects={projects}
-                                                authStatuses={auth.statuses}
-                                                authError={auth.error}
-                                                onOpenFolder={
-                                                    createProjectFromFolder
-                                                }
-                                                onOpenSettings={() =>
-                                                    setSettingsTab('agent')
-                                                }
-                                                onOpenRemote={() =>
-                                                    setPhoneOpen(true)
-                                                }
-                                                onFinish={finishOnboarding}
-                                            />
-                                        </Suspense>
-                                    ) : (
-                                        // * A chat or project dropped on the start screen opens it (two drops in a row split the screen).
-                                        <SplitDropTarget
-                                            testId="home-drop-area"
-                                            panes={NO_PANES}
-                                            onDrop={dropOnSplit}
-                                            className="flex min-h-0 min-w-0 flex-1 flex-col"
-                                        >
-                                            <HomeScreen
-                                                projects={projects}
-                                                activeProjectId={
-                                                    workspace.activeId
-                                                }
-                                                conversations={
-                                                    workspace.conversations
-                                                }
-                                                onNewChat={startNewChat}
-                                                isProjectsView={
-                                                    isNarrowWindow &&
-                                                    mobileProjectsVisible
-                                                }
-                                                onOpenProjects={() => {
-                                                    setSettingsTab(null);
-                                                    setUsageOpen(false);
-                                                    setGitWorkspaceOpen(false);
-                                                    setHomeVisible(true);
-
-                                                    if (isNarrowWindow) {
-                                                        setMobileProjectsVisible(
-                                                            true,
-                                                        );
-                                                        void createProjectFromFolder().catch(
-                                                            (caught) =>
-                                                                toast.error(
-                                                                    errorText(
-                                                                        caught,
-                                                                    ),
-                                                                ),
-                                                        );
-                                                    } else {
-                                                        sidebarWidth.setTo(
-                                                            SIDEBAR_OPEN_WIDTH,
-                                                        );
+                                    )}
+                                    {!gitWorkspaceOpen &&
+                                        !showPanel &&
+                                        !showGrid &&
+                                        (onboardingOpen ? (
+                                            <Suspense fallback={null}>
+                                                <OnboardingScreen
+                                                    projects={projects}
+                                                    authStatuses={auth.statuses}
+                                                    authError={auth.error}
+                                                    onOpenFolder={
+                                                        createProjectFromFolder
                                                     }
-                                                }}
-                                                onOpenProject={(id) => {
-                                                    setSettingsTab(null);
-                                                    setUsageOpen(false);
-                                                    setHomeVisible(false);
-                                                    setMobileProjectsVisible(
-                                                        false,
-                                                    );
-                                                    leaveGrid();
-                                                    void workspace.selectProject(
-                                                        id,
-                                                    );
-                                                }}
-                                                onOpenConversation={(id) => {
-                                                    setSettingsTab(null);
-                                                    setUsageOpen(false);
-                                                    setGitWorkspaceOpen(false);
-                                                    setHomeVisible(false);
-                                                    setMobileProjectsVisible(
-                                                        false,
-                                                    );
-                                                    leaveGrid();
-                                                    patchPane(activeKey, {
-                                                        picked: {
-                                                            id,
-                                                            n:
-                                                                (activeState
-                                                                    .picked
-                                                                    ?.n ?? 0) +
-                                                                1,
-                                                        },
-                                                        chatCollapsed: false,
-                                                    });
-                                                }}
-                                            />
-                                        </SplitDropTarget>
-                                    ))}
-                                {panes.length > 0 && (
-                                    // * A chat or project dropped here splits the screen with the chat shown.
-                                    <SplitDropTarget
-                                        testId="single-chat-drop-area"
-                                        panes={
-                                            singlePane === null
-                                                ? []
-                                                : [fullPane(singlePane)]
-                                        }
-                                        onDrop={dropOnSplit}
-                                        className={
-                                            showPanel && !showGrid
-                                                ? 'flex min-h-0 min-w-0 flex-1 flex-col'
-                                                : 'hidden'
-                                        }
-                                    >
-                                        {/* * A terminal tab shown on its own covers the chat; the chat and its files stay mounted under it. */}
-                                        {isTerminalAlone &&
-                                            activeTab?.kind === 'terminal' && (
-                                                <TerminalSlot
-                                                    key={activeTab.key}
-                                                    root={activeTab.root}
-                                                    tabKey={activeTab.key}
+                                                    onOpenSettings={() =>
+                                                        setSettingsTab('agent')
+                                                    }
+                                                    onOpenRemote={() =>
+                                                        setPhoneOpen(true)
+                                                    }
+                                                    onFinish={finishOnboarding}
                                                 />
-                                            )}
-                                        <div
-                                            className={cn(
-                                                'min-h-0 min-w-0 flex-1',
-                                                isTerminalAlone
-                                                    ? 'hidden'
-                                                    : 'flex',
-                                            )}
-                                        >
-                                            {panes.map((pane) => (
-                                                <div
-                                                    key={pane.key}
-                                                    className={
-                                                        view.includes(pane.key)
-                                                            ? 'flex min-h-0 min-w-0 flex-1'
-                                                            : 'hidden'
+                                            </Suspense>
+                                        ) : (
+                                            <SplitDropTarget
+                                                testId="home-drop-area"
+                                                panes={NO_PANES}
+                                                onDrop={dropOnSplit}
+                                                className="flex min-h-0 min-w-0 flex-1 flex-col"
+                                            >
+                                                <HomeScreen
+                                                    projects={projects}
+                                                    activeProjectId={
+                                                        workspace.activeId
                                                     }
-                                                >
-                                                    <WorkspacePane
-                                                        pane={pane}
-                                                        state={
-                                                            paneStates[
-                                                                pane.key
-                                                            ] ?? FRESH
+                                                    conversations={
+                                                        workspace.conversations
+                                                    }
+                                                    onNewChat={startNewChat}
+                                                    isProjectsView={
+                                                        isNarrowWindow &&
+                                                        mobileProjectsVisible
+                                                    }
+                                                    onOpenProjects={() => {
+                                                        setSettingsTab(null);
+                                                        setUsageOpen(false);
+                                                        setGitWorkspaceOpen(
+                                                            false,
+                                                        );
+                                                        setHomeVisible(true);
+
+                                                        if (isNarrowWindow) {
+                                                            setMobileProjectsVisible(
+                                                                true,
+                                                            );
+                                                            void createProjectFromFolder().catch(
+                                                                (caught) =>
+                                                                    toast.error(
+                                                                        errorText(
+                                                                            caught,
+                                                                        ),
+                                                                    ),
+                                                            );
+                                                        } else {
+                                                            sidebarWidth.setTo(
+                                                                SIDEBAR_OPEN_WIDTH,
+                                                            );
                                                         }
-                                                        pollLocalChanges={
+                                                    }}
+                                                    onOpenProject={(id) => {
+                                                        setSettingsTab(null);
+                                                        setUsageOpen(false);
+                                                        setHomeVisible(false);
+                                                        setMobileProjectsVisible(
+                                                            false,
+                                                        );
+                                                        leaveGrid();
+                                                        void workspace.selectProject(
+                                                            id,
+                                                        );
+                                                    }}
+                                                    onOpenConversation={(
+                                                        id,
+                                                    ) => {
+                                                        setSettingsTab(null);
+                                                        setUsageOpen(false);
+                                                        setGitWorkspaceOpen(
+                                                            false,
+                                                        );
+                                                        setHomeVisible(false);
+                                                        setMobileProjectsVisible(
+                                                            false,
+                                                        );
+                                                        leaveGrid();
+                                                        patchPane(activeKey, {
+                                                            picked: {
+                                                                id,
+                                                                n:
+                                                                    (activeState
+                                                                        .picked
+                                                                        ?.n ??
+                                                                        0) + 1,
+                                                            },
+                                                            chatCollapsed: false,
+                                                        });
+                                                    }}
+                                                />
+                                            </SplitDropTarget>
+                                        ))}
+                                    {panes.length > 0 && (
+                                        <SplitDropTarget
+                                            testId="single-chat-drop-area"
+                                            panes={
+                                                singlePane === null
+                                                    ? []
+                                                    : [fullPane(singlePane)]
+                                            }
+                                            onDrop={dropOnSplit}
+                                            className={
+                                                showPanel && !showGrid
+                                                    ? 'flex min-h-0 min-w-0 flex-1 flex-col'
+                                                    : 'hidden'
+                                            }
+                                        >
+                                            {/* * A terminal tab shown on its own covers the chat; the chat and its files stay mounted under it. */}
+                                            {isTerminalAlone &&
+                                                activeTab?.kind ===
+                                                    'terminal' && (
+                                                    <TerminalSlot
+                                                        key={activeTab.key}
+                                                        root={activeTab.root}
+                                                        tabKey={activeTab.key}
+                                                    />
+                                                )}
+                                            <div
+                                                className={cn(
+                                                    'min-h-0 min-w-0 flex-1',
+                                                    isTerminalAlone
+                                                        ? 'hidden'
+                                                        : 'flex',
+                                                )}
+                                            >
+                                                {panes.map((pane) => (
+                                                    <div
+                                                        key={pane.key}
+                                                        className={
                                                             view.includes(
                                                                 pane.key,
-                                                            ) &&
-                                                            !(
+                                                            )
+                                                                ? 'flex min-h-0 min-w-0 flex-1'
+                                                                : 'hidden'
+                                                        }
+                                                    >
+                                                        <WorkspacePane
+                                                            pane={pane}
+                                                            state={
                                                                 paneStates[
                                                                     pane.key
                                                                 ] ?? FRESH
-                                                            ).filesHidden &&
-                                                            !isCodeDetached(
-                                                                pane.root,
-                                                            ) &&
-                                                            !(
-                                                                showGrid &&
-                                                                grid.some(
-                                                                    (member) =>
-                                                                        member.workspace ===
-                                                                        pane.root,
+                                                            }
+                                                            pollLocalChanges={
+                                                                view.includes(
+                                                                    pane.key,
+                                                                ) &&
+                                                                !(
+                                                                    paneStates[
+                                                                        pane.key
+                                                                    ] ?? FRESH
+                                                                ).filesHidden &&
+                                                                !isCodeDetached(
+                                                                    pane.root,
+                                                                ) &&
+                                                                !(
+                                                                    showGrid &&
+                                                                    grid.some(
+                                                                        (
+                                                                            member,
+                                                                        ) =>
+                                                                            member.workspace ===
+                                                                            pane.root,
+                                                                    )
                                                                 )
-                                                            )
-                                                        }
-                                                        active={
-                                                            pane.key ===
-                                                            activeKey
-                                                        }
-                                                        titlebarTarget={
-                                                            !showGrid &&
-                                                            pane.key ===
+                                                            }
+                                                            active={
+                                                                pane.key ===
                                                                 activeKey
-                                                                ? (workspaceTitlebarTarget ??
-                                                                  undefined)
-                                                                : undefined
-                                                        }
-                                                        projects={chatProjects}
-                                                        phoneOpen={phoneOpen}
-                                                        codeDetached={isCodeDetached(
-                                                            pane.root,
-                                                        )}
-                                                        onFocusCodeWindow={() =>
-                                                            focusCodeWindow(
+                                                            }
+                                                            titlebarTarget={
+                                                                !showGrid &&
+                                                                pane.key ===
+                                                                    activeKey
+                                                                    ? (workspaceTitlebarTarget ??
+                                                                      undefined)
+                                                                    : undefined
+                                                            }
+                                                            projects={
+                                                                chatProjects
+                                                            }
+                                                            phoneOpen={
+                                                                phoneOpen
+                                                            }
+                                                            codeDetached={isCodeDetached(
                                                                 pane.root,
-                                                            )
-                                                        }
-                                                        onNewTerminal={
-                                                            newTerminalTab
-                                                        }
-                                                        onShowTerminal={
-                                                            showTerminal
-                                                        }
-                                                        onOpenSettings={() =>
-                                                            setSettingsTab(
-                                                                'chat',
-                                                            )
-                                                        }
-                                                        onOpenPhone={() =>
-                                                            setPhoneOpen(true)
-                                                        }
-                                                        onOpenInVscode={() =>
-                                                            void openInVscode()
-                                                        }
-                                                        onPatch={patchPane}
-                                                        onRefreshConversations={
-                                                            refreshConversations
-                                                        }
-                                                    />
-                                                </div>
-                                            ))}
-                                        </div>
-                                    </SplitDropTarget>
-                                )}
-                            </>
-                        )}
+                                                            )}
+                                                            onFocusCodeWindow={() =>
+                                                                focusCodeWindow(
+                                                                    pane.root,
+                                                                )
+                                                            }
+                                                            onNewTerminal={
+                                                                newTerminalTab
+                                                            }
+                                                            onShowTerminal={
+                                                                showTerminal
+                                                            }
+                                                            onOpenSettings={() =>
+                                                                setSettingsTab(
+                                                                    'chat',
+                                                                )
+                                                            }
+                                                            onOpenPhone={() =>
+                                                                setPhoneOpen(
+                                                                    true,
+                                                                )
+                                                            }
+                                                            onOpenInVscode={() =>
+                                                                void openInVscode()
+                                                            }
+                                                            onPatch={patchPane}
+                                                            onRefreshConversations={
+                                                                refreshConversations
+                                                            }
+                                                        />
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        </SplitDropTarget>
+                                    )}
+                                </>
+                            )}
+                        </DeveloperPanelContext.Provider>
                     </main>
+                    {isDeveloperVisible && (
+                        <DeveloperPanel
+                            project={
+                                activeRoot === null
+                                    ? null
+                                    : {
+                                          root: activeRoot,
+                                          name: projectNameOf(activeRoot),
+                                      }
+                            }
+                            cli={activeState.cli}
+                            onClose={() => setRightPanel(null)}
+                            onStarter={draftInChat}
+                            onOpenFile={(path) =>
+                                showInFiles({
+                                    openFile: {
+                                        path,
+                                        n: (activeState.openFile?.n ?? 0) + 1,
+                                    },
+                                })
+                            }
+                            onOpenTerminal={() => {
+                                closeOverlaidPanel();
+                                newTerminalTab();
+                            }}
+                            onOpenChanges={() =>
+                                showInFiles({
+                                    changesShown: activeState.changesShown + 1,
+                                })
+                            }
+                            onFindFile={() =>
+                                showInFiles({
+                                    quickOpenRequest:
+                                        activeState.quickOpenRequest + 1,
+                                })
+                            }
+                            onOpenBrowser={() => setRightPanel('browser')}
+                            onOpenConnections={openConnections}
+                        />
+                    )}
+                    <BrowserPanel
+                        isVisible={isBrowserVisible}
+                        onClose={() => setRightPanel(null)}
+                    />
                 </div>
                 <TerminalTabsHost />
                 {tabDialog}

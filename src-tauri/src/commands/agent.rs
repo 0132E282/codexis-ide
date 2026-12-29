@@ -7,6 +7,7 @@ use crate::agent::{
 };
 use crate::background::{BackgroundChange, TaskKind};
 use crate::cli::CliKind;
+use crate::connections::{ConnectionStore, TurnConnections};
 use crate::credentials::CredentialStore;
 use crate::git;
 use crate::plans::store::PlanStore;
@@ -429,6 +430,11 @@ fn turn_environment(
     environment
 }
 
+fn turn_connections(app: &AppHandle, kind: CliKind) -> TurnConnections {
+    app.state::<ConnectionStore>()
+        .for_turn(&app.state::<CredentialStore>(), kind)
+}
+
 /// Passes a turn's events to the chat while a relay follows it: keeps the answer and the session the relay needs, holds back `Done` (the relay sends one when it ends) and, for an AI the chat is not talking to, also the session, context and plan (they belong to the chat's own AI).
 struct HopObserver<'a> {
     chat: &'a TauriTurnObserver,
@@ -559,7 +565,11 @@ impl HopRunner for TauriHopRunner<'_> {
         let cli = target.agent()?;
         let own = target == self.chat_cli;
         let agent_team = self.agent_team && target == self.chat_cli;
-        let environment = turn_environment(self.app, cli, agent_team);
+        let mut environment = turn_environment(self.app, cli, agent_team);
+        let connections = turn_connections(self.app, target);
+
+        environment.extend(connections.environment);
+
         let observer = HopObserver::new(self.chat, own);
 
         self.chat
@@ -579,6 +589,7 @@ impl HopRunner for TauriHopRunner<'_> {
                 open_input: false,
                 playwright_mcp: self.playwright_mcp && target == CliKind::Claude,
                 ide_mcp_root: (self.ide_mcp && target == CliKind::Claude).then_some(self.root),
+                connections: &connections.endpoints,
             },
             agent_team,
             language: self.language,
@@ -647,6 +658,7 @@ pub async fn agent_send(
         open_input: false,
         playwright_mcp: false,
         ide_mcp_root: None,
+        connections: &[],
     }
     .validate(cli.kind())?;
 
@@ -694,7 +706,10 @@ pub async fn agent_send(
         }
     })
     .await?;
-    let environment = turn_environment(&app, cli, agent_team);
+    let mut environment = turn_environment(&app, cli, agent_team);
+    let connections = turn_connections(&app, cli.kind());
+
+    environment.extend(connections.environment);
 
     // * Only "Hỏi từng việc", auto and plan mode of the Claude CLI ask the person: its input stays open for the answers. The side chat has nobody to answer, so its plan mode stays read-only and never asks.
     let mode = if cli.kind() == CliKind::Claude {
@@ -761,6 +776,7 @@ pub async fn agent_send(
                 open_input,
                 playwright_mcp: playwright_mcp && cli.kind() == CliKind::Claude,
                 ide_mcp_root: (ide_mcp && cli.kind() == CliKind::Claude).then_some(root.as_path()),
+                connections: &connections.endpoints,
             },
             agent_team,
             language: &language,

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { DiffEditor } from '@monaco-editor/react';
 import {
     READ_ONLY_OPTIONS,
-    languageOf,
+    editorLanguageOf,
     monacoTheme,
 } from '@/components/ai-chat/monaco-setup';
 import { t } from '@/lib/i18n';
@@ -67,7 +67,7 @@ export default function MonacoDiff({
             modified={modified}
             originalModelPath={`original/${path}`}
             modifiedModelPath={`modified/${path}`}
-            language={languageOf(path)}
+            language={editorLanguageOf(path)}
             theme={monacoTheme()}
             height="100%"
             onMount={(editor) => {

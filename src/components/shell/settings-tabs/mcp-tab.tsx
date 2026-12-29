@@ -2,6 +2,7 @@ import { FolderGit2, MonitorPlay } from 'lucide-react';
 import { t } from '@/lib/i18n';
 import type { ChatSettings } from '@/lib/ide-settings';
 import { ideTools, type McpServer } from '@/lib/ide-tools';
+import { ConnectionsSection } from './connections/connections-section';
 import { IconSelect, SettingsCard, SettingsRow } from './settings-layout';
 import { SourceCell, ToolTable, type ToolColumn } from './tool-table';
 
@@ -89,6 +90,7 @@ export function McpTab({
                     </IconSelect>
                 </SettingsRow>
             </SettingsCard>
+            <ConnectionsSection />
             <ToolTable
                 load={ideTools.mcp}
                 columns={columns}

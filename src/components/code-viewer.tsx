@@ -53,6 +53,7 @@ export function CodeViewer({
     changes,
     openRequest = null,
     changesRequest = 0,
+    quickOpenRequest = 0,
     onAsk,
     onInlineAsk,
     assistant,
@@ -83,6 +84,7 @@ export function CodeViewer({
     onGitChanges,
     pollLocalChanges = true,
     closeRequest = null,
+    onFileClosed,
     pinRequest = null,
     revealRequest = null,
     restoreTabs,
@@ -103,6 +105,7 @@ export function CodeViewer({
     openRequest?: { repo: string; path: string; id: number } | null;
     /** * Counter the host bumps to switch to the Changes view (local projects only). */
     changesRequest?: number;
+    quickOpenRequest?: number;
     /** * The person picked lines and chose "Chat với AI": the chat takes them as a reference. */
     onAsk?: (reference: AskReference) => void;
     /** * "Chat với AI về đoạn này" answers in a comment box under the lines: asks about them and returns the answer (the same conversation continues with `conversation`). */
@@ -162,6 +165,7 @@ export function CodeViewer({
     pollLocalChanges?: boolean;
     /** A file tab closed from outside (the titlebar strip); `id` changes per request. */
     closeRequest?: { path: string; id: number } | null;
+    onFileClosed?: (path: string) => void;
     /** A preview tab kept from outside (double-click in the strip). */
     pinRequest?: { path: string; id: number } | null;
     /** A folder to open and show in the tree (a breadcrumb segment). */
@@ -359,7 +363,13 @@ export function CodeViewer({
         setSeenCloseRequest(closeRequest);
 
         if (closeRequest !== null) {
-            void closeTab(closeRequest.path);
+            const { path } = closeRequest;
+
+            void closeTab(path).then((isClosed) => {
+                if (isClosed) {
+                    onFileClosed?.(path);
+                }
+            });
         }
     }
 
@@ -533,6 +543,14 @@ export function CodeViewer({
     const openQuickOpen = useCallback(() => setQuickOpen(true), []);
 
     useQuickOpenShortcut(viewerMarker, openQuickOpen);
+
+    const [seenQuickOpenRequest, setSeenQuickOpenRequest] =
+        useState(quickOpenRequest);
+
+    if (quickOpenRequest !== seenQuickOpenRequest) {
+        setSeenQuickOpenRequest(quickOpenRequest);
+        setQuickOpen(true);
+    }
 
     // * Shift+Cmd/Ctrl+Y: shows or hides the file tree (when the host holds its closed state).
     useEffect(() => {

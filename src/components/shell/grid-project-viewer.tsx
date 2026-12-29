@@ -5,6 +5,7 @@ import { askAssistant } from '@/components/shell/workspace-pane';
 import type { AgentSelection } from '@/lib/ide';
 import { OPEN_PROJECT_WINDOW_EVENT } from '@/lib/project-window';
 import {
+    removeViewerFile,
     reportViewerFiles,
     takeRestoreFiles,
     viewerFilesOf,
@@ -19,6 +20,7 @@ export function GridProjectViewer({
     root,
     pollLocalChanges,
     openRequest,
+    closeRequest,
     treePlacement,
     treeClosed,
     aiSelection,
@@ -30,6 +32,7 @@ export function GridProjectViewer({
     root: string;
     pollLocalChanges: boolean;
     openRequest: ViewerProps['openRequest'];
+    closeRequest: ViewerProps['closeRequest'];
     treePlacement: ViewerProps['treePlacement'];
     treeClosed: boolean;
     aiSelection: AgentSelection | undefined;
@@ -72,6 +75,8 @@ export function GridProjectViewer({
             onFilesReport={reportViewerTabs}
             restoreTabs={restoreViewerTabs}
             openRequest={openRequest}
+            closeRequest={closeRequest}
+            onFileClosed={(path) => removeViewerFile(root, path)}
             treePlacement={treePlacement}
             treeClosed={treeClosed}
             onClosePanel={onClosePanel}

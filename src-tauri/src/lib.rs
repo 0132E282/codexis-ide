@@ -5,11 +5,13 @@ pub mod app_update;
 pub mod attachments;
 pub mod auth;
 pub mod background;
+pub mod browser;
 pub mod chats;
 pub mod cli;
 pub mod cli_transcript;
 mod clone_repository;
 pub mod commands;
+pub mod connections;
 pub mod context;
 pub mod credentials;
 pub mod custom_themes;
@@ -117,7 +119,7 @@ pub fn run() {
 
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(browser::guard(tauri::generate_handler![
             commands::files::workspace_info,
             commands::watch::workspace_watch,
             commands::watch::workspace_unwatch,
@@ -207,6 +209,12 @@ pub fn run() {
             commands::language_server::language_server_document_close,
             commands::language_server::language_server_request,
             commands::language_server::language_server_apply_edit,
+            commands::connections::mcp_connections_list,
+            commands::connections::mcp_connection_add,
+            commands::connections::mcp_connection_set_targets,
+            commands::connections::mcp_connection_sign_in,
+            commands::connections::mcp_connection_cancel_sign_in,
+            commands::connections::mcp_connection_remove,
             commands::agent::agent_send,
             commands::agent::agent_permission,
             commands::agent::agent_steer,
@@ -274,7 +282,15 @@ pub fn run() {
             window_buttons::window_is_fullscreen,
             commands::app_update::update_pending,
             commands::app_update::update_install,
-        ])
+            browser::browser_show,
+            browser::browser_hide,
+            browser::browser_navigate,
+            browser::browser_back,
+            browser::browser_forward,
+            browser::browser_reload,
+            browser::browser_poll,
+            browser::browser_open_external,
+        ]))
         .build(tauri::generate_context!())
         .expect("error while building the Codexis IDE")
         .run(|app, event| {

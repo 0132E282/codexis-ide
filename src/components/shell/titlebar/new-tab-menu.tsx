@@ -65,10 +65,8 @@ export function NewTabMenu({
                     <DropdownMenuItem
                         key={choice.id}
                         data-testid={`titlebar-panel-${choice.id}`}
-                        disabled={!hasProject && choice.id !== 'mobile'}
-                        title={
-                            choice.id === 'mobile' ? undefined : needsProject
-                        }
+                        disabled={!hasProject && choice.id === 'files'}
+                        title={choice.id === 'files' ? needsProject : undefined}
                         onSelect={() => onOpenPanel(choice.id)}
                     >
                         <choice.icon aria-hidden="true" />

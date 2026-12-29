@@ -404,7 +404,18 @@ const SECTIONS: SettingsSection[] = [
         label: 'settings_dialog.mcp',
         description: 'settings_dialog.mcp_description',
         group: 'ai',
-        searchTerms: ['mcp', 'server', 'tools', 'máy chủ', 'công cụ'],
+        searchTerms: [
+            'mcp',
+            'server',
+            'tools',
+            'máy chủ',
+            'công cụ',
+            'kết nối',
+            'connection',
+            'figma',
+            'github',
+            'google',
+        ],
         fields: [
             {
                 targetId: 'settings-claude-playwright-mcp',

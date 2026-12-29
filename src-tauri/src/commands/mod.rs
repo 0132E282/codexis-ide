@@ -7,6 +7,7 @@ pub mod attachments;
 pub mod auth;
 pub mod background;
 pub mod chat;
+pub mod connections;
 pub mod custom_themes;
 pub mod files;
 pub mod git;

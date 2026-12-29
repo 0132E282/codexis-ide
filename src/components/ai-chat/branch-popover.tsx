@@ -109,7 +109,7 @@ const fetchLocalBranches = (root: string) =>
         })
         .then(({ data }) => data);
 
-function useLocalBranches(root: string) {
+export function useLocalBranches(root: string) {
     return useCachedRequest<LocalBranches>(
         `branches:local:${root}`,
         10_000,

@@ -17,6 +17,7 @@ import {
     tabRemoved,
     terminalAdded,
     terminalTabKey,
+    viewerFileRemoved,
     viewerFilesReported,
 } from '@/store/workbench-tabs-slice';
 import type {
@@ -242,6 +243,10 @@ export function reportViewerFiles(
     preview: string | null,
 ) {
     store.dispatch(viewerFilesReported({ root, tabs, preview }));
+}
+
+export function removeViewerFile(root: string, path: string) {
+    store.dispatch(viewerFileRemoved({ root, path }));
 }
 
 /** The file tabs the viewer of a project reported last: a viewer that is mounted again for the same project opens them again. */

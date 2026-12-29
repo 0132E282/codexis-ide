@@ -1,4 +1,10 @@
-import { Files, Smartphone, type LucideIcon } from 'lucide-react';
+import {
+    Files,
+    Globe,
+    Smartphone,
+    SquareCode,
+    type LucideIcon,
+} from 'lucide-react';
 import { t } from '@/lib/i18n';
 
 const IS_MAC =
@@ -9,7 +15,8 @@ export const shortcut = (key: string, shift = false) =>
         ? `⌘${shift ? '⇧' : ''}${key}`
         : `Ctrl+${shift ? 'Shift+' : ''}${key}`;
 
-export type PanelChoice = 'changes' | 'files' | 'mobile';
+export type PanelChoice =
+    'browser' | 'changes' | 'developer' | 'files' | 'mobile';
 
 export const PANEL_CHOICES: {
     id: PanelChoice;
@@ -21,6 +28,16 @@ export const PANEL_CHOICES: {
         id: 'files',
         icon: Files,
         label: () => t('titlebar_tabs.files_changes'),
+    },
+    {
+        id: 'developer',
+        icon: SquareCode,
+        label: () => t('developer.title'),
+    },
+    {
+        id: 'browser',
+        icon: Globe,
+        label: () => t('browser.title'),
     },
     {
         id: 'mobile',

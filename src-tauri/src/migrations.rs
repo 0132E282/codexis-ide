@@ -23,6 +23,8 @@ pub const CREATE_ACTIVITY_TABLES: &str =
 
 pub const CREATE_SESSION_LOG_CACHE_TABLES: &str =
     include_str!("../database/migrations/0014_create_session_log_cache_tables.sql");
+pub const CREATE_MCP_CONNECTIONS_TABLES: &str =
+    include_str!("../database/migrations/0015_create_mcp_connections_tables.sql");
 
 /// Runs the `ALTER TABLE` in `migration` when a file made by an older version lacks `column` in `table`.
 ///

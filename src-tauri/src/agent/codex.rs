@@ -2,6 +2,7 @@
 
 use super::{text, AgentCli, Event, TurnOptions};
 use crate::cli::CliKind;
+use crate::connections::McpEndpoint;
 use crate::context::ContextUsage;
 
 const CODEX_CHAT_PROMPT: &str = concat!(
@@ -16,6 +17,25 @@ const CODEX_AGENT_TEAM_INSTRUCTIONS: &str = concat!(
     "Start subagents only with those tools, never by running `codex` as a shell command. ",
     "Skip delegation for small tasks."
 );
+
+pub(crate) fn codex_mcp_flags(endpoint: &McpEndpoint) -> Vec<String> {
+    let name = &endpoint.name;
+    let quoted = |value: &str| serde_json::Value::from(value).to_string();
+    let mut flags = vec![
+        "--config".to_string(),
+        format!("mcp_servers.{name}.url={}", quoted(endpoint.url)),
+    ];
+
+    if let Some(variable) = endpoint.secret_variable {
+        flags.push("--config".to_string());
+        flags.push(format!(
+            "mcp_servers.{name}.bearer_token_env_var={}",
+            quoted(variable)
+        ));
+    }
+
+    flags
+}
 
 pub struct CodexAgent;
 
@@ -42,6 +62,8 @@ impl AgentCli for CodexAgent {
             args.push("--config".to_string());
             args.push(format!("model_reasoning_effort={effort}"));
         }
+
+        args.extend(options.connections.iter().flat_map(codex_mcp_flags));
 
         match options.mode {
             Some(mode @ ("read-only" | "workspace-write")) => {

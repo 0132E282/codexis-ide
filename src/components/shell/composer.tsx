@@ -1,10 +1,9 @@
 import { ArrowUp, Folder, Mic, Plus, Volume2, X } from 'lucide-react';
 import { memo, useEffect, useRef, type FormEvent, type ReactNode } from 'react';
-import { useSpeechInput } from '@/hooks/use-speech-input';
-import { shutdownSpeech, useSpeechOutput } from '@/hooks/use-speech-output';
+import { shutdownSpeech } from '@/hooks/use-speech-output';
+import type { VoiceConversation } from '@/hooks/use-voice-conversation';
 import { setVoiceReply, useVoiceReply } from '@/hooks/use-voice-preferences';
 import { VoicePopup } from '@/components/shell/chat/voice-wave';
-import { followMicrophone } from '@/lib/voice-level';
 import {
     pastedFiles,
     pastedPaths,
@@ -66,7 +65,7 @@ export const Composer = memo(function Composer({
     onPasteReference,
     onRemoveAttachment,
     lastAnswer,
-    freshAnswer,
+    voice,
     popup,
 }: {
     project: string | null;
@@ -95,75 +94,15 @@ export const Composer = memo(function Composer({
     onPasteReference: (reference: string) => void;
     onRemoveAttachment: (id: string) => void;
     lastAnswer: string;
-    freshAnswer: { id: string; text: string } | null;
+    voice: VoiceConversation;
     popup?: ReactNode;
 }) {
-    const typed = useRef(value);
-
-    typed.current = value;
-
-    const dictation = useSpeechInput((phrase) => {
-        if (phrase === '') {
-            return;
-        }
-
-        typed.current =
-            typed.current === '' || /\s$/.test(typed.current)
-                ? typed.current + phrase
-                : `${typed.current} ${phrase}`;
-        onChange(typed.current);
-    }, !busy);
-    const reading = useSpeechOutput(lastAnswer);
     const voiceReply = useVoiceReply();
-    const { speak: speakReply, stop: stopReading } = reading;
-    const seenAnswer = useRef<string | null>(null);
-
-    useEffect(() => {
-        if (freshAnswer === null || seenAnswer.current === freshAnswer.id) {
-            return;
-        }
-
-        seenAnswer.current = freshAnswer.id;
-
-        if (voiceReply) {
-            speakReply(freshAnswer.text);
-        }
-    }, [freshAnswer, voiceReply, speakReply]);
-
-    const {
-        listening,
-        failed: dictationFailed,
-        stop: stopDictation,
-    } = dictation;
-
-    useEffect(() => {
-        if (!voiceReply) {
-            return;
-        }
-
-        void followMicrophone(listening);
-
-        return () => {
-            void followMicrophone(false);
-        };
-    }, [voiceReply, listening]);
-
-    useEffect(() => {
-        if (!listening && !reading.active) {
-            return;
-        }
-
-        const onKey = (event: KeyboardEvent) => {
-            if (event.key === 'Escape') {
-                stopDictation();
-                stopReading();
-            }
-        };
-
-        window.addEventListener('keydown', onKey);
-
-        return () => window.removeEventListener('keydown', onKey);
-    }, [listening, reading.active, stopDictation, stopReading]);
+    const showsVoice =
+        voice.isActive ||
+        (voiceReply && (voice.listening || voice.isReading || voice.failed));
+    const hidesSurface =
+        voice.isActive || (voiceReply && (voice.listening || voice.isReading));
 
     const canSend = value.trim() !== '' || attachments.length > 0;
     const submit = (event: FormEvent) => {
@@ -180,8 +119,7 @@ export const Composer = memo(function Composer({
         }
 
         if (canSend) {
-            stopDictation();
-            stopReading();
+            voice.end();
             onSubmit();
         }
     };
@@ -216,32 +154,31 @@ export const Composer = memo(function Composer({
             data-testid="chat-composer"
             className="relative mx-auto w-[calc(100%_-_2rem)] max-w-3xl pb-4"
         >
-            {topControls !== undefined && topControls !== null && (
-                <div className="mb-2 min-w-0">{topControls}</div>
-            )}
-            {voiceReply && (listening || reading.active || dictationFailed) ? (
+            {popup}
+            {showsVoice && (
                 <VoicePopup
                     label={
-                        listening
+                        voice.listening
                             ? t('voice_transcript.listening')
-                            : reading.active
+                            : voice.isReading
                               ? t('voice_transcript.reading')
-                              : t('voice_transcript.failed')
+                              : voice.failed
+                                ? t('voice_transcript.failed')
+                                : (voice.activity ??
+                                  t('voice_transcript.listening'))
                     }
-                    reading={reading.active}
-                    failed={!listening && !reading.active}
-                    onClose={() => {
-                        stopDictation();
-
-                        if (reading.active) {
-                            reading.stop();
-                        }
-                    }}
+                    reading={voice.isReading}
+                    failed={voice.failed && !voice.isReading}
+                    onStopReading={voice.stopReading}
+                    onClose={voice.end}
                 />
-            ) : (
-                popup
             )}
-            {project !== null && (
+            {!voice.isActive &&
+                topControls !== undefined &&
+                topControls !== null && (
+                    <div className="mb-2 min-w-0">{topControls}</div>
+                )}
+            {!voice.isActive && project !== null && (
                 <div className="mb-2 flex items-center gap-2">
                     <span className="flex h-9 items-center gap-2 rounded-md bg-card px-3 text-sm">
                         <Folder
@@ -268,7 +205,10 @@ export const Composer = memo(function Composer({
             )}
             <div
                 data-testid="chat-composer-surface"
-                className="relative @container cursor-text rounded-2xl border border-border/70 bg-card/80 p-3 shadow-sm transition-shadow duration-150 ease-out focus-within:ring-2 focus-within:ring-primary/15 motion-reduce:transition-none sm:p-4"
+                className={cn(
+                    'relative @container cursor-text rounded-[1.5rem] border border-border/70 bg-card/80 p-3 shadow-sm transition-shadow duration-150 ease-out focus-within:ring-2 focus-within:ring-primary/15 motion-reduce:transition-none sm:p-4',
+                    hidesSurface && 'hidden',
+                )}
                 onMouseDown={(event) => {
                     if (
                         event.target === event.currentTarget ||
@@ -296,9 +236,9 @@ export const Composer = memo(function Composer({
                 <textarea
                     ref={input}
                     value={
-                        dictation.interim === ''
+                        voice.interim === ''
                             ? value
-                            : `${value}${value === '' || /\s$/.test(value) ? '' : ' '}${dictation.interim}`
+                            : `${value}${value === '' || /\s$/.test(value) ? '' : ' '}${voice.interim}`
                     }
                     maxLength={CHAT_PROMPT_MAX_LENGTH}
                     onChange={(event) => {
@@ -391,7 +331,7 @@ export const Composer = memo(function Composer({
                     rows={2}
                     aria-label={t('composer.message')}
                     placeholder={
-                        listening
+                        voice.listening
                             ? t('voice_transcript.speak')
                             : t('composer.message_the_ai_assistant')
                     }
@@ -439,13 +379,13 @@ export const Composer = memo(function Composer({
                             aria-label={t('composer.voice_reply')}
                             aria-pressed={voiceReply}
                             title={
-                                reading.failure !== null
+                                voice.readingFailure !== null
                                     ? t('composer.speech_output_failed', {
-                                          reason: reading.failure,
+                                          reason: voice.readingFailure,
                                       })
                                     : t('composer.voice_reply')
                             }
-                            disabled={!reading.supported}
+                            disabled={!voice.readingSupported}
                             onClick={() => {
                                 const next = !voiceReply;
 
@@ -459,7 +399,7 @@ export const Composer = memo(function Composer({
                                 event.preventDefault();
 
                                 if (lastAnswer.trim() !== '') {
-                                    reading.toggle();
+                                    voice.toggleReading();
                                 }
                             }}
                             className={cn(
@@ -475,22 +415,22 @@ export const Composer = memo(function Composer({
                             variant="ghost"
                             size="icon-sm"
                             aria-label={t('composer.record')}
-                            aria-pressed={dictation.listening}
+                            aria-pressed={voice.listening}
                             title={
-                                !dictation.supported
+                                !voice.supported
                                     ? t('composer.no_speech_input')
-                                    : dictation.failed
+                                    : voice.failed
                                       ? t('composer.speech_input_failed')
                                       : t('composer.record')
                             }
-                            disabled={!dictation.supported || busy}
-                            onClick={dictation.toggle}
+                            disabled={!voice.supported || busy}
+                            onClick={voice.toggleMic}
                             className={cn(
                                 'text-muted-foreground',
-                                dictation.listening &&
+                                voice.listening &&
                                     'animate-pulse text-red-500 motion-reduce:animate-none',
-                                !dictation.listening &&
-                                    dictation.failed &&
+                                !voice.listening &&
+                                    voice.failed &&
                                     'text-amber-500',
                             )}
                         >

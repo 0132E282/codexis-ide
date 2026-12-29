@@ -27,6 +27,7 @@ import type { AgentSelection } from '@/lib/ide';
 import { cn } from '@/lib/utils';
 import { t } from '@/lib/i18n';
 import {
+    removeViewerFile,
     reportGitChanges,
     reportViewerFiles,
     takeRestoreFiles,
@@ -142,6 +143,8 @@ export function WorkspacePane({
         if (state.openFile !== null) {
             const { path } = state.openFile;
 
+            setMobileTab('files');
+
             setOpenRequest((current) => ({
                 repo: `local:${pane.root}`,
                 path,
@@ -160,6 +163,7 @@ export function WorkspacePane({
         }
 
         setChangesRequest((count) => count + 1);
+        setMobileTab('changes');
 
         if (filesHidden) {
             onPatch(pane.key, { filesHidden: false });
@@ -242,6 +246,29 @@ export function WorkspacePane({
         }
     });
 
+    const [seenQuickOpen, setSeenQuickOpen] = useState(state.quickOpenRequest);
+
+    if (state.quickOpenRequest !== seenQuickOpen) {
+        setSeenQuickOpen(state.quickOpenRequest);
+        setMobileTab('files');
+    }
+
+    const findFile = () => {
+        if (codeDetached) {
+            onFocusCodeWindow();
+
+            return;
+        }
+
+        onPatch(pane.key, {
+            filesHidden: false,
+            quickOpenRequest: state.quickOpenRequest + 1,
+        });
+    };
+    const selectAi = useStableCallback((selection: AgentSelection) => {
+        setAiSelection(selection);
+        onPatch(pane.key, { cli: selection.cli });
+    });
     const reportFiles = useCallback(
         (tabs: string[], preview: string | null) =>
             reportViewerFiles(pane.root, tabs, preview),
@@ -429,6 +456,7 @@ export function WorkspacePane({
                             }
                             openRequest={openRequest}
                             changesRequest={changesRequest}
+                            quickOpenRequest={state.quickOpenRequest}
                             repo={`local:${pane.root}`}
                             repos={[`local:${pane.root}`]}
                             onViewRepo={noViewerChange}
@@ -443,6 +471,9 @@ export function WorkspacePane({
                             onFilesReport={reportFiles}
                             onGitChanges={reportChanges}
                             closeRequest={state.closeFile}
+                            onFileClosed={(path) =>
+                                removeViewerFile(pane.root, path)
+                            }
                             pinRequest={state.pinFile}
                             revealRequest={state.revealFolder}
                             restoreTabs={restoreTabs}
@@ -475,7 +506,9 @@ export function WorkspacePane({
                             }
                             acceptsRemote={active}
                             projects={projects}
-                            onSelectionChange={setAiSelection}
+                            onSelectionChange={selectAi}
+                            onFindFile={findFile}
+                            draftRequest={state.draftPrompt}
                             fill
                             headerActions={
                                 <ChatHeaderActions

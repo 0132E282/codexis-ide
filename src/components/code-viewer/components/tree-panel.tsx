@@ -25,7 +25,7 @@ import {
     X,
 } from 'lucide-react';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { ResizeHandle } from '@/components/ai-chat/resize-handle';
@@ -44,10 +44,12 @@ import type { useResizableWidth } from '@/hooks/use-resizable-width';
 import type { AiChatProposal } from '@/types';
 import type { LocalChangeList } from '@/components/ai-chat/local-changes';
 import { TreeItems } from '@/components/code-viewer/components/tree-items';
+import { useStableCallback } from '@/components/code-viewer/hooks/use-stable-callback';
 import type { TreeNode } from '@/components/code-viewer/types/tree';
 
 // * macOS (wry) gives the position of a file dragged in from outside in points, the other systems in physical pixels.
 const DRAG_POSITION_IN_POINTS = navigator.userAgent.includes('Mac');
+const renderNoCreateRow = () => null;
 
 /** * The far-right column, like an editor's explorer: project switcher, header buttons, the Files / Changes switch, the filter and the file tree. */
 export function TreePanel({
@@ -512,16 +514,27 @@ export function TreePanel({
         );
     };
     // * Menus of the rows (and the empty area) start entries through the shared actions.
-    const treeActions: FileActions = {
-        ...actions,
-        create: isLocal ? startCreate : undefined,
-        copyEntry: localRoot === null ? undefined : setCopiedPath,
-        paste:
-            localRoot === null
-                ? undefined
-                : (folder) => void pasteEntry(folder),
-        canPaste: copiedPath !== null,
-    };
+    const createFromMenu = useStableCallback(startCreate);
+    const pasteFromMenu = useStableCallback(
+        (folder: string) => void pasteEntry(folder),
+    );
+    const treeActions: FileActions = useMemo(
+        () => ({
+            ...actions,
+            create: isLocal ? createFromMenu : undefined,
+            copyEntry: localRoot === null ? undefined : setCopiedPath,
+            paste: localRoot === null ? undefined : pasteFromMenu,
+            canPaste: copiedPath !== null,
+        }),
+        [
+            actions,
+            isLocal,
+            localRoot,
+            copiedPath,
+            createFromMenu,
+            pasteFromMenu,
+        ],
+    );
     const matchingChanges = localChanges.files?.filter((file) =>
         file.path
             .toLocaleLowerCase()
@@ -1072,7 +1085,11 @@ export function TreePanel({
                                 createIn={
                                     creating === null ? null : creating.folder
                                 }
-                                renderCreateRow={createRow}
+                                renderCreateRow={
+                                    creating === null
+                                        ? renderNoCreateRow
+                                        : createRow
+                                }
                             />
                         )}
                         {/* * The empty area below the rows: a right-click there creates at the project root. */}

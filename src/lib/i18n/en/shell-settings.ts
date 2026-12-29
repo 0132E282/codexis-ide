@@ -91,7 +91,7 @@ export const shellSettingsEnglish: Record<string, string> = {
         'Lets the Claude chat control a browser through Playwright MCP (runs via npx). Applies from the next message.',
     'mcp_tab.claude_ide': 'Project information for Claude chat',
     'mcp_tab.claude_ide_hint':
-        'Lets the Claude chat read the name, folder, git branch and changed files of the open project through the IDE MCP server (read-only). Applies from the next message.',
+        'Lets the Claude chat read the name, folder, git branch and changed files of the open project, search its code and list the symbols of a file through the IDE MCP server (read-only). Applies from the next message.',
     'mcp_tab.no_mcp_servers_configured': 'No MCP servers configured yet.',
     'rules_tab.beginning_of_content': 'Beginning of content',
     'rules_tab.no_rules_files_yet': 'No rules files yet.',
@@ -448,4 +448,60 @@ export const shellSettingsEnglish: Record<string, string> = {
     'errors.custom_themes.not_found': 'The theme was already removed.',
     'errors.custom_themes.read_failed': 'Could not read the theme file.',
     'errors.custom_themes.save_failed': 'Could not save the theme file.',
+    'connections.title': 'Connections',
+    'connections.hint':
+        'Each connection is one account and is loaded only into the AIs you check, from the next message. Saved at once, without editing your CLI configuration. Tokens are stored unencrypted in the app data file (readable only by your machine account) and reach the CLI through an environment variable, so commands the AI runs in that turn can read them too. Browser sign-ins are kept by the CLI, separately for each CLI and CLI account. Antigravity and OpenClaw cannot load connections yet.',
+    'connections.add': 'Add a connection',
+    'connections.service': 'Service',
+    'connections.label': 'Label',
+    'connections.account': 'Email or workspace (optional)',
+    'connections.client_id': 'OAuth client ID',
+    'connections.client_secret': 'OAuth client secret',
+    'connections.token': 'Access token',
+    'connections.token_optional': 'Token / API key (optional)',
+    'connections.products': 'Products (each one signs in once)',
+    'connections.load_in': 'Load in',
+    'connections.google_setup':
+        'Google needs your own OAuth client: create a Web application client in Google Cloud, enable the MCP API of each product and add the redirect URI {url}. Only Claude and Ollama can use it.',
+    'connections.slack_setup':
+        'Slack needs your own Slack app (with MCP enabled): add the redirect URL {url}, then enter its client ID and secret. Only Claude and Ollama can use it.',
+    'connections.duplicate_secret':
+        'This token is already used by the connection “{label}”.',
+    'connections.duplicate_account':
+        'This account is already added as the connection “{label}”.',
+    'connections.duplicate_label':
+        'This service already has a connection labelled “{label}”.',
+    'connections.add_anyway': 'Add anyway',
+    'connections.token_saved': 'Token saved',
+    'connections.sign_in': 'Sign in for {target}',
+    'connections.sign_in_again': 'Sign in again for {target}',
+    'connections.waiting':
+        'Waiting for the sign-in in your browser. To use another account, switch accounts on that page.',
+    'connections.cancel': 'Cancel',
+    'connections.keep': 'Keep',
+    'connections.remove_title': 'Remove the connection {name}?',
+    'connections.remove_text':
+        'The saved token is deleted and the CLIs signed in from this app are signed out. Revoke the access you granted on the service’s own site.',
+    'connections.sign_out_failed':
+        'The connection was removed, but a CLI could not be signed out. Revoke the access on the service’s own site.',
+    'connections.product_gmail': 'Gmail',
+    'connections.product_drive': 'Drive',
+    'connections.product_calendar': 'Calendar',
+    'connections.product_docs': 'Docs',
+    'connections.product_sheets': 'Sheets',
+    'connections.product_slides': 'Slides',
+    'connections.product_chat': 'Chat',
+    'connections.product_tasks': 'Tasks',
+    'connections.product_people': 'People',
+    'errors.connections.invalid': 'The connection details are not valid.',
+    'errors.connections.too_many':
+        'The maximum number of connections (20) is reached.',
+    'errors.connections.not_found': 'The connection was not found.',
+    'errors.connections.failed': 'Could not handle the connection.',
+    'errors.connections.unsupported': 'This AI cannot use that connection.',
+    'errors.connections.cli_missing':
+        'The CLI needed to sign in is not installed.',
+    'errors.connections.sign_in_busy': 'Another sign-in is in progress.',
+    'errors.connections.sign_in_failed': 'The sign-in did not succeed.',
+    'errors.connections.sign_in_cancelled': 'The sign-in was cancelled.',
 };

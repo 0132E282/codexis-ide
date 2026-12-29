@@ -11,7 +11,9 @@ mod ollama;
 mod openclaw;
 
 pub use antigravity::AntigravityAgent;
+pub(crate) use claude::claude_mcp_entry;
 pub use claude::ClaudeAgent;
+pub(crate) use codex::codex_mcp_flags;
 pub use codex::CodexAgent;
 pub use env_guard::EnvGuard;
 pub use ollama::OllamaAgent;
@@ -19,6 +21,7 @@ pub use openclaw::OpenClawAgent;
 
 use crate::background::BackgroundChange;
 use crate::cli::{self, CliKind, Environment};
+use crate::connections::McpEndpoint;
 use crate::validation;
 use serde::Serialize;
 use std::collections::HashSet;
@@ -87,6 +90,7 @@ pub struct TurnOptions<'a> {
     pub playwright_mcp: bool,
     /// Offer the read-only IDE MCP server for the project in this folder (Claude only: `--mcp-config`).
     pub ide_mcp_root: Option<&'a Path>,
+    pub connections: &'a [McpEndpoint],
 }
 
 impl TurnOptions<'_> {

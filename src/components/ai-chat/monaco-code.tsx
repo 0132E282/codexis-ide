@@ -15,6 +15,7 @@ import type { Hunk } from '@/lib/line-changes';
 import { revertEdit } from '@/components/ai-chat/hunk-revert';
 import {
     READ_ONLY_OPTIONS,
+    editorLanguageOf,
     languageOf,
     monacoTheme,
 } from '@/components/ai-chat/monaco-setup';
@@ -643,7 +644,7 @@ export default function MonacoCode({
             <Editor
                 path={path}
                 value={value}
-                language={languageOf(path)}
+                language={editorLanguageOf(path)}
                 theme={monacoTheme()}
                 loading={
                     <p className="m-4 text-sm text-muted-foreground">

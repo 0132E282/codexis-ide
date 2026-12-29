@@ -290,7 +290,7 @@ fn reveal_in_file_manager(path: &Path) -> Result<(), String> {
         .map_err(|_| "files.reveal_failed".to_string())
 }
 
-fn open_external_url(url: &str) -> Result<(), String> {
+pub(crate) fn open_external_url(url: &str) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     let result = Command::new("open").arg(url).spawn();
 

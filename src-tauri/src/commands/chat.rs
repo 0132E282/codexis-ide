@@ -14,8 +14,8 @@ pub struct ChatReply {
 }
 
 #[tauri::command]
-pub fn chat_load(
-    state: State<AppState>,
+pub async fn chat_load(
+    state: State<'_, AppState>,
     root: Option<String>,
     conversation: Option<i64>,
 ) -> Result<ChatReply, String> {

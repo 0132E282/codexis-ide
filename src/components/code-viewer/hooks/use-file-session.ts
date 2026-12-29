@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { api } from '@/lib/api';
 import { cachedRequest } from '@/lib/ai-chat-cache';
 import { requestErrorMessage } from '@/lib/ai-error';
+import { releaseClosedModels } from '@/lib/editor-models';
 import { useConfirm } from '@/hooks/use-confirm';
 import { firstChangedLine, reconstructOriginal } from '@/lib/proposal-original';
 import { readSvgFile } from '@/lib/svg-file';
@@ -46,6 +47,9 @@ export function useFileSession({
     const previewRef = useRef<string | null>(null);
 
     previewRef.current = previewTab;
+    const tabsRef = useRef<string[]>([]);
+
+    tabsRef.current = tabs;
 
     const moveTab = (from: string, to: string) =>
         setTabs((current) => {
@@ -122,9 +126,7 @@ export function useFileSession({
 
     const selectedRef = useRef<string | null>(null);
 
-    useEffect(() => {
-        selectedRef.current = selected;
-    }, [selected]);
+    selectedRef.current = selected;
 
     const refreshOpenFile = useCallback(async () => {
         // * An unsaved edit is never replaced by the disk's text.
@@ -519,6 +521,12 @@ export function useFileSession({
 
     const { confirm, dialog: confirmDialog } = useConfirm();
 
+    const closedPaths = useRef(new Set<string>());
+
+    useEffect(() => {
+        releaseClosedModels(closedPaths.current, tabs);
+    }, [tabs, selected]);
+
     const closeTab = async (path: string) => {
         // * Closing the tab saves what was typed; only a failed write asks whether to drop it.
         if (
@@ -532,17 +540,24 @@ export function useFileSession({
                 action: t('use_file_session.close_and_discard'),
             }))
         ) {
-            return;
+            return false;
         }
 
         drafts.current.delete(path);
-        const index = tabs.indexOf(path);
-        const rest = tabs.filter((item) => item !== path);
+        const openTabs = tabsRef.current;
+        const index = openTabs.indexOf(path);
 
+        if (index === -1) {
+            return true;
+        }
+
+        const rest = openTabs.filter((item) => item !== path);
+
+        closedPaths.current.add(path);
         setTabs(rest);
 
-        if (path !== selected) {
-            return;
+        if (path !== selectedRef.current) {
+            return true;
         }
 
         const next = rest[Math.min(index, rest.length - 1)];
@@ -553,6 +568,8 @@ export function useFileSession({
         } else {
             void openFile(next, true);
         }
+
+        return true;
     };
 
     // * Several tabs at once (the tab menu): one confirmation if any has unsaved edits; the open file moves to the nearest tab left.
@@ -583,15 +600,18 @@ export function useFileSession({
         }
 
         closing.forEach((path) => drafts.current.delete(path));
-        const rest = tabs.filter((item) => !gone.has(item));
+        const openTabs = tabsRef.current;
+        const current = selectedRef.current;
+        const rest = openTabs.filter((item) => !gone.has(item));
 
+        closing.forEach((path) => closedPaths.current.add(path));
         setTabs(rest);
 
-        if (selected === null || !gone.has(selected)) {
+        if (current === null || !gone.has(current)) {
             return;
         }
 
-        const next = rest[Math.min(tabs.indexOf(selected), rest.length - 1)];
+        const next = rest[Math.min(openTabs.indexOf(current), rest.length - 1)];
 
         if (next === undefined) {
             setSelected(null);

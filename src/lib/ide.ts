@@ -127,6 +127,13 @@ export type GridMember = {
     title: string;
     tile: GridTile;
 };
+/** Where the browser panel's page is drawn, in logical pixels of the window. */
+export type BrowserBounds = {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+};
 /** One saved chat turn. */
 export type ChatTurnRecord = {
     id: string;
@@ -361,6 +368,20 @@ export const ide = {
         invoke<void>('chat_delete', { conversation, root }),
     /** The chats of the split screen with their tiles, across projects, in reading order (it shows from two chats on). */
     chatGridGet: () => invoke<GridMember[]>('chat_grid_get'),
+    /** Draws the browser panel's page over `bounds` (logical pixels), creating its webview with `url` the first time. */
+    browserShow: (url: string, bounds: BrowserBounds) =>
+        invoke<void>('browser_show', { url, bounds }),
+    browserHide: () => invoke<void>('browser_hide'),
+    /** Opens the typed address in the browser panel; resolves to the full address. */
+    browserNavigate: (url: string) =>
+        invoke<string>('browser_navigate', { url }),
+    browserBack: () => invoke<void>('browser_back'),
+    browserForward: () => invoke<void>('browser_forward'),
+    browserReload: () => invoke<void>('browser_reload'),
+    /** Asks for the page's address; the answer comes through `onBrowserPage`. */
+    browserPoll: () => invoke<void>('browser_poll'),
+    browserOpenExternal: (url: string) =>
+        invoke<void>('browser_open_external', { url }),
     /** Saves the split screen: at most four chats, each with its project folder, whose tiles cover the screen; an empty list clears it. */
     chatGridSave: (
         picks: { root: string; conversation: number; tile: GridTile }[],
@@ -461,6 +482,10 @@ export const onTerminalData = (
 /** Listens to a separate code window being closed (the handler gets its project folder). */
 export const onCodeWindowClosed = (handler: (root: string) => void) =>
     listen<string>('code-window-closed', ({ payload }) => handler(payload));
+
+/** Listens to the page of the browser panel (the handler gets its address). */
+export const onBrowserPage = (handler: (url: string) => void) =>
+    listen<string>('browser-page', ({ payload }) => handler(payload));
 
 /** Listens to shells that ended (the id of each). */
 export const onTerminalExit = (handler: (id: string) => void) =>

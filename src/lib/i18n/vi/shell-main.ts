@@ -724,6 +724,7 @@ export const shellMainVietnamese: Record<string, string> = {
     'voice_transcript.speak': 'Hãy nói…',
     'voice_transcript.failed':
         'Không nghe được: hãy cấp quyền micro cho ứng dụng.',
+    'voice_transcript.thinking': 'Đang suy nghĩ…',
     'voice_transcript.close': 'Tắt nghe',
     'voice_quick.title': 'Giọng và tốc độ đọc',
     'voice_quick.voice': 'Giọng',
@@ -777,4 +778,20 @@ export const shellMainVietnamese: Record<string, string> = {
         'Không thể đóng khi nhóm chứa tệp. Hãy lưu bản sửa; hiện chưa hỗ trợ đóng tệp trong nhóm.',
     'titlebar_tabs.group_members': 'Các khung trong nhóm',
     'titlebar_tabs.ungroup': 'Bỏ {title} khỏi nhóm',
+    'browser.title': 'Trình duyệt',
+    'browser.back': 'Quay lại',
+    'browser.forward': 'Tiến tới',
+    'browser.reload': 'Tải lại',
+    'browser.open_external': 'Mở bằng trình duyệt hệ thống',
+    'browser.close': 'Đóng khung trình duyệt',
+    'browser.address': 'Địa chỉ',
+    'browser.address_placeholder': 'Nhập địa chỉ, ví dụ localhost:3000',
+    'browser.empty': 'Nhập địa chỉ để mở trang tại đây.',
+    'browser.covered': 'Trang tạm ẩn khi có nội dung khác hiển thị phía trên.',
+    'browser.resize': 'Đổi độ rộng khung trình duyệt',
+    'errors.browser.invalid_url': 'Chỉ mở được địa chỉ http và https.',
+    'errors.browser.failed':
+        'Khung trình duyệt không thực hiện được thao tác này.',
+    'errors.browser.ipc_denied':
+        'Trang web không được dùng chức năng của ứng dụng.',
 };

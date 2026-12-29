@@ -6,6 +6,18 @@
         "-c",
         "exec npx @playwright/mcp@latest --output-dir \"$HOME/Library/Application Support/ai.geteasy.rynox-ide/playwright-mcp/$(basename \"$PWD\")\" --viewport-size 1440x900 --caps devtools"
       ]
+    },
+    "agent-desktop": {
+      "command": "pnpm",
+      "args": ["exec", "agent-desktop", "mcp"]
+    },
+    "lightpanda": {
+      "command": "sh",
+      "args": [
+        "-c",
+        "exec node_modules/.pnpm/@lightpanda+browser-*-*/node_modules/@lightpanda/browser-*/lightpanda mcp"
+      ],
+      "env": { "LIGHTPANDA_DISABLE_TELEMETRY": "true" }
     }
   }
 }

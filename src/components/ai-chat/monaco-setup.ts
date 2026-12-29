@@ -2,12 +2,88 @@ import { loader } from '@monaco-editor/react';
 import * as monaco from 'monaco-editor';
 import EditorWorker from 'monaco-editor/editor/editor.worker?worker';
 import { CODE_PALETTES, type CodeScheme } from '@/lib/code-palettes';
+import { registerModelReleaser } from '@/lib/editor-models';
+import type { ShikiLanguage } from '@/components/ai-chat/shiki-tokens';
 import { getThemeState, subscribeTheme } from '@/lib/system-theme';
 
 // * Monaco (the editor engine of VS Code) is served from the app's own bundle, not a CDN. Only the base worker is wired:
 // * syntax highlighting needs no language worker, and the viewer is read-only.
 self.MonacoEnvironment = { getWorker: () => new EditorWorker() };
 loader.config({ monaco });
+
+registerModelReleaser((path) => {
+    let isReleased = true;
+
+    for (const uri of [path, `original/${path}`, `modified/${path}`]) {
+        const model = monaco.editor.getModel(monaco.Uri.parse(uri));
+
+        if (model?.isAttachedToEditor()) {
+            isReleased = false;
+        } else {
+            model?.dispose();
+        }
+    }
+
+    return isReleased;
+});
+
+for (const defaults of [
+    monaco.typescript.typescriptDefaults,
+    monaco.typescript.javascriptDefaults,
+    monaco.css.cssDefaults,
+    monaco.css.scssDefaults,
+    monaco.css.lessDefaults,
+    monaco.html.htmlDefaults,
+    monaco.html.handlebarDefaults,
+    monaco.html.razorDefaults,
+]) {
+    defaults.setModeConfiguration({});
+}
+monaco.json.jsonDefaults.setModeConfiguration({ tokens: true });
+
+monaco.languages.register({ id: 'typescriptreact' });
+monaco.languages.onLanguageEncountered('typescriptreact', async () => {
+    const { conf } =
+        await import('monaco-editor/languages/definitions/typescript/typescript');
+
+    monaco.languages.setLanguageConfiguration('typescriptreact', conf);
+});
+
+const SHIKI_LANGUAGES: ShikiLanguage[] = [
+    'javascript',
+    'typescript',
+    'typescriptreact',
+    'rust',
+    'python',
+    'go',
+];
+
+for (const language of SHIKI_LANGUAGES) {
+    monaco.languages.registerTokensProviderFactory(language, {
+        create: async () => {
+            const { shikiTokensProvider } =
+                await import('@/components/ai-chat/shiki-tokens');
+
+            return shikiTokensProvider(language);
+        },
+    });
+}
+
+const EMMET_LANGUAGES = [
+    ['html', 'emmetHTML', 'monarch'],
+    ['css', 'emmetCSS', 'monarch'],
+    ['scss', 'emmetCSS', 'monarch'],
+    ['javascript', 'emmetJSX', 'standard'],
+    ['typescriptreact', 'emmetJSX', 'standard'],
+] as const;
+
+for (const [language, register, tokenizer] of EMMET_LANGUAGES) {
+    monaco.languages.onLanguageEncountered(language, async () => {
+        const emmet = await import('emmet-monaco-es');
+
+        emmet[register](monaco, [language], { tokenizer });
+    });
+}
 
 // * VS Code's classic Light+/Dark+ token colors (comments green) on a transparent background, so the editor takes the page's own colors.
 const COMMON_COLORS = {
@@ -99,6 +175,7 @@ for (const scheme of Object.keys(CODE_PALETTES) as CodeScheme[]) {
             { token: 'metatag', foreground: hex(palette.keyword) },
             { token: 'string', foreground: hex(palette.string) },
             { token: 'number', foreground: hex(palette.number) },
+            { token: 'function', foreground: hex(palette.function) },
             { token: 'type', foreground: hex(palette.type) },
             { token: 'tag', foreground: hex(palette.tag) },
             { token: 'attribute.name', foreground: hex(palette.attribute) },
@@ -199,6 +276,12 @@ export function languageOf(path: string): string {
         LANGUAGES[name.split('.').pop() ?? ''] ??
         'plaintext'
     );
+}
+
+export function editorLanguageOf(path: string): string {
+    return path.toLowerCase().endsWith('.tsx')
+        ? 'typescriptreact'
+        : languageOf(path);
 }
 
 /** * Light/dark theme name following the page's own theme. */
