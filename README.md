@@ -5,7 +5,7 @@
 
 <p align="center">
   <strong>Trình soạn code desktop có AI agent tích hợp.</strong><br />
-  Soạn code, theo dõi Git, chạy terminal và chat với <code>claude</code> / <code>codex</code> / <code>ollama</code> ngay trong dự án.
+  Viết code cùng Claude, Codex hoặc Ollama, xem thay đổi và commit ngay trong một cửa sổ.
 </p>
 
 <p align="center">
@@ -17,26 +17,23 @@
 
 ## Giới thiệu
 
-Codexis IDE là IDE desktop độc lập, xây dựng trên Tauri 2 (backend Rust) và React 19. Ứng dụng gom trình soạn code, Git, terminal thật và AI agent vào một cửa sổ. Agent không chạy trong tiến trình của IDE: mỗi lượt chat là một lần gọi CLI `claude`, `codex` hoặc `ollama` đã cài trên máy, trong thư mục dự án bạn chọn. IDE lo phần giao diện, quyền truy cập tệp, lưu lịch sử và hiển thị luồng sự kiện của CLI.
+Codexis IDE là trình soạn code desktop cho macOS, đặt AI agent ngay cạnh code của bạn. Mở một dự án, nhờ Claude, Codex hoặc Ollama viết, sửa và giải thích code, xem từng thay đổi rồi commit, tất cả trong một cửa sổ. Không cần chuyển qua lại giữa editor, terminal và các công cụ chat.
 
-## Tính năng
+## Tính năng nổi bật
 
-- **Trình soạn code**: Monaco, cây thư mục, tab tệp, đổi tên, lưu có kiểm tra xung đột bằng hash nội dung, diff thay đổi, mở nhanh tệp.
-- **Terminal thật**: shell chạy qua PTY ngay trong app.
-- **Git**: tệp thay đổi, commit, hoàn tác, nhánh (so sánh, checkout, merge, pull). IDE không push.
-- **AI agent**: điều khiển CLI `claude`, `codex` và `ollama`; lịch sử được lưu theo thư mục dự án. Claude/Codex giữ mã phiên để tiếp tục hội thoại, còn mỗi lượt Ollama độc lập và dùng model cài local từ `ollama ls`. Có chế độ quyền, đính kèm ảnh/tệp, tin nhắn đang chờ hiện ngay trong khung chat, từ thẻ "Đã sửa tệp" mở thẳng màn thay đổi và relay giữa hai AI (tối đa 6 lượt). CLI `gemini` chưa được hỗ trợ.
-- **Lưới chat và khung nổi**: đặt tối đa 4 chat cạnh nhau theo nhóm, vùng tệp và panel ở chế độ nổi. Mỗi panel đặt được vị trí qua menu, có thể lưu làm mặc định hoặc đặt lại.
-- **Language server**: dùng lại language server có sẵn trong extension VS Code (VS Code, Insiders, Cursor, VSCodium) đã cài trên máy; IDE chỉ đọc manifest, không chạy script của extension.
-- **Giọng nói**: đọc câu trả lời bằng máy chủ TTS cục bộ (VieNeu-TTS) do người dùng tự chạy; chỉ kết nối địa chỉ loopback.
-- **Ứng dụng**: bố cục panel tuỳ chỉnh, giao diện Việt/Anh, tự cập nhật qua GitHub Releases, kết nối điện thoại từ xa.
+- **Chat với AI ngay trong dự án**: dùng Claude, Codex hoặc Ollama (model chạy trên máy bạn). Đính kèm ảnh và tệp, chọn mức quyền cho agent, tiếp tục hội thoại cũ bất cứ lúc nào. Agent sửa tệp nào, bạn mở xem thay đổi đó chỉ với một cú bấm.
+- **Làm việc song song**: đặt tối đa 4 chat cạnh nhau, hoặc đưa chat, vùng tệp và các panel thành khung nổi. Bố cục tuỳ chỉnh và lưu làm mặc định.
+- **Soạn code thoải mái**: trình soạn Monaco quen thuộc, cây thư mục, nhiều tab, so sánh thay đổi, gợi ý và báo lỗi theo ngôn ngữ nhờ tận dụng extension VS Code (VS Code, Insiders, Cursor, VSCodium) bạn đã cài.
+- **Git gọn trong tầm tay**: xem tệp thay đổi, commit, hoàn tác, đổi nhánh, so sánh, merge và pull.
+- **Terminal thật**: dùng shell của bạn ngay trong app.
+- **Đọc câu trả lời thành tiếng**: nghe AI trả lời bằng giọng đọc chạy cục bộ.
+- **Tiện dụng hằng ngày**: giao diện tiếng Việt và tiếng Anh, tự cập nhật phiên bản mới, điều khiển từ điện thoại.
 
-## Bảo mật và quyền riêng tư
+## An toàn và riêng tư
 
-- **Sandbox workspace**: tệp được gọi bằng đường dẫn tương đối; mỗi đường dẫn được chuẩn hoá, đối chiếu deny list và phải phân giải về một đường dẫn thật nằm trong dự án (liên kết không thoát được ra ngoài). Thông báo lỗi không chứa đường dẫn của máy.
-- **Git**: chạy trên dự án đang mở, không push; tệp trong deny list không hiện và không bao giờ bị commit.
-- **Nhật ký lượt chat** (`run_log.rs`): chỉ ghi tên công cụ và mã lỗi, không ghi prompt, câu trả lời, khoá API hay biến môi trường; giữ 14 ngày.
-- **Giọng nói và language server**: giọng nói chỉ kết nối loopback qua HTTP và từ chối chuyển hướng; extension VS Code chỉ được đọc manifest.
-- **Xoá** chỉ thực hiện khi người dùng xác nhận.
+- **Dữ liệu ở lại máy bạn**: lịch sử chat và dự án lưu cục bộ; nhật ký chỉ ghi tên công cụ và mã lỗi, không ghi nội dung hội thoại hay khoá API.
+- **Agent chỉ làm việc trong dự án đang mở**: không truy cập được tệp ngoài thư mục dự án, các tệp nhạy cảm bị ẩn và không bao giờ bị commit.
+- **Bạn giữ quyền quyết định**: IDE không tự push code, và mọi thao tác xoá đều cần bạn xác nhận.
 
 ## Yêu cầu và tải về
 
@@ -77,54 +74,20 @@ cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
-## Khung chat Codexis trong VS Code
+## Codexis Chat cho VS Code
 
-Extension thêm icon **Codexis** vào Activity Bar bên trái để mở danh sách phiên;
-khung **Codexis Chat** vẫn nằm trong Secondary Side Bar bên phải, cạnh các tab
-chat khác của VS Code. Nút **New session** tạo phiên mới cho project/provider
-đang chọn. Các phiên đã bắt đầu hiện trong danh sách và có thể mở lại khi
-workspace tương ứng đang mở. Mở Extension Development Host bằng lệnh từ thư mục
-dự án:
+Extension đưa khung chat Codex và Claude vào VS Code: danh sách phiên ở Activity Bar bên trái, khung **Codexis Chat** ở thanh bên phải. Chọn nhà cung cấp, dự án, model và chế độ quyền rồi chat; nút `+` đính kèm tối đa 20 tệp làm ngữ cảnh.
+
+- **Chế độ quyền**: `Auto` (mặc định) hoặc `Read-only` cho việc chỉ hỏi, đọc và lập kế hoạch.
+- **Worktree**: chạy phiên trong một Git worktree riêng, không đụng vào thư mục làm việc chính.
+- **Giọng nói**: đọc câu trả lời và nhập bằng micro khi VS Code hỗ trợ.
+
+Cần CLI `codex` hoặc `claude` đã cài và đăng nhập, và workspace đã được tin cậy. Chạy thử bằng Extension Development Host từ thư mục dự án:
 
 ```sh
 "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code" \
   --extensionDevelopmentPath="$PWD/vscode-extension" "$PWD"
 ```
-
-Trong cửa sổ mới, mở **Sessions** ở Activity Bar trái và **Codexis Chat** ở
-thanh bên phải. Chọn Codex hoặc Claude, workspace/project, model, permission mode rồi gửi tin. `Default` dùng
-model mặc định của CLI; danh sách model đọc từ cache của Codex hoặc lệnh model
-của Claude, với danh sách dự phòng nếu CLI không cung cấp được. Enter gửi tin,
-Shift+Enter xuống dòng. Nút `+` chọn tối đa 20 tệp trong workspace làm ngữ
-cảnh; tệp được truyền cho CLI theo cú pháp `@đường-dẫn`.
-
-Mặc định là `Auto`: Codex dùng `--approve-for-me`, Claude dùng permission mode
-`auto`. CLI quyết định các thao tác có cần phê duyệt theo cấu hình riêng của
-nó. View này không hiển thị hộp thoại phê duyệt của CLI; nếu CLI gửi sự kiện
-yêu cầu phê duyệt, lượt chat dừng và báo lỗi. Chọn `Read-only` để dùng Codex
-sandbox `read-only` hoặc Claude `plan`; đây là chế độ phù hợp khi chỉ cần hỏi,
-đọc và lập kế hoạch. Không có chế độ bỏ qua quyền.
-
-`Worktree` tạo một Git worktree mới từ HEAD và chạy CLI ở đó; nó cần workspace
-nằm trong Git. Thay đổi chưa commit trong workspace gốc không được chép sang
-worktree. Worktree được lưu trong vùng dữ liệu extension, không tự xóa khi bắt
-đầu phiên mới; nút **Mở worktree** mở thư mục đó trong cửa sổ VS Code mới.
-Không thể đổi worktree giữa một phiên đã bắt đầu.
-
-`Agent team` chỉ bật biến thử nghiệm của Claude Code; Codex không có điều khiển
-này. Extension không quản lý thành viên hoặc trạng thái của team. Nút đọc câu
-trả lời dùng Speech Synthesis của webview; nhấp chuột phải để đọc câu trả lời
-gần nhất. Nút micro dùng Web Speech Recognition nếu bản VS Code/Webview hiện
-tại hỗ trợ; nếu không, nút bị vô hiệu hóa và có lý do trong tooltip.
-
-Extension cần CLI `codex` hoặc `claude` đã cài và đăng nhập, đồng thời VS Code
-phải tìm thấy CLI qua `PATH` (có dò thêm `/opt/homebrew/bin`, `/usr/local/bin`
-và `~/.local/bin`). Workspace phải được tin cậy. Mỗi provider và workspace có
-phiên riêng; mã phiên được lưu trong state của VS Code. Hủy dừng tiến trình
-CLI. Khi view tải lại, CLI vẫn tiếp tục được ngữ cảnh nhưng các tin nhắn cũ
-không được khôi phục trong UI. Các tính năng chat chạy trực tiếp bằng CLI, nên
-không dùng chung lịch sử, quản lý quyền, hoặc giao diện duyệt thay đổi của app
-Tauri.
 
 ## Cấu hình bằng biến môi trường
 
@@ -166,11 +129,33 @@ Nếu có file `projects.json` cũ trong thư mục dữ liệu, các dự án t
 
 ## Đóng góp
 
-- Đọc [AGENTS.md](AGENTS.md) trước: lệnh, quy ước và các vấn đề đã biết.
+Tất cả mọi người đều có thể đóng góp vào dự án.
+
+**Quy trình**
+
+1. Fork repo, tạo nhánh riêng từ `main` (ví dụ `fix/ten-loi`, `feat/ten-tinh-nang`).
+2. Đọc [AGENTS.md](AGENTS.md) trước: lệnh, quy ước và các vấn đề đã biết.
+3. Giữ thay đổi nhỏ, đúng một mục đích; không thêm dependency hay tính năng ngoài phạm vi khi chưa trao đổi.
+4. Chạy kiểm tra trước khi gửi (xem bên dưới), rồi mở Pull Request vào `main` và mô tả rõ vấn đề đã giải quyết.
+
+**Kiểm tra trước khi gửi**
+
+```sh
+pnpm lint && pnpm format:check
+cargo fmt --manifest-path src-tauri/Cargo.toml --check
+cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings
+cargo test --manifest-path src-tauri/Cargo.toml
+```
+
+`pnpm typecheck` hiện còn một số lỗi có sẵn (xem AGENTS.md); chỉ cần không thêm lỗi mới.
+
+**Quy tắc**
+
+- Commit theo Conventional Commits (`feat:`, `fix:`, `docs:`...), tiêu đề tối đa 75 ký tự.
 - Đặt tên: biến camelCase, lệnh Tauri snake_case, tệp TS/TSX kebab-case.
 - Test Rust đặt ở `src-tauri/tests/unit/`, không viết inline trong `src/`.
 - Đổi lệnh Tauri phía Rust thì đổi `src/lib/api.ts` hoặc `src/lib/ide*.ts` tương ứng.
-- Không đưa secret vào repo.
+- Không đưa secret, tệp tạm hay mã debug vào repo.
 
 ## Giấy phép
 
