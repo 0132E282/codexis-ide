@@ -815,7 +815,7 @@ export function ChatGrid({
                                                             member.conversation,
                                                         )
                                                     }
-                                                    popup={
+                                                    popup={(clearChat) =>
                                                         railConversation ===
                                                         member.conversation ? (
                                                             <RailPopup
@@ -868,9 +868,10 @@ export function ChatGrid({
                                                                             }),
                                                                         );
                                                                     }}
-                                                                    onClearContext={
-                                                                        closeRail
-                                                                    }
+                                                                    onClearContext={() => {
+                                                                        clearChat();
+                                                                        closeRail();
+                                                                    }}
                                                                     onClose={
                                                                         closeRail
                                                                     }

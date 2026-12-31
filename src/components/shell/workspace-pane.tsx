@@ -302,7 +302,7 @@ export function WorkspacePane({
         // eslint-disable-next-line react-hooks/exhaustive-deps -- only on the first mount of a project
     }, []);
 
-    const railPopup =
+    const railPopup = (clearChat: () => void) =>
         active && railOpen ? (
             <RailPopup onClose={() => setRailOpen(false)}>
                 <SessionRail
@@ -325,10 +325,7 @@ export function WorkspacePane({
                         }));
                     }}
                     onClearContext={() => {
-                        onPatch(pane.key, {
-                            newChat: state.newChat + 1,
-                            chatCollapsed: false,
-                        });
+                        clearChat();
                         setRailOpen(false);
                     }}
                     onClose={() => setRailOpen(false)}

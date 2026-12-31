@@ -380,7 +380,10 @@ export function useAgentTurns({
                                 runCli,
                                 payload,
                             )
-                            .catch(() => undefined);
+                            .then(() => notifyChanged())
+                            .catch((caught) =>
+                                console.error(errorText(caught)),
+                            );
                     }
 
                     break;

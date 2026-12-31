@@ -62,6 +62,7 @@ pub struct ProfileStore {
 impl ProfileStore {
     fn new(connection: Connection, root: PathBuf) -> Result<Self, rusqlite::Error> {
         connection.execute_batch(migrations::CREATE_PROFILES_TABLES)?;
+        connection.execute_batch(migrations::CREATE_CREDENTIALS_TABLE)?;
 
         Ok(Self {
             connection: Mutex::new(connection),
@@ -121,31 +122,31 @@ impl ProfileStore {
     }
 
     pub(crate) fn list_for(&self, kind: CliKind) -> Result<Vec<Profile>, ProfileError> {
-            let cli = kind.name();
-            let connection = self.lock()?;
-            let active = Self::read_active_id(&connection, cli)?;
-            let rows = sql::list_ordered(
-                &connection,
-                "profiles",
-                &["id", "name"],
-                Condition::all().add(same("cli", cli)),
-                "id",
-                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
-            )
-            .map_err(|_| ProfileError::Failed)?;
+        let cli = kind.name();
+        let connection = self.lock()?;
+        let active = Self::read_active_id(&connection, cli)?;
+        let rows = sql::list_ordered(
+            &connection,
+            "profiles",
+            &["id", "name"],
+            Condition::all().add(same("cli", cli)),
+            "id",
+            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
+        )
+        .map_err(|_| ProfileError::Failed)?;
 
-            let mut profiles = vec![Profile {
-                id: DEFAULT_PROFILE,
-                cli: cli.to_string(),
-                name: DEFAULT_NAME.to_string(),
-                active: active == DEFAULT_PROFILE,
-            }];
-            profiles.extend(rows.into_iter().map(|(id, name)| Profile {
-                id,
-                cli: cli.to_string(),
-                name,
-                active: id == active,
-            }));
+        let mut profiles = vec![Profile {
+            id: DEFAULT_PROFILE,
+            cli: cli.to_string(),
+            name: DEFAULT_NAME.to_string(),
+            active: active == DEFAULT_PROFILE,
+        }];
+        profiles.extend(rows.into_iter().map(|(id, name)| Profile {
+            id,
+            cli: cli.to_string(),
+            name,
+            active: id == active,
+        }));
         Ok(profiles)
     }
 
@@ -154,6 +155,15 @@ impl ProfileStore {
     /// # Errors
     /// Fails on an unknown CLI, an empty or overlong name, too many accounts, or when the folder or row cannot be created.
     pub fn add(&self, cli: &str, name: &str) -> Result<(), ProfileError> {
+        self.create_profile(cli, name, None).map(|_| ())
+    }
+
+    pub(crate) fn create_profile(
+        &self,
+        cli: &str,
+        name: &str,
+        token: Option<&str>,
+    ) -> Result<i64, ProfileError> {
         Self::variable(cli)?;
 
         let name = name.trim();
@@ -162,7 +172,8 @@ impl ProfileStore {
             return Err(ProfileError::Invalid);
         }
 
-        let connection = self.lock()?;
+        let mut database = self.lock()?;
+        let connection = database.transaction().map_err(|_| ProfileError::Failed)?;
         let count = sql::query_first(
             &connection,
             Query::select()
@@ -187,17 +198,22 @@ impl ProfileStore {
 
         let id = connection.last_insert_rowid();
 
-        if create_private_folder(&self.folder(cli, id)).is_err() {
-            let _ = sql::delete_where(
-                &connection,
-                "profiles",
-                Condition::all().add(same("id", id)),
-            );
-
-            return Err(ProfileError::Failed);
+        if let Some(token) = token {
+            connection
+                .execute(
+                    "INSERT INTO credentials (name, value) VALUES (?1, ?2)",
+                    params![profile_secret(cli, id), token],
+                )
+                .map_err(|_| ProfileError::Failed)?;
         }
+        create_private_folder(&self.folder(cli, id)).map_err(|_| ProfileError::Failed)?;
+        connection.commit().map_err(|_| ProfileError::Failed)?;
+        Ok(id)
+    }
 
-        Ok(())
+    pub(crate) fn forget_token(&self, cli: &str, id: i64) -> Result<bool, ProfileError> {
+        let connection = self.lock()?;
+        delete_token(&connection, cli, id)
     }
 
     /// Removes an account and its folder (its login with it). The default profile cannot be removed.
@@ -211,7 +227,8 @@ impl ProfileStore {
             return Err(ProfileError::Invalid);
         }
 
-        let connection = self.lock()?;
+        let mut database = self.lock()?;
+        let connection = database.transaction().map_err(|_| ProfileError::Failed)?;
         let removed = sql::delete_where(
             &connection,
             "profiles",
@@ -231,6 +248,8 @@ impl ProfileStore {
                 .add(same("profile_id", id)),
         )
         .map_err(|_| ProfileError::Failed)?;
+        delete_token(&connection, cli, id)?;
+        connection.commit().map_err(|_| ProfileError::Failed)?;
         // Best effort: the folder is Rynox's own and sits exactly at `<root>/<cli>-<id>`.
         if let Err(error) = fs::remove_dir_all(self.folder(cli, id)) {
             if error.kind() != std::io::ErrorKind::NotFound {
@@ -315,7 +334,9 @@ impl ProfileStore {
     }
 
     fn validate_profile(connection: &Connection, cli: &str, id: i64) -> Result<(), ProfileError> {
-        if id == DEFAULT_PROFILE { return Ok(()); }
+        if id == DEFAULT_PROFILE {
+            return Ok(());
+        }
         let exists = sql::query_first(
             connection,
             Query::select()
@@ -347,7 +368,18 @@ impl ProfileStore {
             return Ok(Vec::new());
         }
 
-        Self::validate_profile(&*self.lock()?, cli, id)?;
+        let connection = self.lock()?;
+        Self::validate_profile(&connection, cli, id)?;
+        let token: Option<String> = sql::find_by_key(
+            &connection,
+            "credentials",
+            &["value"],
+            "name",
+            profile_secret(cli, id),
+            |row| row.get(0),
+        )
+        .map_err(|_| ProfileError::Failed)?;
+        drop(connection);
 
         let folder = self.folder(cli, id);
 
@@ -364,7 +396,21 @@ impl ProfileStore {
             link_shared_config(cli, &source, &folder);
         }
 
-        Ok(vec![(variable, folder.display().to_string())])
+        let mut environment = vec![(variable, folder.display().to_string())];
+        if let Some(token) = token {
+            let key = match cli {
+                "claude" if token.starts_with("sk-ant-oat") => {
+                    environment.push(("ANTHROPIC_API_KEY", String::new()));
+                    "CLAUDE_CODE_OAUTH_TOKEN"
+                }
+                "claude" => "ANTHROPIC_API_KEY",
+                "gemini" => "GEMINI_API_KEY",
+                "github" => "GH_TOKEN",
+                _ => return Err(ProfileError::Invalid),
+            };
+            environment.push((key, token));
+        }
+        Ok(environment)
     }
 
     /// Environment of the active profile of `cli`; an unreadable choice gives the default profile.
@@ -423,6 +469,20 @@ fn link_shared_config(cli: &str, source: &Path, profile_folder: &Path) {
         #[cfg(unix)]
         let _ = std::os::unix::fs::symlink(&from, &to);
     }
+}
+
+fn profile_secret(cli: &str, id: i64) -> String {
+    format!("profile:{cli}:{id}")
+}
+
+fn delete_token(connection: &Connection, cli: &str, id: i64) -> Result<bool, ProfileError> {
+    connection
+        .execute(
+            "DELETE FROM credentials WHERE name = ?1",
+            [profile_secret(cli, id)],
+        )
+        .map(|count| count != 0)
+        .map_err(|_| ProfileError::Failed)
 }
 
 fn create_private_folder(path: &Path) -> std::io::Result<()> {

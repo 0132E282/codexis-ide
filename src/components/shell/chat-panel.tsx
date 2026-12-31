@@ -111,7 +111,7 @@ export function ChatPanel({
     onSubagents: (subagents: Subagent[]) => void;
     onContext?: (usage: ContextUsage | null) => void;
     collapsed: boolean;
-    popup?: ReactNode;
+    popup?: (clearChat: () => void) => ReactNode;
     onOpenRail?: () => void;
     onTooNarrow: () => void;
     viewSubagent: string | null;
@@ -498,10 +498,11 @@ export function ChatPanel({
     const runCommand = useStableCallback((command: BuiltinCommand) => {
         switch (command) {
             case 'clear':
+                if (busy) break;
                 if (onReplaceChat !== undefined) {
                     onReplaceChat();
                     resetToDefaults();
-                } else if (session.startNewChat()) {
+                } else if (session.startNewChat(true)) {
                     resetToDefaults();
                 }
 
@@ -915,7 +916,7 @@ export function ChatPanel({
                 onRemoveAttachment={attachmentState.removeAttachment}
                 lastAnswer={lastAnswer}
                 voice={voice}
-                popup={popup ?? choicesPopup}
+                popup={popup?.(() => runCommand('clear')) ?? choicesPopup}
             />
         </>
     );
@@ -1011,7 +1012,6 @@ export function ChatPanel({
                             projectName={projectName}
                             isActive={acceptsRemote}
                             isVoiceActive={voice.isActive}
-                            cli={cli}
                             composer={composer}
                             onPickStarter={setText}
                             onOpenTerminal={onOpenTerminal}

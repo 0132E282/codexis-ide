@@ -21,15 +21,33 @@ import type { DiffRow } from '@/lib/diff-parser';
 import { errorText, ide } from '@/lib/ide';
 import { cn } from '@/lib/utils';
 
-const ALLOWED_URL = /^(https?:|mailto:)/i;
+const ALLOWED_URL = /^(https?:|mailto:|file:)/i;
 
 function openExternalLink(event: MouseEvent<HTMLAnchorElement>) {
     const url = event.currentTarget.getAttribute('href');
-    if (
-        !url ||
-        !/^https?:\/\//i.test(url) ||
-        !('__TAURI_INTERNALS__' in window)
-    ) {
+    if (!url || !('__TAURI_INTERNALS__' in window)) {
+        return;
+    }
+
+    if (/^file:\/\//i.test(url)) {
+        event.preventDefault();
+        try {
+            const parsed = new URL(url);
+            const path = decodeURIComponent(parsed.pathname);
+            const lineMatch = /^#L(\d+)/i.exec(parsed.hash);
+            const line = lineMatch ? Number(lineMatch[1]) : undefined;
+            window.dispatchEvent(
+                new CustomEvent('codexis:open-file', {
+                    detail: { path, line },
+                }),
+            );
+        } catch (error) {
+            toast.error(errorText(error));
+        }
+        return;
+    }
+
+    if (!/^https?:\/\//i.test(url)) {
         return;
     }
 

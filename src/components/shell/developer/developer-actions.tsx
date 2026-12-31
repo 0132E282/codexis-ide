@@ -34,7 +34,7 @@ export function ActionButton({
             aria-keyshortcuts={keyShortcuts}
             onClick={onClick}
             className={cn(
-                'h-auto min-h-9 rounded-[1.25rem] w-full min-w-0 justify-start gap-2 px-4 py-1.5 text-left text-xs font-normal whitespace-normal',
+                'h-auto min-h-9 rounded-none w-full min-w-0 justify-start gap-2 px-4 py-1.5 text-left text-xs font-normal whitespace-normal',
                 className,
             )}
         >

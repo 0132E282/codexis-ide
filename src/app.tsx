@@ -8,6 +8,7 @@ import {
 } from 'react';
 import { Code2, GitCompareArrows, Globe, SquareCode } from 'lucide-react';
 import { BrowserPanel } from '@/components/shell/browser-panel';
+import { clearConversation } from '@/components/shell/chat/use-chat-session';
 import { ChatGrid } from '@/components/shell/chat-grid';
 import { DeveloperPanel } from '@/components/shell/developer-panel';
 import { DeveloperPanelContext } from '@/contexts/developer-panel-context';
@@ -26,6 +27,7 @@ import { LoginScreen } from '@/components/shell/accounts';
 import { OPEN_PROJECT_WINDOW_EVENT } from '@/lib/project-window';
 import { setFilesClosed } from '@/lib/files-closed';
 import { t } from '@/lib/i18n';
+import logo from '@/assets/logo.png';
 import { toast } from 'sonner';
 import { OPEN_USAGE_EVENT } from '@/components/shell/chat/builtin-commands';
 import { DialogsHost } from '@/components/shell/dialogs-host';
@@ -642,6 +644,26 @@ export default function App() {
 
         setActiveTab(tab.root, tab.key);
     };
+
+    useEffect(() => {
+        const handleOpenFile = (event: Event) => {
+            const detail = (
+                event as CustomEvent<{ path?: string; line?: number }>
+            ).detail;
+            if (!detail?.path || !activeKey) return;
+            patchPane(activeKey, {
+                filesHidden: false,
+                openFile: {
+                    path: detail.path,
+                    n: (activeState.openFile?.n ?? 0) + 1,
+                },
+            });
+        };
+
+        window.addEventListener('codexis:open-file', handleOpenFile);
+        return () =>
+            window.removeEventListener('codexis:open-file', handleOpenFile);
+    }, [activeKey, activeState.openFile?.n, patchPane]);
     const tabOfMember = (member: GridMember): WorkbenchTab | undefined => {
         const owner = tabOfPane(member.conversation);
 
@@ -903,8 +925,7 @@ export default function App() {
             return;
         }
 
-        void ide
-            .chatNew(member.workspace)
+        void clearConversation(member.workspace, member.conversation)
             .then((conversation) => {
                 persistGroups(
                     groupsRef.current.map((panes, position) =>
@@ -1614,7 +1635,7 @@ export default function App() {
                     aria-hidden="true"
                     className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary/15 text-primary"
                 >
-                    <Code2 className="size-4" />
+                    <img src={logo} alt="" className="size-7 rounded-md" />
                 </span>
                 <span
                     data-tauri-drag-region
@@ -2133,7 +2154,20 @@ export default function App() {
                                                     openWorkspaceChanges
                                                 }
                                                 projects={chatProjects}
-                                                onChanged={refreshConversations}
+                                                onChanged={(root) => {
+                                                    refreshConversations(root);
+                                                    if (
+                                                        grid.some(
+                                                            (member) =>
+                                                                member.workspace ===
+                                                                    root &&
+                                                                member.title ===
+                                                                    '',
+                                                        )
+                                                    ) {
+                                                        readGrid();
+                                                    }
+                                                }}
                                                 onDropChat={dropOnSplit}
                                                 onClosePane={(conversation) => {
                                                     const member = grid.find(

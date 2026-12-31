@@ -1,5 +1,7 @@
 import { ArrowLeft, MoreHorizontal, Plus } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Input } from '@/components/ui/input';
+import { API_KEY_MAX_LENGTH } from '@/lib/limits';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import InputField from '@/components/form/field/input-field';
@@ -226,6 +228,9 @@ export function ManageAccountsPage({
     }, [cli, signedIn]);
 
     const detail = detailId === null ? undefined : statuses[detailId];
+    const defaultProfile = profiles.find(
+        (profile) => profile.id === DEFAULT_PROFILE,
+    );
 
     const rename = (profile: Profile, name: string) => {
         const next = name.trim();
@@ -309,6 +314,39 @@ export function ManageAccountsPage({
             emails.add(email);
         }
     }
+
+    const isGoogleOnly = cli === 'antigravity';
+    const cliAccountButton = cli === 'antigravity' &&
+        statuses[DEFAULT_PROFILE]?.loggedIn &&
+        !defaultProfile?.active && (
+            <Button
+                type="button"
+                variant="outline"
+                className="w-full rounded-[8px]"
+                disabled={busy}
+                onClick={() =>
+                    run(
+                        ideProfiles
+                            .select(cli, DEFAULT_PROFILE)
+                            .then(() => setAddOpen(false)),
+                    )
+                }
+            >
+                {t('manage_accounts_page.use_cli_account')}
+            </Button>
+        );
+    const signInButton = (
+        <Button
+            type="button"
+            className="w-full rounded-[8px]"
+            disabled={busy}
+            onClick={() => run(addAccount())}
+        >
+            {t('manage_accounts_page.sign_in_with_name', {
+                name: PROVIDER[cli],
+            })}
+        </Button>
+    );
 
     return (
         <div className="flex flex-col gap-4">
@@ -687,59 +725,110 @@ export function ManageAccountsPage({
                 </DialogContent>
             </Dialog>
             <Dialog open={addOpen} onOpenChange={setAddOpen}>
-                <DialogContent>
+                <DialogContent className="w-[calc(100%_-_2rem)] rounded-[14px] sm:max-w-md">
                     <DialogHeader>
-                        <DialogTitle>
+                        <DialogTitle
+                            className={isGoogleOnly ? 'pr-6' : undefined}
+                        >
                             {t('manage_accounts_page.add_new_name_account', {
                                 name: title,
                             })}
                         </DialogTitle>
                         <DialogDescription>
-                            {t('manage_accounts_page.choose_how_to_connect')}
+                            {isGoogleOnly
+                                ? t('manage_accounts_page.choose_google')
+                                : t(
+                                      'manage_accounts_page.choose_how_to_connect',
+                                  )}
                         </DialogDescription>
                     </DialogHeader>
-                    <Tabs defaultValue="login">
-                        <TabsList>
-                            <TabsTrigger value="login">
-                                {t('common.sign_in')}
-                            </TabsTrigger>
-                            {apiKey !== undefined && (
+                    {isGoogleOnly ? (
+                        <div className="flex flex-col gap-2">
+                            {signInButton}
+                            {cliAccountButton}
+                        </div>
+                    ) : (
+                        <Tabs defaultValue="login">
+                            <TabsList className="w-full rounded-[10px] [&>button]:rounded-[8px]">
+                                <TabsTrigger value="login">
+                                    {t('common.sign_in')}
+                                </TabsTrigger>
                                 <TabsTrigger value="api">
                                     {t('manage_accounts_page.enter_api_key')}
                                 </TabsTrigger>
-                            )}
-                        </TabsList>
-                        <TabsContent
-                            value="login"
-                            className="flex flex-col gap-3 pt-3"
-                        >
-                            <p className="text-muted-foreground">
-                                {cli === 'antigravity'
-                                    ? t('manage_accounts_page.choose_google')
-                                    : t(
-                                          'manage_accounts_page.open_the_name_sign',
-                                          {
-                                              name: PROVIDER[cli],
-                                          },
-                                      )}
-                            </p>
-                            <Button
-                                type="button"
-                                className="self-start"
-                                disabled={busy}
-                                onClick={() => run(addAccount())}
+                            </TabsList>
+                            <TabsContent
+                                value="login"
+                                className="flex flex-col gap-3 pt-3"
                             >
-                                {t('manage_accounts_page.sign_in_with_name', {
-                                    name: PROVIDER[cli],
-                                })}
-                            </Button>
-                        </TabsContent>
-                        {apiKey !== undefined && (
-                            <TabsContent value="api" className="pt-3">
-                                {apiKey}
+                                <p className="text-muted-foreground">
+                                    {t(
+                                        'manage_accounts_page.open_the_name_sign',
+                                        {
+                                            name: PROVIDER[cli],
+                                        },
+                                    )}
+                                </p>
+                                {signInButton}
                             </TabsContent>
-                        )}
-                    </Tabs>
+                            <TabsContent value="api" className="space-y-3 pt-3">
+                                <form
+                                    className="flex flex-col gap-3"
+                                    onSubmit={(event) => {
+                                        event.preventDefault();
+                                        const form = event.currentTarget;
+                                        const token = String(
+                                            new FormData(form).get('token') ??
+                                                '',
+                                        ).trim();
+                                        if (busy || !token) return;
+                                        form.reset();
+                                        run(
+                                            ideAuth
+                                                .addToken(
+                                                    cli,
+                                                    `Tài khoản ${profiles.length + 1}`,
+                                                    token,
+                                                )
+                                                .then(() => setAddOpen(false)),
+                                        );
+                                    }}
+                                >
+                                    <label className="flex flex-col gap-2 text-sm">
+                                        {t(`manage_accounts_page.${cli}_token`)}
+                                        <Input
+                                            type="password"
+                                            name="token"
+                                            autoComplete="off"
+                                            required
+                                            pattern="[!-~]+"
+                                            spellCheck={false}
+                                            maxLength={API_KEY_MAX_LENGTH}
+                                            disabled={busy}
+                                            className="rounded-[8px]"
+                                        />
+                                    </label>
+                                    <Button
+                                        type="submit"
+                                        disabled={busy}
+                                        className="rounded-[8px]"
+                                    >
+                                        {t('common.save')}
+                                    </Button>
+                                </form>
+                                {apiKey !== undefined && (
+                                    <details className="text-sm">
+                                        <summary className="cursor-pointer text-muted-foreground">
+                                            {t(
+                                                'manage_accounts_page.legacy_key',
+                                            )}
+                                        </summary>
+                                        {apiKey}
+                                    </details>
+                                )}
+                            </TabsContent>
+                        </Tabs>
+                    )}
                     {error !== null && (
                         <p role="alert" className="text-xs text-destructive">
                             {error}

@@ -10,7 +10,9 @@ import type { ContextUsage } from '@/components/shell/chat/turn-events';
 import { isHandoverTurn } from '@/components/shell/chat/limit-fallback';
 import { restoreContext, restoreTurns } from '@/components/shell/chat/turn';
 import type { Turn } from '@/components/shell/chat/turn';
-import { ide } from '@/lib/ide';
+import { toast } from 'sonner';
+import { errorText, ide } from '@/lib/ide';
+import { chatTabKey, removeTab } from '@/lib/workbench-tabs';
 import { store } from '@/store';
 import { EMPTY_SNAPSHOT, snapshotPublished } from '@/store/chat-sessions-slice';
 import type { SessionSnapshot } from '@/store/chat-sessions-slice';
@@ -56,6 +58,20 @@ function getSharedSession(root: string, conversation: number | null) {
     }
 
     return shared;
+}
+
+export async function clearConversation(root: string, conversation: number) {
+    await ide.chatDelete(conversation, root);
+    const key = sessionKey(root, conversation);
+    const shared = sharedSessions.get(key);
+    if (shared !== undefined) {
+        shared.sessions.current = {};
+        shared.conversation.current = null;
+        sharedSessions.delete(key);
+        publish(shared, EMPTY_SNAPSHOT);
+    }
+    removeTab(root, chatTabKey(conversation));
+    return ide.chatNew(root);
 }
 
 function aliasSession(
@@ -258,13 +274,17 @@ export function useChatSession({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [subagents]);
 
-    const startNewChat = () => {
+    const startNewChat = (deleteCurrent = false) => {
         if (busy || shared.workspace.current === null) {
             return false;
         }
 
-        void ide
-            .chatNew(shared.workspace.current)
+        const current = shared.conversation.current;
+        const next =
+            deleteCurrent && current !== null
+                ? clearConversation(root, current)
+                : ide.chatNew(shared.workspace.current);
+        void next
             .then((id) => {
                 shared.conversation.current = id;
                 shared.sessions.current = {};
@@ -275,7 +295,7 @@ export function useChatSession({
                 onConversation(id);
                 onChanged();
             })
-            .catch(() => undefined);
+            .catch((caught) => toast.error(errorText(caught)));
 
         return true;
     };

@@ -1,17 +1,20 @@
-import { ChartColumn, Star } from 'lucide-react';
-import type { ComponentType } from 'react';
+import { ChartColumn, Check, Star, Users } from 'lucide-react';
+import { useState, type ComponentType } from 'react';
 import { toast } from 'sonner';
 import {
     DropdownMenu,
     DropdownMenuContent,
     DropdownMenuItem,
+    DropdownMenuLabel,
+    DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { errorText } from '@/lib/ide';
-import { ideSettings } from '@/lib/ide-settings';
+import { ideAuth, type LimitUsage, type QuotaRingCli } from '@/lib/ide-auth';
+import { ideProfiles, type Profile } from '@/lib/ide-profiles';
+import { ideSettings, SETTINGS_SAVED_EVENT } from '@/lib/ide-settings';
 import { Button } from '@/components/ui/button';
 import { AntigravityIcon, ClaudeIcon, CodexIcon } from '@/icons';
-import type { LimitUsage, QuotaRingCli } from '@/lib/ide-auth';
 import {
     formatResetTitle,
     limitLabel,
@@ -105,20 +108,61 @@ export function LimitRingButton({
     cli,
     limits,
     onClick,
+    onManageAccounts,
 }: {
     cli: QuotaRingCli;
     limits: LimitUsage[] | null | undefined;
     onClick: () => void;
+    onManageAccounts?: () => void;
 }) {
     const { label, Icon, stroke } = PROVIDERS[cli];
     const { session, week, month } = limitWindows(limits);
     const windows = [session, week, month].filter((limit) => limit !== null);
+    const [profiles, setProfiles] = useState<Profile[]>([]);
+    const [accountNames, setAccountNames] = useState<Record<number, string>>(
+        {},
+    );
 
     if (windows.length === 0) {
         return null;
     }
 
     const description = `${label} · ${windows.map(describeWindow).join(' / ')}`;
+
+    const loadProfiles = () => {
+        void ideProfiles
+            .list()
+            .then((all) =>
+                setProfiles(all.filter((profile) => profile.cli === cli)),
+            )
+            .catch((caught) => console.error(errorText(caught)));
+
+        void ideAuth
+            .accounts(cli, false)
+            .then((accounts) => {
+                setAccountNames(
+                    Object.fromEntries(
+                        accounts.flatMap((item) =>
+                            item.status?.account
+                                ? [[item.profile.id, item.status.account]]
+                                : [],
+                        ),
+                    ),
+                );
+            })
+            .catch((caught) => console.error(errorText(caught)));
+    };
+
+    const selectProfile = async (profile: Profile) => {
+        if (profile.active) return;
+        try {
+            const all = await ideProfiles.select(cli, profile.id);
+            setProfiles(all.filter((item) => item.cli === cli));
+            window.dispatchEvent(new Event(SETTINGS_SAVED_EVENT));
+        } catch (caught) {
+            toast.error(errorText(caught));
+        }
+    };
 
     const setDefaultCli = async () => {
         try {
@@ -130,7 +174,7 @@ export function LimitRingButton({
     };
 
     return (
-        <DropdownMenu>
+        <DropdownMenu onOpenChange={(open) => open && loadProfiles()}>
             <DropdownMenuTrigger asChild>
                 <Button
                     type="button"
@@ -165,7 +209,12 @@ export function LimitRingButton({
                     />
                 </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent side="right" align="end" sideOffset={8}>
+            <DropdownMenuContent
+                side="right"
+                align="end"
+                sideOffset={8}
+                className="w-64"
+            >
                 <DropdownMenuItem onSelect={setDefaultCli}>
                     <Star aria-hidden="true" />
                     {t('sidebar.set_default_cli')}
@@ -174,6 +223,69 @@ export function LimitRingButton({
                     <ChartColumn aria-hidden="true" />
                     {t('sidebar.open_statistics')}
                 </DropdownMenuItem>
+                {profiles.length > 0 && (
+                    <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuLabel className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+                            <Icon aria-hidden className="size-3.5 shrink-0" />
+                            <span className="truncate">{label}</span>
+                        </DropdownMenuLabel>
+                        <div className="max-h-60 overflow-y-auto">
+                            {profiles.map((profile) => {
+                                const accountName = accountNames[profile.id];
+                                const title = accountName ?? profile.name;
+                                const subtitle =
+                                    accountName && accountName !== profile.name
+                                        ? profile.name
+                                        : null;
+
+                                return (
+                                    <DropdownMenuItem
+                                        key={profile.id}
+                                        title={title}
+                                        onSelect={() =>
+                                            void selectProfile(profile)
+                                        }
+                                        className="gap-2.5 py-2"
+                                    >
+                                        <Icon
+                                            aria-hidden
+                                            className="size-4 shrink-0"
+                                        />
+                                        <div className="flex min-w-0 flex-1 flex-col">
+                                            <span className="truncate leading-tight">
+                                                {title}
+                                            </span>
+                                            {subtitle && (
+                                                <span className="truncate text-xs leading-tight text-muted-foreground">
+                                                    {subtitle}
+                                                </span>
+                                            )}
+                                        </div>
+                                        <Check
+                                            aria-hidden="true"
+                                            className={cn(
+                                                'ml-auto size-4 shrink-0',
+                                                profile.active
+                                                    ? 'opacity-100'
+                                                    : 'opacity-0',
+                                            )}
+                                        />
+                                    </DropdownMenuItem>
+                                );
+                            })}
+                        </div>
+                    </>
+                )}
+                {onManageAccounts && (
+                    <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem onSelect={onManageAccounts}>
+                            <Users aria-hidden="true" />
+                            {t('usage_limits.manage_accounts')}
+                        </DropdownMenuItem>
+                    </>
+                )}
             </DropdownMenuContent>
         </DropdownMenu>
     );

@@ -19,7 +19,7 @@ export const sessionRailEnglish: Record<string, string> = {
     'session_rail.context_bar': 'Context window use',
     'session_rail.context_warning':
         'Context is {percent}% used: answers get slower and cost more tokens. Consider a new chat.',
-    'session_rail.clear_context': 'Clear context (new chat)',
+    'session_rail.clear_context': 'Delete conversation',
     'session_rail.fresh_input': 'Input (not cached)',
     'session_rail.cache_read': 'Cache read',
     'session_rail.cache_creation': 'Cache creation',

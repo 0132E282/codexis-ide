@@ -343,10 +343,16 @@ export const shellMainEnglish: Record<string, string> = {
     'manage_accounts_page.connected': 'Connected',
     'manage_accounts_page.connected2': 'Connected',
     'manage_accounts_page.connection_type': 'Connection type',
-    'manage_accounts_page.enter_api_key': 'Enter API key',
+    'manage_accounts_page.enter_api_key': 'Enter token',
+    'manage_accounts_page.claude_token': 'Claude token or API key',
+    'manage_accounts_page.codex_token': 'OpenAI API key',
+    'manage_accounts_page.gemini_token': 'Gemini API key',
+    'manage_accounts_page.github_token': 'GitHub personal access token',
+    'manage_accounts_page.legacy_key': 'Shared Claude API key',
     'manage_accounts_page.information_reported_by_the':
         'Information reported by the tool itself; tokens and keys are never shown.',
     'manage_accounts_page.in_use': 'In use',
+    'manage_accounts_page.use_cli_account': 'Use existing CLI account',
     'manage_accounts_page.item': 'Item',
     'manage_accounts_page.limit_reached': 'Limit reached',
     'manage_accounts_page.choose_google':

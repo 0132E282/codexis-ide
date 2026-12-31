@@ -79,8 +79,16 @@ function translated(status: AuthStatus): AuthStatus {
 }
 
 export const ideAuth = {
-    accounts: (cli: AuthProvider | null, includeLimits: boolean, alternativesOnly = false) =>
-        invoke<CliAccount[]>('cli_accounts', {cli, includeLimits, alternativesOnly}).then((accounts) =>
+    accounts: (
+        cli: AuthProvider | null,
+        includeLimits: boolean,
+        alternativesOnly = false,
+    ) =>
+        invoke<CliAccount[]>('cli_accounts', {
+            cli,
+            includeLimits,
+            alternativesOnly,
+        }).then((accounts) =>
             accounts.map((account) => ({
                 ...account,
                 status: account.status && translated(account.status),
@@ -122,6 +130,8 @@ export const ideAuth = {
     githubAccounts: () => invoke<GithubAccount[]>('github_accounts'),
     switchGithubAccount: (login: string) =>
         invoke<void>('github_switch_account', { login }),
+    addToken: (provider: AuthProvider, name: string, token: string) =>
+        invoke<void>('auth_add_token', { provider, name, token }),
     /** Starts the tool's own login (opens the browser); GitHub resolves with the one-time code to type there, Antigravity with its sign-in URL (then asks for the code through `submitCode`). */
     login: (provider: AuthProvider, profile?: number) =>
         invoke<string | null>('auth_login', { provider, profile }),

@@ -57,12 +57,25 @@ fn usage_of(kind: CliKind, environment: &[(&'static str, String)]) -> Option<Vec
     }
 }
 
-fn is_switchable_error(error: &str) -> bool {
+fn is_switchable_error(kind: CliKind, error: &str) -> bool {
     let lower = error.to_lowercase();
+    let trimmed = lower.trim();
 
-    lower.contains("oauth session expired and could not be refreshed")
+    (kind == CliKind::Antigravity && (trimmed == "error" || trimmed == "erro"))
+        || lower.contains("oauth session expired and could not be refreshed")
         || crate::usage::is_limit_error(error)
+        || (lower.contains("hit your ") && lower.contains("limit"))
         || lower.contains("hết hạn mức")
+        || lower.contains("hết lượt")
+        || lower.contains("hết tín dụng")
+        || lower.contains("đã đạt giới hạn")
+        || lower.contains("429")
+        || lower.contains("overloaded")
+        || lower.contains("unauthorized")
+        || lower.contains("authentication_error")
+        || lower.contains("invalid_api_key")
+        || lower.contains("oauth session expired")
+        || lower.contains("not logged in")
 }
 
 fn probe_account(store: &ProfileStore, profile: Profile, include_limits: bool) -> CliAccount {
@@ -165,7 +178,7 @@ pub async fn cli_retry_candidate(
 ) -> Result<Option<RetryCandidate>, String> {
     let kind = parse_switch_cli(&cli)?;
 
-    if has_relay || !is_switchable_error(&error) {
+    if has_relay || !is_switchable_error(kind, &error) {
         return Ok(None);
     }
 

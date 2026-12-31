@@ -130,6 +130,9 @@ export function AppRail({
                                     cli={cli}
                                     limits={available.limits[cli]}
                                     onClick={onOpenUsage}
+                                    onManageAccounts={() =>
+                                        onOpenSettings('accounts')
+                                    }
                                 />
                             ),
                     )}

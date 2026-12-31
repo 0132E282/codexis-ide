@@ -47,6 +47,32 @@ impl AuthTool for CodexAuth {
 }
 
 impl CodexAuth {
+    pub(crate) fn login_key(
+        &self,
+        environment: &[(&str, String)],
+        token: &str,
+    ) -> Result<(), String> {
+        let program = locate(self.kind().program()).ok_or("auth.login_failed")?;
+        let mut child = command(&program, environment)
+            .current_dir(std::env::temp_dir())
+            .args(["login", "--with-api-key"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|_| "auth.login_failed")?;
+        let sent = child
+            .stdin
+            .take()
+            .is_some_and(|mut input| input.write_all(token.as_bytes()).is_ok());
+        let status = child.wait().map_err(|_| "auth.login_failed")?;
+        if sent && status.success() {
+            Ok(())
+        } else {
+            Err("auth.login_failed".to_owned())
+        }
+    }
+
     /// Reads the signed-in account's rate limits through Codex app-server.
     pub fn usage(&self, environment: &[(&'static str, String)]) -> Option<Vec<LimitUsage>> {
         let program = locate(self.kind().program())?;

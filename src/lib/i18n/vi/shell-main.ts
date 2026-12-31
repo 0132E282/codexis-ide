@@ -345,10 +345,16 @@ export const shellMainVietnamese: Record<string, string> = {
     'manage_accounts_page.connected': 'Đang kết nối',
     'manage_accounts_page.connected2': 'Đã kết nối',
     'manage_accounts_page.connection_type': 'Loại kết nối',
-    'manage_accounts_page.enter_api_key': 'Nhập API',
+    'manage_accounts_page.enter_api_key': 'Nhập token',
+    'manage_accounts_page.claude_token': 'Token hoặc khóa API Claude',
+    'manage_accounts_page.codex_token': 'Khóa API OpenAI',
+    'manage_accounts_page.gemini_token': 'Khóa API Gemini',
+    'manage_accounts_page.github_token': 'Token cá nhân GitHub',
+    'manage_accounts_page.legacy_key': 'Khóa Claude dùng chung',
     'manage_accounts_page.information_reported_by_the':
         'Thông tin do chính công cụ báo cáo; không hiển thị token hay khóa.',
     'manage_accounts_page.in_use': 'Đang dùng',
+    'manage_accounts_page.use_cli_account': 'Dùng tài khoản CLI hiện có',
     'manage_accounts_page.item': 'Mục',
     'manage_accounts_page.limit_reached': 'Đạt limit',
     'manage_accounts_page.choose_google':

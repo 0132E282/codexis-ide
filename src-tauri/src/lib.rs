@@ -239,6 +239,7 @@ pub fn run() {
             commands::auth::claude_usage_profile,
             commands::auth::codex_usage_profile,
             commands::auth::auth_login,
+            commands::auth::auth_add_token,
             commands::auth::auth_submit_code,
             commands::auth::auth_cancel_login,
             commands::auth::auth_logout,

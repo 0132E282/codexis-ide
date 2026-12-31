@@ -19,7 +19,7 @@ export const sessionRailVietnamese: Record<string, string> = {
     'session_rail.context_bar': 'Mức dùng cửa sổ ngữ cảnh',
     'session_rail.context_warning':
         'Ngữ cảnh đã dùng {percent}%: AI trả lời chậm và tốn token hơn. Nên mở chat mới.',
-    'session_rail.clear_context': 'Xóa ngữ cảnh (chat mới)',
+    'session_rail.clear_context': 'Xóa cuộc trò chuyện',
     'session_rail.fresh_input': 'Đầu vào (không cache)',
     'session_rail.cache_read': 'Đọc từ cache',
     'session_rail.cache_creation': 'Tạo cache',

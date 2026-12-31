@@ -122,11 +122,21 @@ pub fn title_of(prompt: &str) -> String {
     let line = prompt
         .lines()
         .map(str::trim)
-        .find(|line| !line.is_empty() && !line.starts_with('@'))
-        .unwrap_or_default();
-    let mut title: String = line.chars().take(MAX_TITLE_CHARS).collect();
+        .find(|line| !line.is_empty() && !line.starts_with('@') && !line.starts_with("!["))
+        .unwrap_or_else(|| prompt.trim().lines().next().unwrap_or_default());
+    let line = if let Some(path) = line.strip_prefix('@') {
+        path.rsplit(['/', '\\'])
+            .find(|part| !part.is_empty())
+            .unwrap_or(line)
+    } else {
+        line.strip_prefix("![")
+            .and_then(|image| image.split_once("]("))
+            .map_or(line, |(name, _)| name)
+    };
+    let mut chars = line.chars();
+    let mut title: String = chars.by_ref().take(MAX_TITLE_CHARS).collect();
 
-    if line.chars().count() > MAX_TITLE_CHARS {
+    if chars.next().is_some() {
         title.push('…');
     }
 
@@ -299,19 +309,31 @@ impl ChatStore {
         .is_some()
     }
 
-    /// Conversations with a CLI session, the most recently used first.
+    // Only older installs have local turn history. New ones resume via CLI sessions.
+    fn history_condition(&self) -> rusqlite::Result<&'static str> {
+        if self.connection.table_exists(None, "chat_turns")? {
+            Ok(
+                "(EXISTS (SELECT 1 FROM conversation_sessions s WHERE s.conversation = c.id)
+              OR EXISTS (SELECT 1 FROM chat_turns t WHERE t.conversation = c.id))",
+            )
+        } else {
+            Ok("EXISTS (SELECT 1 FROM conversation_sessions s WHERE s.conversation = c.id)")
+        }
+    }
+
+    /// Conversations with a CLI session or saved turns, the most recently used first.
     ///
     /// # Errors
     /// Fails when the database cannot be read.
     pub fn list(&self, workspace: &str) -> Result<Vec<Conversation>> {
         let read = || -> rusqlite::Result<Vec<Conversation>> {
-            let mut statement = self.connection.prepare(
+            let mut statement = self.connection.prepare(&format!(
                 "SELECT c.id, c.title, c.updated_at, 0
                  FROM conversations c
-                 WHERE c.workspace = ?1 AND EXISTS
-                     (SELECT 1 FROM conversation_sessions s WHERE s.conversation = c.id)
+                 WHERE c.workspace = ?1 AND {}
                  ORDER BY c.updated_at DESC, c.id DESC",
-            )?;
+                self.history_condition()?
+            ))?;
 
             let rows = statement
                 .query_map([workspace], |row| {
@@ -346,24 +368,28 @@ impl ChatStore {
             },
         };
         let read = || -> rusqlite::Result<ChatHistory> {
-            let turns = sql::list_ordered(
-                &self.connection,
-                "chat_turns",
-                &["id", "cli", "prompt", "answer", "error", "steps", "context"],
-                Condition::all().add(Expr::col(Alias::new("conversation")).eq(id)),
-                "position",
-                |row| {
-                    Ok(ChatTurn {
-                        id: row.get(0)?,
-                        cli: row.get(1)?,
-                        prompt: row.get(2)?,
-                        answer: row.get(3)?,
-                        error: row.get(4)?,
-                        steps: row.get(5)?,
-                        context: row.get(6)?,
-                    })
-                },
-            )?;
+            let turns = if self.connection.table_exists(None, "chat_turns")? {
+                sql::list_ordered(
+                    &self.connection,
+                    "chat_turns",
+                    &["id", "cli", "prompt", "answer", "error", "steps", "context"],
+                    Condition::all().add(Expr::col(Alias::new("conversation")).eq(id)),
+                    "position",
+                    |row| {
+                        Ok(ChatTurn {
+                            id: row.get(0)?,
+                            cli: row.get(1)?,
+                            prompt: row.get(2)?,
+                            answer: row.get(3)?,
+                            error: row.get(4)?,
+                            steps: row.get(5)?,
+                            context: row.get(6)?,
+                        })
+                    },
+                )?
+            } else {
+                Vec::new()
+            };
             let sessions = sql::query_all(
                 &self.connection,
                 Query::select()
@@ -485,7 +511,7 @@ impl ChatStore {
             .map_err(|_| ChatError::LoadFailed)
     }
 
-    /// Saves a turn of `conversation`: a new id goes to the end, a known id is updated in place. The first message names the conversation.
+    /// Updates conversation metadata from the user prompt. Turn content stays with the CLI.
     ///
     /// # Errors
     /// Fails on an unknown CLI or conversation, an empty or oversized field, or when the database cannot be written.
@@ -513,8 +539,16 @@ impl ChatStore {
             return Err(ChatError::Invalid);
         }
 
-        // Chat content is not persisted to SQLite.
-        Err(ChatError::SaveFailed)
+        self.connection
+            .execute(
+                "UPDATE conversations
+                 SET title = CASE WHEN title = '' THEN ?1 ELSE title END,
+                     updated_at = CAST(strftime('%s', 'now') AS INTEGER)
+                 WHERE id = ?2 AND workspace = ?3",
+                params![title_of(&turn.prompt), conversation, workspace],
+            )
+            .map(|_| ())
+            .map_err(|_| ChatError::SaveFailed)
     }
 
     /// Starts a new conversation in `workspace` and returns its id; the previous ones stay in the list. A conversation that has no turn yet is reused instead of piling up empty ones.
@@ -527,9 +561,13 @@ impl ChatStore {
         let empty: Option<i64> = self
             .connection
             .query_row(
-                "SELECT c.id FROM conversations c
-                 WHERE c.workspace = ?1 AND NOT EXISTS (SELECT 1 FROM conversation_sessions s WHERE s.conversation = c.id)
+                &format!(
+                    "SELECT c.id FROM conversations c
+                 WHERE c.workspace = ?1 AND c.title = '' AND NOT {}
                  ORDER BY c.id DESC LIMIT 1",
+                    self.history_condition()
+                        .map_err(|_| ChatError::SaveFailed)?
+                ),
                 [workspace],
                 |row| row.get(0),
             )
@@ -641,6 +679,9 @@ impl ChatStore {
                 ("chat_grid_members", "conversation"),
                 ("conversations", "id"),
             ] {
+                if table == "chat_turns" && !transaction.table_exists(None, table)? {
+                    continue;
+                }
                 sql::delete_where(
                     &transaction,
                     table,

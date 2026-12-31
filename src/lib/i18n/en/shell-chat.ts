@@ -1,6 +1,7 @@
 /** English texts of the group `shell-chat`: key → English. */
 export const shellChatEnglish: Record<string, string> = {
-    'builtin_commands.clear': 'Start a new chat without the old history',
+    'builtin_commands.clear':
+        'Delete the current conversation and start a new chat',
     'builtin_commands.compact':
         'Summarise the conversation to free context (Claude)',
     'builtin_commands.stop': 'Stop the running turns',

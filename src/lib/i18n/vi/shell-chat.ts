@@ -1,6 +1,6 @@
 /** Vietnamese texts of the group `shell-chat`: key → Vietnamese. */
 export const shellChatVietnamese: Record<string, string> = {
-    'builtin_commands.clear': 'Mở chat mới, không mang lịch sử cũ',
+    'builtin_commands.clear': 'Xóa cuộc trò chuyện hiện tại và mở chat mới',
     'builtin_commands.compact':
         'Tóm tắt hội thoại để giải phóng ngữ cảnh (Claude)',
     'builtin_commands.stop': 'Dừng các lượt đang chạy',

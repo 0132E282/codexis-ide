@@ -31,6 +31,13 @@ impl AuthTool for GeminiAuth {
     }
 
     fn read_sign_in(&self, _output: &Output, environment: &[(&'static str, String)]) -> SignIn {
+        if environment.iter().any(|(key, _)| *key == "GEMINI_API_KEY") {
+            return SignIn {
+                logged_in: true,
+                account: None,
+                details: Vec::new(),
+            };
+        }
         let folder = gemini_folder(environment);
         let logged_in = folder
             .as_ref()

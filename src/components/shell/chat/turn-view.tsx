@@ -101,9 +101,7 @@ function AccountPicker({
     onSwitchAccount: (turn: Turn, account: number) => void;
 }) {
     const [open, setOpen] = useState(false);
-    const [accounts, setAccounts] = useState<
-        CliAccount[]
-    >([]);
+    const [accounts, setAccounts] = useState<CliAccount[]>([]);
     const [selected, setSelected] = useState('');
     const [error, setError] = useState(false);
     const load = async () => {
@@ -115,7 +113,10 @@ function AccountPicker({
             const options = await ideAuth.accounts(cli, true, true);
             setAccounts(options);
             setSelected(
-                String(options.find((account) => account.available)?.profile.id ?? ''),
+                String(
+                    options.find((account) => account.available)?.profile.id ??
+                        '',
+                ),
             );
         } catch (caught) {
             console.error(caught);
@@ -149,7 +150,7 @@ function AccountPicker({
                             : 'turn_view.choose_account',
                     )}
                 </option>
-                {accounts.map(({profile, available}) => (
+                {accounts.map(({ profile, available }) => (
                     <option key={profile.id} value={profile.id}>
                         {profile.name}
                         {available ? ' ✓' : ''}
@@ -351,47 +352,55 @@ export const TurnView = memo(function TurnView({
             )}
             {pendingPrompts !== undefined && pendingPrompts.length > 0 && (
                 <div role="status" className="space-y-3">
-                    {pendingPrompts.map((item) => (
+                    {pendingPrompts.map((item, index) => (
                         <div
                             key={item.id}
-                            className="flex min-w-0 items-end justify-end gap-2"
+                            className="flex min-w-0 flex-col items-end gap-2"
                         >
-                            <div className="mb-1 flex shrink-0 items-center rounded-full border bg-card p-0.5 text-muted-foreground">
-                                {[
-                                    {
-                                        Icon: Undo2,
-                                        label: t('chat_panel.waiting_restore'),
-                                        onClick: onRestoreWaiting,
-                                    },
-                                    {
-                                        Icon: X,
-                                        label: t('chat_panel.waiting_remove'),
-                                        onClick: onRemoveWaiting,
-                                    },
-                                ].map(({ Icon, label, onClick }) => (
-                                    <Button
-                                        key={label}
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon-xs"
-                                        className="rounded-full"
-                                        disabled={item.locked}
-                                        aria-label={label}
-                                        title={label}
-                                        onClick={() => onClick?.(item.id)}
-                                    >
-                                        <Icon className="size-3.5" />
-                                    </Button>
-                                ))}
-                            </div>
                             <UserMessage prompt={item.prompt} queued />
+                            <div className="flex max-w-full items-center justify-end gap-2">
+                                <div className="flex shrink-0 items-center rounded-full border bg-card p-0.5 text-muted-foreground">
+                                    {[
+                                        {
+                                            Icon: Undo2,
+                                            label: t(
+                                                'chat_panel.waiting_restore',
+                                            ),
+                                            onClick: onRestoreWaiting,
+                                        },
+                                        {
+                                            Icon: X,
+                                            label: t(
+                                                'chat_panel.waiting_remove',
+                                            ),
+                                            onClick: onRemoveWaiting,
+                                        },
+                                    ].map(({ Icon, label, onClick }) => (
+                                        <Button
+                                            key={label}
+                                            type="button"
+                                            variant="ghost"
+                                            size="icon-xs"
+                                            className="rounded-full"
+                                            disabled={item.locked}
+                                            aria-label={label}
+                                            title={label}
+                                            onClick={() => onClick?.(item.id)}
+                                        >
+                                            <Icon className="size-3.5" />
+                                        </Button>
+                                    ))}
+                                </div>
+                                {index === pendingPrompts.length - 1 && (
+                                    <p className="text-right text-xs text-muted-foreground">
+                                        {t('chat_panel.waiting_title', {
+                                            count: pendingPrompts.length,
+                                        })}
+                                    </p>
+                                )}
+                            </div>
                         </div>
                     ))}
-                    <p className="text-right text-xs text-muted-foreground">
-                        {t('chat_panel.waiting_title', {
-                            count: pendingPrompts.length,
-                        })}
-                    </p>
                 </div>
             )}
         </div>

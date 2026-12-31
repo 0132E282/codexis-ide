@@ -103,6 +103,42 @@ pub async fn codex_usage_profile(
     .await
 }
 
+/// Creates an isolated profile. Only Codex imports keys through its native stdin flow.
+#[tauri::command]
+pub async fn auth_add_token(
+    app: AppHandle,
+    provider: String,
+    name: String,
+    token: String,
+) -> Result<(), String> {
+    let kind = parse_provider(&provider)?;
+    let token = token.trim().to_owned();
+    crate::validation::api_key(&token).map_err(|_| "credentials.invalid")?;
+    blocking("auth.login_failed", move || {
+        let profiles = app.state::<ProfileStore>();
+        let stored = match kind {
+            CliKind::Claude | CliKind::Github | CliKind::Gemini => Some(token.as_str()),
+            CliKind::Codex => None,
+            _ => return Err("auth.unsupported".to_owned()),
+        };
+        let id = profiles
+            .create_profile(kind.name(), &name, stored)
+            .map_err(|error| error.to_string())?;
+        if kind == CliKind::Codex {
+            let login = profile_environment(&app, kind, id)
+                .and_then(|environment| CodexAuth.login_key(&environment, &token));
+            if login.is_err() {
+                profiles
+                    .remove(kind.name(), id)
+                    .map_err(|error| error.to_string())?;
+            }
+            login?;
+        }
+        Ok(())
+    })
+    .await
+}
+
 /// Starts the login flow of `provider` (`claude`, `codex`, `gemini`, `antigravity` or `github`), for the account `profile` of an AI CLI (the default one when absent); Antigravity returns its sign-in URL and then waits for `auth_submit_code`.
 #[tauri::command]
 pub async fn auth_login(
@@ -179,6 +215,15 @@ pub async fn auth_logout(
     let provider = parse_provider(&provider)?;
 
     blocking("auth.logout_failed", move || {
+        if let Some(id) = profile.filter(|id| *id != profiles::DEFAULT_PROFILE) {
+            if app
+                .state::<ProfileStore>()
+                .forget_token(provider.name(), id)
+                .map_err(|error| error.to_string())?
+            {
+                return Ok(());
+            }
+        }
         let environment =
             profile_environment(&app, provider, profile.unwrap_or(profiles::DEFAULT_PROFILE))?;
 
