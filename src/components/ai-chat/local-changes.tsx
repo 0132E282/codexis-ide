@@ -39,6 +39,8 @@ export type Change = {
 };
 
 // * The last list of each project: coming back to the tab shows it at once while a fresh one loads.
+const CACHE_LIMIT = 20;
+
 const cache = new Map<string, { git: boolean; files: Change[] }>();
 
 // * How often the list follows the working tree when the folder cannot be watched.
@@ -80,7 +82,16 @@ export function useLocalChanges(
                 { params: { root: watchedRoot } },
             );
 
+            cache.delete(watchedRoot);
             cache.set(watchedRoot, data);
+
+            if (cache.size > CACHE_LIMIT) {
+                const oldest = cache.keys().next().value;
+
+                if (oldest !== undefined) {
+                    cache.delete(oldest);
+                }
+            }
 
             if (rootRef.current !== watchedRoot) {
                 return;

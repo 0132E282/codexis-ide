@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/dialog';
 import { errorText } from '@/lib/ide';
 import { t } from '@/lib/i18n';
+import { isImeEvent } from '@/lib/ime-event';
 
 export function LoginCodeDialog({
     url,
@@ -65,6 +66,10 @@ export function LoginCodeDialog({
                     placeholder={t('login_code_dialog.placeholder')}
                     onChange={(event) => setCode(event.currentTarget.value)}
                     onKeyDown={(event) => {
+                        if (isImeEvent(event)) {
+                            return;
+                        }
+
                         if (event.key === 'Enter') {
                             submit();
                         }

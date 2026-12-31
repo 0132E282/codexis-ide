@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { CREDIT_LIMIT_PATTERN } from '@/components/shell/chat/turn';
 import type { Turn } from '@/components/shell/chat/turn';
 import { ideSettings, SETTINGS_SAVED_EVENT } from '@/lib/ide-settings';
 import type { Step } from '@/lib/ide';
@@ -14,8 +15,10 @@ export type ClaudeLaunch = {
 const HISTORY_TURNS = 6;
 const PROMPT_CHARACTERS = 1500;
 const ANSWER_CHARACTERS = 3000;
-const CLAUDE_LIMIT_PATTERN =
-    /^agent\.limit_reached|hit your .*limit|usage limit/i;
+const CLAUDE_LIMIT_PATTERN = new RegExp(
+    `^agent\\.limit_reached|hit your .*limit|usage limit|${CREDIT_LIMIT_PATTERN}`,
+    'i',
+);
 
 export function isClaudeLimit(payload: string): boolean {
     return CLAUDE_LIMIT_PATTERN.test(payload);

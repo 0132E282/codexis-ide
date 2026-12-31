@@ -13,7 +13,7 @@ Codexis IDE là IDE desktop độc lập (Tauri 2 + Rust): trình soạn code c�
 - Frontend: `src/` (React 19, Vite 8, Tailwind 4, Monaco, xterm, Radix, react-hook-form + zod, tiptap).
     - `src/lib/api.ts`: lớp gọi các Rust command — nơi duy nhất nên đổi khi đổi cách gọi backend.
     - Thư mục: `actions/`, `components/` (`ai-chat`, `file-manager`, `form`, `shell`, `tables`, `ui`), `contexts/`, `css/`, `hooks/`, `icons/`, `lib/`, `wayfinder/`; entry `main.tsx`, `app.tsx`.
-- `prompts/`: prompt Markdown cho AI agent.
+- `.agents/prompts/`: prompt Markdown cho AI agent.
 - `docs/plans/<tên-plan>/`: mỗi plan một thư mục: `plan.json` (hoặc `plan.md`) và `evidence/` (ảnh bằng chứng): chỉ là báo cáo. Test không nằm trong `docs/plans/`; module Rust `src-tauri/src/plans/` đọc cả plan nằm rời `docs/plans/<tên>.json` cũ.
 - `.claude/skills/`: ba skill Rust (nguồn BeautifulRust): `rust-best-practices`, `rust-port`, `rust-review`.
 
@@ -84,7 +84,7 @@ Biến đặt camelCase; tên lệnh Tauri đặt snake_case (là tên hàm Rust
 Agent trong chat IDE (`claude`, `codex`) nhận rule theo ba cấp, từ chung đến riêng; cấp sau bổ sung và cụ thể hơn cấp trước, khi mâu thuẫn thì làm theo cấp riêng hơn (trừ ràng buộc cứng trong `~/.agents/CONTRACT.md`).
 
 1. **Toàn cục (`~/`)**: mỗi CLI tự đọc thư mục cấu hình của chính nó. Claude đọc `~/.claude/` (`CLAUDE.md`, `rules/`, `agents/`, `commands/`, `skills/`, `settings.json`); Codex đọc `~/.codex/` (`AGENTS.md`, `agents/`, `prompts/`, `skills/`, `rules/`). Các rule dùng chung nằm ở `~/.agents/` (`CONTRACT.md`, `rules/`, `skills/`) và được `CLAUDE.md` toàn cục trỏ tới. Tài khoản phụ chạy với `CLAUDE_CONFIG_DIR`/`CODEX_HOME` riêng trong `~/Library/Application Support/ai.geteasy.rynox-ide/profiles/`: IDE tạo symlink các mục trên (không gồm file đăng nhập, `config.toml`, phiên) từ `~/.claude`, `~/.codex` vào đó, logic ở `src-tauri/src/profiles.rs`.
-2. **IDE**: prompt hệ thống riêng của chat, nằm ở `prompts/chat/` (`role.md`, `choices.md`; thêm `plan.md` ở chế độ Plan, `selected-projects.md` khi chọn nhiều dự án), được nhúng vào `src-tauri/src/agent/claude.rs` và gắn vào CLI bằng `--append-system-prompt`. Chỉ áp dụng cho Claude; Codex chạy bằng `codex exec` và không nhận prompt này, nên Codex chỉ có cấp 1 và cấp 3.
+2. **IDE**: prompt hệ thống riêng của chat, nằm ở `.agents/prompts/chat/` (`role.md`, `choices.md`; thêm `plan.md` ở chế độ Plan, `selected-projects.md` khi chọn nhiều dự án), được nhúng vào `src-tauri/src/agent/claude.rs` và gắn vào CLI bằng `--append-system-prompt`. Claude nhận đủ các file này; Codex (`codex exec`) chỉ nhận `role.md` và `choices.md` (đưa vào prompt của lượt), cùng cấp 1 và cấp 3.
 3. **Dự án**: `AGENTS.md` (và `CLAUDE.md` nếu có) ở gốc dự án đang mở. CLI chạy với thư mục làm việc là gốc dự án nên tự nạp file này; đây là cấp cụ thể nhất (stack, lệnh, code style, quy ước của chính dự án).
 
 Muốn đổi rule của cấp nào thì sửa đúng cấp đó: rule dùng cho mọi dự án ở cấp 1, cách IDE điều khiển chat ở cấp 2, quy ước riêng của dự án ở cấp 3.

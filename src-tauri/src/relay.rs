@@ -13,7 +13,7 @@ const MAX_CONTEXT_CHARS: usize = 2000;
 const ADDRESS_OPENING: &str = "```relay:";
 const FENCE: &str = "```";
 
-const HOP_TEMPLATE: &str = include_str!("../../prompts/chat/relay-hop.md");
+const HOP_TEMPLATE: &str = chat_prompt!("relay-hop.md");
 
 /// Why a relay ended without being asked to; the key is shown translated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

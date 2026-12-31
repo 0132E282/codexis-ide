@@ -9,6 +9,10 @@ const formatElapsed = (milliseconds: number) => {
         : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 };
 
+export function isAgentRunning(agent: { endedAt?: number }): boolean {
+    return agent.endedAt === undefined;
+}
+
 export function StatusDot({ isRunning }: { isRunning: boolean }) {
     return (
         <span

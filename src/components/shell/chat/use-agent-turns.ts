@@ -30,6 +30,10 @@ import {
     useFallbackEnabled,
 } from '@/components/shell/chat/limit-fallback';
 import type { ClaudeLaunch } from '@/components/shell/chat/limit-fallback';
+import {
+    selectRetryAccount,
+    isExpiredSession,
+} from '@/components/shell/chat/account-retry';
 import { useStableCallback } from '@/components/shell/chat/use-stable-callback';
 import { errorText, ide, onAgentEvent, onRemoteSend } from '@/lib/ide';
 import { noteAgentFileEdit } from '@/lib/workbench-tabs';
@@ -187,6 +191,7 @@ export function useAgentTurns({
     const drafts = useRef(new Map<string, Turn>());
     const chains = useRef(new Map<string, AgentCli[]>());
     const accountChains = useRef(new Map<string, number[]>());
+    const retries = useRef(new Map<string, (accounts: number[]) => void>());
     const turnModels = useRef(new Map<string, string | null>());
     const replyContexts = useRef(new Map<string, string>());
     const working = useRef(new Map<string, string>());
@@ -256,6 +261,64 @@ export function useAgentTurns({
                     .catch((caught) => console.error(errorText(caught)));
             } else {
                 console.error(t('use_agent_turns.could_not_save_the'));
+            }
+        },
+    );
+
+    const complete = useStableCallback(
+        async (finished: Turn, bound: RunSession, isTakenOver = false) => {
+            const { id, cli } = finished;
+            const model = turnModels.current.get(id) ?? null;
+            turnModels.current.delete(id);
+            const retry = retries.current.get(id);
+            const canRetry =
+                retry !== undefined &&
+                !isTakenOver &&
+                isExpiredSession(finished.error);
+            const workspace = bound.workspace.current;
+            const conversation = bound.conversation.current;
+            const isCurrent = () =>
+                retries.current.has(id) &&
+                workspace === bound.workspace.current &&
+                conversation === bound.conversation.current;
+
+            if (!canRetry) runSessions.current.delete(id);
+            else
+                bound.setTurns((turns) =>
+                    turns.map((turn) =>
+                        turn.id === id ? { ...turn, running: true } : turn,
+                    ),
+                );
+            persist(finished, bound);
+            const limited = await recordUsage(finished, model);
+            const accounts =
+                canRetry && isCurrent()
+                    ? await selectRetryAccount(
+                          finished,
+                          accountChains.current.get(id) ?? [],
+                          isCurrent,
+                      ).catch((caught) => {
+                          console.error(errorText(caught));
+                          return null;
+                      })
+                    : null;
+
+            const shouldRetry = accounts !== null && isCurrent();
+            retries.current.delete(id);
+            runSessions.current.delete(id);
+
+            if (canRetry)
+                bound.setTurns((turns) =>
+                    turns.map((turn) =>
+                        turn.id === id ? { ...turn, running: false } : turn,
+                    ),
+                );
+
+            if (shouldRetry && retry) {
+                delete bound.sessions.current[cli];
+                retry(accounts);
+            } else if (!limited && !isTakenOver) {
+                flushQueue.current?.(bound);
             }
         },
     );
@@ -493,7 +556,6 @@ export function useAgentTurns({
                 case 'result':
                 default: {
                     runs.current.delete(runId);
-                    runSessions.current.delete(runId);
                     release(runId);
                     const ended = new Set<string>();
 
@@ -544,10 +606,6 @@ export function useAgentTurns({
                             .catch(() => undefined);
                     }
 
-                    const model = turnModels.current.get(runId) ?? null;
-
-                    turnModels.current.delete(runId);
-
                     const launch = launches.current.get(runId);
                     const isTakenOver =
                         limitedRuns.current.delete(runId) &&
@@ -556,18 +614,15 @@ export function useAgentTurns({
                     launches.current.delete(runId);
 
                     if (finished !== undefined) {
-                        persist(finished, bound);
-                        void recordUsage(finished, model).then((limited) => {
-                            if (!limited && !isTakenOver) {
-                                flushQueue.current?.(bound);
-                            }
-                        });
+                        void complete(finished, bound, isTakenOver);
                         drafts.current.delete(runId);
 
                         if (isTakenOver && launch !== undefined) {
                             takeOver.current?.(finished, { launch, bound });
                         }
                     } else {
+                        retries.current.delete(runId);
+                        runSessions.current.delete(runId);
                         flushQueue.current?.(bound);
                     }
                 }
@@ -575,9 +630,9 @@ export function useAgentTurns({
         });
 
         return () => void stop.then((unlisten) => unlisten());
-    }, [persist, readChanges, isFallbackEnabled, release]);
+    }, [complete, readChanges, isFallbackEnabled, release]);
 
-    const startTurn = (
+    const startTurn = function startTurn(
         prompt: string,
         target: AgentCli,
         tried: AgentCli[],
@@ -585,7 +640,7 @@ export function useAgentTurns({
         triedAccounts: number[] = [],
         replyContext?: string,
         handover?: Handover,
-    ) => {
+    ) {
         const bound = handover?.bound ?? sessionBinding;
         const { setTurns, setSubagents, sessions, conversation } = bound;
         const place = handover?.launch ?? {
@@ -628,6 +683,17 @@ export function useAgentTurns({
         runSessions.current.set(id, bound);
         chains.current.set(id, tried);
         accountChains.current.set(id, triedAccounts);
+        retries.current.set(id, (accounts) =>
+            startTurn(
+                prompt,
+                target,
+                tried,
+                false,
+                accounts,
+                replyContext,
+                handover,
+            ),
+        );
         drafts.current.set(id, turn);
 
         if (fromComposer) {
@@ -705,7 +771,8 @@ export function useAgentTurns({
             })
             .catch((caught) => {
                 runs.current.delete(id);
-                runSessions.current.delete(id);
+                launches.current.delete(id);
+                limitedRuns.current.delete(id);
                 drafts.current.delete(id);
                 release(id);
 
@@ -723,16 +790,7 @@ export function useAgentTurns({
                 setTurns((current) =>
                     current.map((item) => (item.id === id ? failed : item)),
                 );
-                persist(failed, bound);
-                void recordUsage(
-                    failed,
-                    turnModels.current.get(id) ?? null,
-                ).then((limited) => {
-                    if (!limited) {
-                        flushQueue.current?.(bound);
-                    }
-                });
-                turnModels.current.delete(id);
+                void complete(failed, bound);
             });
     };
 
@@ -914,7 +972,7 @@ export function useAgentTurns({
     }, [remoteSend]);
 
     const stopTurns = useStableCallback(() => {
-        for (const runId of runs.current.keys()) {
+        for (const runId of runSessions.current.keys()) {
             const bound = runSessions.current.get(runId);
             if (
                 bound?.conversation !== conversation ||
@@ -922,6 +980,8 @@ export function useAgentTurns({
             ) {
                 continue;
             }
+            retries.current.delete(runId);
+            if (!runs.current.has(runId)) continue;
             ide.agentStop(runId).catch((caught) =>
                 console.error(errorText(caught)),
             );
@@ -999,6 +1059,17 @@ export function useAgentTurns({
         },
     );
 
+    const removeWaiting = useStableCallback(
+        (id: string): Waiting | undefined => {
+            const found = queued.current.find((item) => item.id === id);
+            if (found === undefined || found.steeredTo !== undefined) {
+                return undefined;
+            }
+            keepQueue(queued.current.filter((item) => item !== found));
+            return found;
+        },
+    );
+
     const waitingHere = useMemo(
         () =>
             waiting.filter((item) => item.bound.conversation === conversation),
@@ -1007,6 +1078,7 @@ export function useAgentTurns({
 
     return {
         waiting: waitingHere,
+        removeWaiting,
         choose,
         sendFromComposer,
         sendPrompt,

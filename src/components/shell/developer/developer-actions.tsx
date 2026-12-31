@@ -34,7 +34,7 @@ export function ActionButton({
             aria-keyshortcuts={keyShortcuts}
             onClick={onClick}
             className={cn(
-                'h-auto min-h-9 w-full min-w-0 justify-start gap-2 px-3 py-1.5 text-left text-xs font-normal whitespace-normal',
+                'h-auto min-h-9 rounded-[1.25rem] w-full min-w-0 justify-start gap-2 px-4 py-1.5 text-left text-xs font-normal whitespace-normal',
                 className,
             )}
         >
@@ -48,7 +48,7 @@ export function ActionButton({
                     {keys.map((key) => (
                         <kbd
                             key={key}
-                            className="inline-flex h-5 min-w-5 items-center justify-center rounded border border-border/70 bg-muted/40 px-1 font-mono text-[10px] leading-none text-muted-foreground"
+                            className="inline-flex h-5 min-w-5 items-center justify-center rounded-[0.5rem] border border-border/70 bg-muted/40 px-1 font-mono text-[10px] leading-none text-muted-foreground"
                         >
                             {key}
                         </kbd>

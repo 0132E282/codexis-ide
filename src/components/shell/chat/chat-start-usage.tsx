@@ -44,7 +44,13 @@ function UsageRow({ limit }: { limit: LimitUsage }) {
     );
 }
 
-export function ChatStartUsage({ cli }: { cli: LimitCli }) {
+export function ChatStartUsage({
+    cli,
+    compact = false,
+}: {
+    cli: LimitCli;
+    compact?: boolean;
+}) {
     const [limits, setLimits] = useState<LimitUsage[] | null>();
 
     useEffect(() => {
@@ -84,10 +90,23 @@ export function ChatStartUsage({ cli }: { cli: LimitCli }) {
         (limit): limit is LimitUsage => limit !== null,
     );
 
+    if (compact && windows.length === 0) {
+        return (
+            <p className="px-2 text-xs text-muted-foreground">
+                {t(
+                    limits === undefined
+                        ? 'sidebar.limit_loading'
+                        : 'sidebar.limit_unavailable',
+                    { provider },
+                )}
+            </p>
+        );
+    }
+
     return (
         <section
             aria-label={t('app.usage')}
-            className="w-full rounded-lg border border-border/70 bg-card/60 px-4 py-3 text-sm"
+            className="w-full rounded-[1.5rem] border border-border/70 bg-card/60 px-5 py-3 text-sm"
         >
             <h2 className="mb-2 text-xs font-medium text-muted-foreground">
                 {provider} · {t('app.usage')}

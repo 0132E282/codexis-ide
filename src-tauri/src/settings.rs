@@ -38,12 +38,13 @@ pub const MIN_EDITOR_LETTER_SPACING: f64 = -1.0;
 pub const MAX_EDITOR_LETTER_SPACING: f64 = 5.0;
 pub const DEFAULT_EDITOR_FONT_WEIGHT: u32 = 400;
 /// Font families of the code editor; empty = `system` (the system monospace font).
-const EDITOR_FONT_FAMILIES: [&str; 8] = [
+const EDITOR_FONT_FAMILIES: [&str; 9] = [
     "",
     "system",
     "jetbrains-mono",
     "fira-code",
     "cascadia-code",
+    "open-mono",
     "sf-mono",
     "menlo",
     "consolas",

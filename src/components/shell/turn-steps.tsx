@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import {
     ElapsedTime,
+    isAgentRunning,
     StatusDot,
 } from '@/components/shell/chat/subagent-status';
 import { UserMessage } from '@/components/shell/chat/user-message';
@@ -177,7 +178,7 @@ const ToolView = memo(function ToolView({ step }: { step: ToolStep }) {
                 <ChatImage key={index} src={source} alt={step.name} />
             ))}
             {open && hasDetail && (
-                <div className="mt-2 min-w-0 max-w-full animate-in overflow-hidden rounded-lg border bg-card duration-150 ease-out fade-in slide-in-from-top-1 motion-reduce:animate-none">
+                <div className="mt-2 min-w-0 max-w-full animate-in overflow-hidden rounded-[0.75rem] border bg-card duration-150 ease-out fade-in slide-in-from-top-1 motion-reduce:animate-none">
                     {step.change !== undefined ? (
                         <div className="max-h-72 overflow-auto">
                             {step.input !== '' && (
@@ -233,7 +234,6 @@ function SubagentCard({
     choices: ChoiceHandlers;
 }) {
     const [isOpen, setIsOpen] = useState(false);
-    const isRunning = agent.endedAt === undefined;
     const hasCall = step.input !== '' || step.output !== null;
 
     return (
@@ -242,19 +242,15 @@ function SubagentCard({
                 type="button"
                 aria-expanded={isOpen}
                 onClick={() => setIsOpen((open) => !open)}
-                className="w-full min-w-0 rounded-md border bg-card px-3 py-2 text-left hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                className="w-full min-w-0 rounded-[0.75rem] border bg-card px-3 py-2 text-left hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             >
                 <span className="flex items-center gap-2 text-sm font-medium">
-                    <StatusDot isRunning={isRunning} />
+                    <StatusDot isRunning />
                     <span className="truncate">
                         {step.description || step.name}
                     </span>
                     <span className="sr-only">
-                        {t(
-                            isRunning
-                                ? 'background_tasks.running'
-                                : 'background_tasks.done',
-                        )}
+                        {t('background_tasks.running')}
                     </span>
                 </span>
                 <span className="block pl-4 text-xs text-muted-foreground">
@@ -267,20 +263,12 @@ function SubagentCard({
             {isOpen && (
                 <div className="min-w-0 border-l pl-3">
                     {steps !== undefined && steps.length > 0 ? (
-                        <TurnSteps
-                            steps={steps}
-                            running={isRunning}
-                            choices={choices}
-                        />
+                        <TurnSteps steps={steps} running choices={choices} />
                     ) : hasCall ? (
                         <ToolView step={step} />
                     ) : (
                         <p className="text-sm text-muted-foreground">
-                            {t(
-                                isRunning
-                                    ? 'subagent_view.sub_agent_is_starting'
-                                    : 'subagent_view.this_sub_agent_recorded',
-                            )}
+                            {t('subagent_view.sub_agent_is_starting')}
                         </p>
                     )}
                 </div>
@@ -351,13 +339,15 @@ function conciseText(value: string, maxLength: number): string {
         : concise;
 }
 
-function mostRecentFailedTool(steps: Step[]): ToolStep | undefined {
+function lastToolFailure(steps: Step[]): ToolStep | undefined {
     for (let index = steps.length - 1; index >= 0; index--) {
         const step = steps[index];
 
-        if (step.kind === 'tool' && step.status === 'error') {
-            return step;
+        if (step.kind !== 'tool') {
+            continue;
         }
+
+        return step.status === 'error' ? step : undefined;
     }
 
     return undefined;
@@ -393,6 +383,8 @@ function mostRecentRepeatedTool(
 
     return undefined;
 }
+
+const FAILURE_OUTPUT_LIMIT = 100;
 
 const MEMORY_FILE = /\/\.claude\/projects\/[^/]+\/memory\//;
 
@@ -445,7 +437,16 @@ export const TurnSteps = memo(function TurnSteps({
                   }))),
         [running, changed, steps],
     );
-    const timeline = result === null ? steps : steps.slice(0, -1);
+    const timeline = useMemo(
+        () =>
+            (result === null ? steps : steps.slice(0, -1)).filter(
+                (step) =>
+                    step.kind !== 'tool' ||
+                    step.agent === undefined ||
+                    isAgentRunning(step.agent),
+            ),
+        [result, steps],
+    );
     const workingFiles = running ? activeFilePaths(steps) : [];
     const runningTools = running
         ? steps.filter(
@@ -453,7 +454,7 @@ export const TurnSteps = memo(function TurnSteps({
                   step.kind === 'tool' && step.status === 'running',
           )
         : [];
-    const recentFailure = running ? mostRecentFailedTool(steps) : undefined;
+    const recentFailure = running ? lastToolFailure(steps) : undefined;
     const repeatedTool = running ? mostRecentRepeatedTool(steps) : undefined;
 
     return (
@@ -587,7 +588,7 @@ export const TurnSteps = memo(function TurnSteps({
                                                     {' · '}
                                                     {conciseText(
                                                         recentFailure.output,
-                                                        160,
+                                                        FAILURE_OUTPUT_LIMIT,
                                                     )}
                                                 </span>
                                             )}

@@ -26,7 +26,7 @@ const MAX_ERROR_CHARACTERS: usize = 500;
 const MAX_EVENTS: i64 = 20_000;
 /// Largest size one turn can report; keeps the `SUM` of 20 000 rows far from overflowing `i64`.
 const MAX_CHARACTERS: i64 = 100_000_000;
-const LIMIT_MARKERS: [&str; 9] = [
+const LIMIT_MARKERS: [&str; 12] = [
     "rate limit",
     "limit_reached",
     "rate_limit",
@@ -36,6 +36,9 @@ const LIMIT_MARKERS: [&str; 9] = [
     "hit your limit",
     "quota",
     "too many requests",
+    "out of credits",
+    "insufficient credits",
+    "add credits",
 ];
 const UNAVAILABLE: &str = "usage.unavailable";
 const INVALID: &str = "usage.invalid";

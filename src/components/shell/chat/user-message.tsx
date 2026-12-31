@@ -31,7 +31,7 @@ export function UserMessage({ prompt }: { prompt: string }) {
             )}
             {text !== '' && (
                 <div className="flex min-w-0 items-start gap-2">
-                    <p className="max-h-80 min-w-0 overflow-x-hidden overflow-y-auto rounded-2xl bg-muted px-4 py-2.5 whitespace-pre-wrap [overflow-wrap:anywhere]">
+                    <p className="max-h-80 min-w-0 overflow-x-hidden overflow-y-auto rounded-[1.25rem] bg-muted px-4 py-2.5 whitespace-pre-wrap [overflow-wrap:anywhere]">
                         <HighlightedText text={text} />
                     </p>
                 </div>

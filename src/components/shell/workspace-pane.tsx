@@ -516,6 +516,8 @@ export function WorkspacePane({
                                     railOpen={railOpen}
                                     onToggleRail={toggleRail}
                                     contextUsage={railContext}
+                                    root={pane.root}
+                                    onOpenChanges={openChangesViewer}
                                 />
                             }
                             canCollapse={!filesHidden}

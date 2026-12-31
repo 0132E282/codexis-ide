@@ -37,6 +37,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { t } from '@/lib/i18n';
+import { isImeEvent } from '@/lib/ime-event';
 import { defaultChatSettings, ideSettings } from '@/lib/ide-settings';
 import type { ChatSettings } from '@/lib/ide-settings';
 
@@ -748,6 +749,10 @@ export function SettingsPage({
                                 setSearchQuery(event.target.value)
                             }
                             onKeyDown={(event) => {
+                                if (isImeEvent(event)) {
+                                    return;
+                                }
+
                                 if (
                                     event.key === 'Enter' &&
                                     matchedFieldResults.length > 0

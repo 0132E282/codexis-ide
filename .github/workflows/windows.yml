@@ -1,0 +1,50 @@
+name: Windows installer
+
+on:
+    push:
+        tags:
+            - 'v0.0.0.1'
+
+permissions:
+    contents: write
+
+jobs:
+    installer:
+        runs-on: windows-latest
+        timeout-minutes: 60
+        steps:
+            - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+              with:
+                  persist-credentials: false
+
+            - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+              with:
+                  version: 10
+
+            - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+              with:
+                  node-version: 22
+                  cache: pnpm
+
+            - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+
+            - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+              with:
+                  workspaces: src-tauri
+
+            - run: pnpm install --frozen-lockfile
+
+            - name: Build Windows x64 installer
+              shell: bash
+              run: |
+                  echo '{"version":"0.0.1","bundle":{"createUpdaterArtifacts":false}}' > version.override.json
+                  pnpm tauri build --bundles nsis --config version.override.json
+
+            - name: Publish Windows installer
+              shell: bash
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  gh release create "$GITHUB_REF_NAME" src-tauri/target/release/bundle/nsis/*-setup.exe \
+                    --verify-tag --latest=false --title "Codexis IDE $GITHUB_REF_NAME for Windows" \
+                    --notes "Windows x64 installer (internal version 0.0.1)."

@@ -86,6 +86,7 @@ export const EDITOR_FONT_FAMILIES = [
     'jetbrains-mono',
     'fira-code',
     'cascadia-code',
+    'open-mono',
     'sf-mono',
     'menlo',
     'consolas',

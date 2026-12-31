@@ -115,8 +115,8 @@ export function AgentMap({
 }) {
     const [isOpen, setIsOpen] = useState(false);
     const [selectedId, setSelectedId] = useState<string | null>(null);
-    const subagents = listAgents(turns);
-    const isAnyRunning = subagents.some((agent) => !agent.done);
+    const subagents = listAgents(turns).filter((agent) => !agent.done);
+    const isAnyRunning = subagents.length > 0;
 
     if (subagents.length === 0) {
         return null;
@@ -204,7 +204,7 @@ export function AgentMap({
                         />
                     ) : (
                         <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:gap-0">
-                            <div className="min-w-0 rounded-md border bg-card px-3 py-2 sm:w-2/5">
+                            <div className="min-w-0 rounded-[0.75rem] border bg-card px-3 py-2 sm:w-2/5">
                                 <p className="flex items-center gap-2 text-sm font-semibold">
                                     <StatusDot
                                         isRunning={turns.some(
@@ -236,7 +236,7 @@ export function AgentMap({
                                             onClick={() =>
                                                 setSelectedId(agent.id)
                                             }
-                                            className="w-full min-w-0 rounded-md border bg-card px-3 py-2 text-left hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
+                                            className="w-full min-w-0 rounded-[0.75rem] border bg-card px-3 py-2 text-left hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
                                         >
                                             <span className="flex items-center gap-2 text-sm font-medium">
                                                 <StatusDot

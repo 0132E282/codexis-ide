@@ -141,13 +141,13 @@ const baseComponents: Components = {
         />
     ),
     p: ({ node: _node, className, ...props }) => (
-        <p className={cn('my-2', className)} {...props} />
+        <p className={cn('my-3', className)} {...props} />
     ),
     ul: ({ node: _node, className, ...props }) => (
-        <ul className={cn('my-2 list-disc pl-5', className)} {...props} />
+        <ul className={cn('my-3 list-disc pl-5', className)} {...props} />
     ),
     ol: ({ node: _node, className, ...props }) => (
-        <ol className={cn('my-2 list-decimal pl-5', className)} {...props} />
+        <ol className={cn('my-3 list-decimal pl-5', className)} {...props} />
     ),
     li: ({ node: _node, className, ...props }) => (
         <li className={cn('my-1', className)} {...props} />
@@ -203,7 +203,7 @@ const baseComponents: Components = {
         />
     ),
     table: ({ node: _node, className, ...props }) => (
-        <div className="my-3 overflow-x-auto rounded-lg border border-border">
+        <div className="my-3 overflow-x-auto rounded-[0.75rem] border border-border">
             <table
                 // * Wider than the panel, the table scrolls sideways (its box has overflow-x-auto) instead of squeezing the columns into one word per line.
                 className={cn(
@@ -261,7 +261,7 @@ function buildComponents(choiceHandlers?: ChoiceHandlers): Components {
                 return (
                     <pre
                         className={cn(
-                            'my-3 overflow-x-auto rounded-lg border border-border bg-muted p-3 font-mono text-xs leading-relaxed',
+                            'my-3 overflow-x-auto rounded-[0.75rem] border border-border bg-muted p-3 font-mono text-xs leading-relaxed',
                             className,
                         )}
                         {...props}
@@ -357,7 +357,7 @@ export const MarkdownContent = memo(function MarkdownContent({
     );
 
     return (
-        <div className="pm-markdown [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
+        <div className="pm-markdown text-[15px] leading-[1.65] [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
             <ReactMarkdown
                 remarkPlugins={[remarkGfm]}
                 rehypePlugins={html ? HTML_PLUGINS : NO_PLUGINS}

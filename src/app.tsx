@@ -2386,46 +2386,45 @@ export default function App() {
                             )}
                         </DeveloperPanelContext.Provider>
                     </main>
-                    {isDeveloperVisible && (
-                        <DeveloperPanel
-                            project={
-                                activeRoot === null
-                                    ? null
-                                    : {
-                                          root: activeRoot,
-                                          name: projectNameOf(activeRoot),
-                                      }
-                            }
-                            cli={activeState.cli}
-                            onClose={() => setRightPanel(null)}
-                            onStarter={draftInChat}
-                            onOpenFile={(path) =>
-                                showInFiles({
-                                    openFile: {
-                                        path,
-                                        n: (activeState.openFile?.n ?? 0) + 1,
-                                    },
-                                })
-                            }
-                            onOpenTerminal={() => {
-                                closeOverlaidPanel();
-                                newTerminalTab();
-                            }}
-                            onOpenChanges={() =>
-                                showInFiles({
-                                    changesShown: activeState.changesShown + 1,
-                                })
-                            }
-                            onFindFile={() =>
-                                showInFiles({
-                                    quickOpenRequest:
-                                        activeState.quickOpenRequest + 1,
-                                })
-                            }
-                            onOpenBrowser={() => setRightPanel('browser')}
-                            onOpenConnections={openConnections}
-                        />
-                    )}
+                    <DeveloperPanel
+                        isVisible={isDeveloperVisible}
+                        project={
+                            activeRoot === null
+                                ? null
+                                : {
+                                      root: activeRoot,
+                                      name: projectNameOf(activeRoot),
+                                  }
+                        }
+                        cli={activeState.cli}
+                        onClose={() => setRightPanel(null)}
+                        onStarter={draftInChat}
+                        onOpenFile={(path) =>
+                            showInFiles({
+                                openFile: {
+                                    path,
+                                    n: (activeState.openFile?.n ?? 0) + 1,
+                                },
+                            })
+                        }
+                        onOpenTerminal={() => {
+                            closeOverlaidPanel();
+                            newTerminalTab();
+                        }}
+                        onOpenChanges={() =>
+                            showInFiles({
+                                changesShown: activeState.changesShown + 1,
+                            })
+                        }
+                        onFindFile={() =>
+                            showInFiles({
+                                quickOpenRequest:
+                                    activeState.quickOpenRequest + 1,
+                            })
+                        }
+                        onOpenBrowser={() => setRightPanel('browser')}
+                        onOpenConnections={openConnections}
+                    />
                     <BrowserPanel
                         isVisible={isBrowserVisible}
                         onClose={() => setRightPanel(null)}

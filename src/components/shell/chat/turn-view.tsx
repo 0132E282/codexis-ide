@@ -1,4 +1,4 @@
-import { CircleX, Repeat, Reply, Sparkles } from 'lucide-react';
+import { CircleX, Repeat, Reply, Sparkles, Undo2, X } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
 import { ideProfiles } from '@/lib/ide-profiles';
 import { ideAuth } from '@/lib/ide-auth';
@@ -15,6 +15,7 @@ import {
 } from '@/components/ui/trace';
 import type { ChoiceHandlers } from '@/components/ai-chat/choice-card';
 import { MarkdownContent } from '@/components/ai-chat/markdown-content';
+import { isExpiredSession } from '@/components/shell/chat/account-retry';
 import { isHandoverTurn } from '@/components/shell/chat/limit-fallback';
 import { UserMessage } from '@/components/shell/chat/user-message';
 import {
@@ -204,6 +205,8 @@ export const TurnView = memo(function TurnView({
     projectName,
     waitingSubagentCount = 0,
     pendingPrompts,
+    onRemoveWaiting,
+    onRestoreWaiting,
 }: {
     turn: Turn;
     onSwitchAccount: (turn: Turn, account: number) => void;
@@ -219,7 +222,9 @@ export const TurnView = memo(function TurnView({
     choicesInPopup?: boolean;
     projectName: string;
     waitingSubagentCount?: number;
-    pendingPrompts?: string[];
+    pendingPrompts?: { id: string; prompt: string; locked: boolean }[];
+    onRemoveWaiting?: (id: string) => void;
+    onRestoreWaiting?: (id: string) => void;
 }) {
     const choices: ChoiceHandlers = useMemo(
         () => ({
@@ -233,9 +238,14 @@ export const TurnView = memo(function TurnView({
     const typed = useTypewriter(turn.answer, turn.restored !== true);
     const language = useLanguage();
     const waiting = turn.permissions?.[0];
-    const hitLimit = isLimitError(turn.error ?? '');
-    // * The CLI reports a limit twice (as answer and as error).
-    const answerIsLimit = isDuplicateLimitAnswer(turn);
+    const expired = isExpiredSession(turn.error);
+    const canSwitchAccount = expired || isLimitError(turn.error ?? '');
+    // * The CLI can report an error twice (as answer and as error).
+    const duplicateError =
+        isDuplicateLimitAnswer(turn) ||
+        (expired &&
+            turn.answer.trim() === turn.error?.trim() &&
+            !turn.steps?.some((step) => step.kind !== 'text'));
     const startedAt = turn.startedAt ?? turnStartedAt(turn.id);
     const startedDate = startedAt === null ? null : new Date(startedAt);
     const formattedTime =
@@ -247,7 +257,7 @@ export const TurnView = memo(function TurnView({
               });
     const answerReply = onReply &&
         turn.answer.trim() !== '' &&
-        !answerIsLimit && (
+        !duplicateError && (
             <button
                 type="button"
                 className="shrink-0 text-xs text-muted-foreground hover:text-foreground"
@@ -268,7 +278,7 @@ export const TurnView = memo(function TurnView({
                     {t('limit_fallback.notice')}
                 </p>
             )}
-            {answerIsLimit ? null : turn.steps !== undefined &&
+            {duplicateError ? null : turn.steps !== undefined &&
               turn.steps.length > 0 ? (
                 <TurnSteps
                     steps={turn.steps}
@@ -291,7 +301,7 @@ export const TurnView = memo(function TurnView({
                     </div>
                 )
             )}
-            {turn.answer.trim() !== '' && !answerIsLimit && (
+            {turn.answer.trim() !== '' && !duplicateError && (
                 <div
                     className={cn(
                         'flex items-center gap-3 text-xs text-muted-foreground',
@@ -360,13 +370,45 @@ export const TurnView = memo(function TurnView({
                     </div>
                 </div>
             )}
-            {interactive && hitLimit && (
+            {interactive && canSwitchAccount && (
                 <AccountPicker turn={turn} onSwitchAccount={onSwitchAccount} />
             )}
             {pendingPrompts !== undefined && pendingPrompts.length > 0 && (
                 <div role="status" className="space-y-2">
-                    {pendingPrompts.map((prompt, index) => (
-                        <UserMessage key={index} prompt={prompt} />
+                    {pendingPrompts.map((item) => (
+                        <div
+                            key={item.id}
+                            className="flex items-center justify-end gap-1"
+                        >
+                            <div className="flex items-center opacity-60 transition-opacity focus-within:opacity-100 hover:opacity-100">
+                                {[
+                                    {
+                                        Icon: Undo2,
+                                        label: t('chat_panel.waiting_restore'),
+                                        onClick: onRestoreWaiting,
+                                    },
+                                    {
+                                        Icon: X,
+                                        label: t('chat_panel.waiting_remove'),
+                                        onClick: onRemoveWaiting,
+                                    },
+                                ].map(({ Icon, label, onClick }) => (
+                                    <Button
+                                        key={label}
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon-xs"
+                                        disabled={item.locked}
+                                        aria-label={label}
+                                        title={label}
+                                        onClick={() => onClick?.(item.id)}
+                                    >
+                                        <Icon className="size-3.5" />
+                                    </Button>
+                                ))}
+                            </div>
+                            <UserMessage prompt={item.prompt} />
+                        </div>
                     ))}
                     <p className="text-right text-xs text-muted-foreground">
                         {t('chat_panel.waiting_title', {

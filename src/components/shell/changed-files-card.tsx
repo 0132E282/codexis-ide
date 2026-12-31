@@ -10,6 +10,8 @@ import {
 import { toast } from 'sonner';
 import { FileIcon } from '@/components/ai-chat/file-icon';
 import { UnifiedDiff } from '@/components/ai-chat/unified-diff';
+import { LineCountsLabel } from '@/components/shell/line-counts-label';
+import type { LineCounts } from '@/components/shell/line-counts-label';
 import { Button } from '@/components/ui/button';
 import { ChangesViewerContext } from '@/contexts/changes-viewer-context';
 import { ProjectRootContext } from '@/contexts/project-root-context';
@@ -20,6 +22,7 @@ import { requestErrorMessage } from '@/lib/ai-error';
 import { t, translateError } from '@/lib/i18n';
 import { ide, onTerminalData, onTerminalExit } from '@/lib/ide';
 import type { ChangedFile, Step } from '@/lib/ide';
+import { countDiffLines, sumLineCounts } from '@/lib/unified-diff';
 import { findRunnableCommands } from '@/lib/runnable-files';
 import type { ProjectFileReader, RunnableCommand } from '@/lib/runnable-files';
 
@@ -70,6 +73,19 @@ function readGitSides(file: ChangedFile, root: string | undefined) {
         .catch((): DiffSides => ({ before: '', after: '' }));
 }
 
+function fileLineCounts(
+    file: ChangedFile,
+    change: DiffSides | undefined,
+): LineCounts | null {
+    if (file.added !== null || file.removed !== null) {
+        return { added: file.added ?? 0, removed: file.removed ?? 0 };
+    }
+
+    return change === undefined
+        ? null
+        : countDiffLines(change.before, change.after);
+}
+
 function GitFileDiff({ load }: { load: () => Promise<DiffSides> }) {
     const [sides, setSides] = useState<DiffSides | null>(null);
 
@@ -96,6 +112,8 @@ const TERMINAL_ESCAPE =
     // eslint-disable-next-line no-control-regex
     /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-_]|\r/g;
 
+const PROJECT_FILE_CACHE_LIMIT = 150;
+
 const projectFileCache = new Map<string, Promise<string | undefined>>();
 
 function projectFileReader(root: string | undefined): ProjectFileReader {
@@ -113,6 +131,14 @@ function projectFileReader(root: string | undefined): ProjectFileReader {
                 (caught: unknown) => (isPresentError(caught) ? '' : undefined),
             );
             projectFileCache.set(key, read);
+
+            if (projectFileCache.size > PROJECT_FILE_CACHE_LIMIT) {
+                const oldest = projectFileCache.keys().next().value;
+
+                if (oldest !== undefined) {
+                    projectFileCache.delete(oldest);
+                }
+            }
         }
 
         return read;
@@ -236,7 +262,7 @@ function RunnableCommands({ commands }: { commands: RunnableCommand[] }) {
                 ))}
             </div>
             {run !== null && (
-                <div className="animate-in overflow-hidden rounded-md border bg-background duration-150 ease-out fade-in motion-reduce:animate-none">
+                <div className="animate-in overflow-hidden rounded-[0.75rem] border bg-background duration-150 ease-out fade-in motion-reduce:animate-none">
                     <p
                         className="truncate border-b px-3 py-1.5 text-xs text-muted-foreground"
                         aria-live="polite"
@@ -276,6 +302,21 @@ export function ChangedFilesCard({
     const root = useContext(ProjectRootContext);
     const changes = useMemo(() => changesByPath(steps), [steps]);
     const runnableCommands = useRunnableCommands(files, root);
+    const lineCounts = useMemo(
+        () => files.map((file) => fileLineCounts(file, changes.get(file.path))),
+        [files, changes],
+    );
+    const totalCounts = useMemo(() => {
+        const known: LineCounts[] = [];
+
+        for (const counts of lineCounts) {
+            if (counts !== null) {
+                known.push(counts);
+            }
+        }
+
+        return known.length === 0 ? null : sumLineCounts(known);
+    }, [lineCounts]);
     const gitSides = useRef(new Map<string, Promise<DiffSides>>());
     const filesKey = files
         .map((file) => `${file.status} ${file.path}`)
@@ -349,7 +390,7 @@ export function ChangedFilesCard({
     };
 
     return (
-        <div className="min-w-0 space-y-3 rounded-xl border bg-card p-3">
+        <div className="min-w-0 space-y-3 rounded-[0.75rem] border bg-card p-3">
             <div className="flex items-center gap-2">
                 <p className="flex min-w-0 flex-1 items-center gap-2 text-sm font-medium">
                     <HardDrive
@@ -362,6 +403,9 @@ export function ChangedFilesCard({
                             project: projectName,
                         })}
                     </span>
+                    {totalCounts !== null && (
+                        <LineCountsLabel counts={totalCounts} />
+                    )}
                 </p>
                 {changesViewer !== null && (
                     <Button
@@ -392,7 +436,8 @@ export function ChangedFilesCard({
                 )}
             </div>
             <ul className="space-y-1.5">
-                {files.map((file) => {
+                {files.map((file, index) => {
+                    const counts = lineCounts[index];
                     const path = file.path.replace(WORKTREE_PREFIX, '');
                     const change = changes.get(file.path);
                     const status =
@@ -403,7 +448,7 @@ export function ChangedFilesCard({
                     return (
                         <li
                             key={file.path}
-                            className="min-w-0 overflow-hidden rounded-md border bg-background"
+                            className="min-w-0 overflow-hidden rounded-[0.75rem] border bg-background"
                         >
                             <button
                                 type="button"
@@ -419,6 +464,9 @@ export function ChangedFilesCard({
                                 <span className="min-w-0 flex-1 truncate font-mono text-xs">
                                     {path}
                                 </span>
+                                {counts !== null && (
+                                    <LineCountsLabel counts={counts} />
+                                )}
                                 <span className="shrink-0 text-xs text-muted-foreground">
                                     {t(status)} ·{' '}
                                     {reverted

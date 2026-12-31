@@ -29,7 +29,7 @@ export function CodeBlock({
     const canApply = apply !== null && diffRows === null && isFilePath(title);
 
     return (
-        <div className="my-3 overflow-hidden rounded-lg border border-border">
+        <div className="my-3 overflow-hidden rounded-[0.75rem] border border-border">
             <div className="flex items-center justify-between gap-2 border-b border-border bg-muted/60 px-3 py-1 text-xs text-muted-foreground">
                 {/* * Long paths keep their end visible: the start is cut (rtl + bdi, as in the file viewer bar). */}
                 <span className="min-w-0 truncate" dir="rtl" title={title}>

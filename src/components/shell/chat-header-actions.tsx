@@ -1,4 +1,5 @@
 import { Code2 } from 'lucide-react';
+import { ChangesSummaryChip } from '@/components/shell/changes-summary-chip';
 import { ContextPanel } from '@/components/shell/context-panel';
 import type { ContextUsage } from '@/components/shell/context-panel';
 import { Button } from '@/components/ui/button';
@@ -9,14 +10,21 @@ export function ChatHeaderActions({
     railOpen,
     onToggleRail,
     contextUsage,
+    root,
+    onOpenChanges,
 }: {
     onOpenInVscode: () => void;
     railOpen?: boolean;
     onToggleRail?: () => void;
     contextUsage?: ContextUsage | null;
+    root?: string;
+    onOpenChanges?: () => void;
 }) {
     return (
         <div className="flex items-center gap-0.5 pl-1">
+            {root !== undefined && (
+                <ChangesSummaryChip root={root} onOpenChanges={onOpenChanges} />
+            )}
             {onToggleRail !== undefined && (
                 <ContextPanel
                     usage={contextUsage ?? null}

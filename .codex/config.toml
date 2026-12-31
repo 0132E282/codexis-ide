@@ -11,5 +11,23 @@ args = [
     'exec npx @playwright/mcp@latest --output-dir "$HOME/Library/Application Support/ai.geteasy.rynox-ide/playwright-mcp/$(basename "$PWD")" --viewport-size 1440x900 --caps devtools',
 ]
 
+[mcp_servers.agent-desktop]
+command = "pnpm"
+args = [
+    "exec",
+    "agent-desktop",
+    "mcp",
+]
+
+[mcp_servers.lightpanda]
+command = "sh"
+args = [
+    "-c",
+    "exec node_modules/.pnpm/@lightpanda+browser-*-*/node_modules/@lightpanda/browser-*/lightpanda mcp",
+]
+
+[mcp_servers.lightpanda.env]
+LIGHTPANDA_DISABLE_TELEMETRY = "true"
+
 [features]
 multi_agent_v2 = true

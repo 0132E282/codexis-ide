@@ -56,12 +56,12 @@ export function FileBlock({
     const Icon = ICONS[file.type.icon];
 
     return (
-        <div className="@container my-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-border bg-muted/40 p-3">
+        <div className="@container my-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[0.75rem] border border-border bg-muted/40 p-3">
             {/* * Icon and name take the first line and may shrink; the buttons wrap under them when the chat is narrow instead of squeezing the text. */}
             <span className="flex min-w-0 flex-1 basis-40 items-center gap-3">
                 <span
                     aria-hidden="true"
-                    className="flex size-10 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground"
+                    className="flex size-10 shrink-0 items-center justify-center rounded-[0.75rem] bg-muted text-muted-foreground"
                 >
                     <Icon className="size-5" />
                 </span>

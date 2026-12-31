@@ -1,3 +1,6 @@
+#[macro_use]
+mod prompts;
+
 pub mod activity;
 pub mod agent;
 pub mod app_menu;

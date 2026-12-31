@@ -13,20 +13,20 @@ use std::io::Write;
 use std::path::Path;
 use std::process::Stdio;
 
-/// The system prompt of the chat (`prompts/chat/role.md` and `choices.md`).
+/// The system prompt of the chat (`.agents/prompts/chat/role.md` and `choices.md`).
 const CHAT_ROLE: &str = concat!(
-    include_str!("../../../prompts/chat/role.md"),
+    chat_prompt!("role.md"),
     "
 
 ",
-    include_str!("../../../prompts/chat/choices.md")
+    chat_prompt!("choices.md")
 );
 
-/// What plan mode adds to the chat prompt (`prompts/chat/plan.md`): once the plan is approved, each task goes to a sub-agent and its status is kept up to date.
-const PLAN_ROLE: &str = include_str!("../../../prompts/chat/plan.md");
+/// What plan mode adds to the chat prompt (`.agents/prompts/chat/plan.md`): once the plan is approved, each task goes to a sub-agent and its status is kept up to date.
+const PLAN_ROLE: &str = chat_prompt!("plan.md");
 
-/// What the chat prompt gets when some saved projects are closed (`prompts/chat/selected-projects.md`): the CLI stays in the selected projects.
-const SELECTED_PROJECTS_ROLE: &str = include_str!("../../../prompts/chat/selected-projects.md");
+/// What the chat prompt gets when some saved projects are closed (`.agents/prompts/chat/selected-projects.md`): the CLI stays in the selected projects.
+const SELECTED_PROJECTS_ROLE: &str = chat_prompt!("selected-projects.md");
 
 /// The `--settings` JSON that always denies reading and editing secret files (`.env`, keys, credentials) in any folder, and `dirs`: each absolute folder gets a `Read` and an `Edit` rule, where `//` marks an absolute path.
 fn deny_settings(dirs: &[String]) -> String {

@@ -56,7 +56,7 @@ export function ProjectStatus({
                     <button
                         type="button"
                         onClick={onOpenChanges}
-                        className="flex h-6 items-center gap-1 rounded-sm px-1 hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                        className="flex h-6 items-center gap-1 rounded-[0.25rem] px-1 hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     >
                         {summary}
                     </button>

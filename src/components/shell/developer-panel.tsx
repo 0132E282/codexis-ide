@@ -1,4 +1,5 @@
 import { Globe, Plug, X } from 'lucide-react';
+import { Collapsible } from 'radix-ui';
 import type { ReactNode } from 'react';
 import { ChatStartUsage } from '@/components/shell/chat/chat-start-usage';
 import {
@@ -92,7 +93,7 @@ function ProjectSections({
                                             ? onOpenChanges()
                                             : onOpenFile(file.path)
                                     }
-                                    className="flex h-7 w-full min-w-0 items-center gap-2 rounded-sm px-1 text-left text-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                    className="flex h-7 w-full min-w-0 items-center gap-2 rounded-[0.75rem] px-1 text-left text-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                                 >
                                     <span
                                         className={`w-3 shrink-0 font-mono ${STATUS_COLOR[file.status]}`}
@@ -149,6 +150,7 @@ function ProjectSections({
 }
 
 export function DeveloperPanel({
+    isVisible,
     project,
     cli,
     onClose,
@@ -156,6 +158,7 @@ export function DeveloperPanel({
     onOpenConnections,
     ...actions
 }: ProjectActions & {
+    isVisible: boolean;
     project: { root: string; name: string } | null;
     cli: AgentCli;
     onClose: () => void;
@@ -184,56 +187,64 @@ export function DeveloperPanel({
     );
 
     return (
-        <aside
-            data-testid="developer-panel"
-            aria-label={t('developer.title')}
-            style={{ width }}
-            className="flex max-w-[70%] shrink-0 border-l border-border max-[900px]:absolute max-[900px]:inset-y-0 max-[900px]:right-0 max-[900px]:z-30 max-[900px]:bg-background"
-        >
-            <div
-                {...handleProps}
-                aria-label={t('developer.resize')}
-                className="w-1.5 shrink-0 cursor-col-resize touch-none hover:bg-primary/40 focus-visible:bg-primary/60 focus-visible:outline-none data-[dragging=true]:bg-primary/60"
-            />
-            <div className="flex min-w-0 flex-1 flex-col">
-                <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border pr-2 pl-1.5">
-                    <h2 className="truncate text-sm font-medium">
-                        {t('developer.title')}
-                    </h2>
-                    <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        title={t('developer.close')}
-                        aria-label={t('developer.close')}
-                        onClick={onClose}
-                        className="shrink-0 text-muted-foreground"
-                    >
-                        <X aria-hidden="true" className="size-4" />
-                    </Button>
-                </div>
-                <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto py-3 pr-3 pl-1.5">
-                    {project === null ? (
-                        <>
-                            <p className="text-xs text-muted-foreground">
-                                {t('developer.no_project')}
-                            </p>
-                            <Section title={t('developer.tools')}>
-                                {tools}
-                            </Section>
-                        </>
-                    ) : (
-                        <ProjectSections
-                            key={project.root}
-                            root={project.root}
-                            name={project.name}
-                            cli={cli}
-                            tools={tools}
-                            {...actions}
-                        />
-                    )}
-                </div>
-            </div>
-        </aside>
+        <Collapsible.Root open={isVisible} asChild>
+            <aside
+                inert={!isVisible}
+                data-testid="developer-panel"
+                aria-label={t('developer.title')}
+                style={{
+                    width,
+                    marginRight: isVisible ? 0 : `max(-${width}px, -70%)`,
+                }}
+                className="invisible max-w-[70%] shrink-0 transition-[margin-right,translate,visibility] duration-200 ease-out motion-reduce:transition-none data-[state=open]:visible max-[900px]:absolute max-[900px]:inset-y-0 max-[900px]:right-0 max-[900px]:z-30 max-[900px]:mr-0! max-[900px]:bg-background max-[900px]:data-[state=closed]:translate-x-full"
+            >
+                <Collapsible.Content className="flex h-full border-l border-border motion-safe:data-[state=closed]:animate-out motion-safe:data-[state=closed]:duration-200 motion-safe:data-[state=closed]:fade-out-0">
+                    <div
+                        {...handleProps}
+                        aria-label={t('developer.resize')}
+                        className="w-1.5 shrink-0 cursor-col-resize touch-none hover:bg-primary/40 focus-visible:bg-primary/60 focus-visible:outline-none data-[dragging=true]:bg-primary/60"
+                    />
+                    <div className="flex min-w-0 flex-1 flex-col">
+                        <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border pr-2 pl-1.5">
+                            <h2 className="truncate text-sm font-medium">
+                                {t('developer.title')}
+                            </h2>
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-sm"
+                                title={t('developer.close')}
+                                aria-label={t('developer.close')}
+                                onClick={onClose}
+                                className="shrink-0 text-muted-foreground"
+                            >
+                                <X aria-hidden="true" className="size-4" />
+                            </Button>
+                        </div>
+                        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto py-3 pr-3 pl-1.5">
+                            {project === null ? (
+                                <>
+                                    <p className="text-xs text-muted-foreground">
+                                        {t('developer.no_project')}
+                                    </p>
+                                    <Section title={t('developer.tools')}>
+                                        {tools}
+                                    </Section>
+                                </>
+                            ) : (
+                                <ProjectSections
+                                    key={project.root}
+                                    root={project.root}
+                                    name={project.name}
+                                    cli={cli}
+                                    tools={tools}
+                                    {...actions}
+                                />
+                            )}
+                        </div>
+                    </div>
+                </Collapsible.Content>
+            </aside>
+        </Collapsible.Root>
     );
 }

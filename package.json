@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "tauri dev --no-watch",
-    "start:watch": "tauri dev --additional-watch-folders ../prompts",
+    "start:watch": "tauri dev --additional-watch-folders ../.agents/prompts",
     "dev": "vite",
     "build": "vite build",
     "typecheck": "tsc --noEmit",

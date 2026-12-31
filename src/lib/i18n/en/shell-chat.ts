@@ -78,6 +78,8 @@ export const shellChatEnglish: Record<string, string> = {
     'background_tasks.done': 'Done',
     'background_tasks.running': 'running',
     'chat_panel.waiting_title': 'Waiting to be handled ({count})',
+    'chat_panel.waiting_remove': 'Remove from queue',
+    'chat_panel.waiting_restore': 'Move back to input',
     'chat_panel.starter_review_changes': 'Review my uncommitted changes',
     'chat_panel.starter_explain': 'Explain the code structure of {project}',
     'chat_panel.starter_checks': 'Run build, lint and tests, then fix errors',

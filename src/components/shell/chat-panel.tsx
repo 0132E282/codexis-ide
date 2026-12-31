@@ -483,6 +483,7 @@ export function ChatPanel({
 
     const {
         waiting,
+        removeWaiting,
         choose,
         sendFromComposer,
         sendPrompt,
@@ -687,9 +688,27 @@ export function ChatPanel({
     });
 
     const waitingPrompts = useMemo(
-        () => waiting.map((item) => item.prompt),
+        () =>
+            waiting.map((item) => ({
+                id: item.id,
+                prompt: item.prompt,
+                locked: item.steeredTo !== undefined,
+            })),
         [waiting],
     );
+    const restoreWaiting = useStableCallback((id: string) => {
+        const removed = removeWaiting(id);
+        if (removed === undefined) {
+            return;
+        }
+        setText((current) =>
+            current.trim() === ''
+                ? removed.prompt
+                : `${current}\n\n${removed.prompt}`,
+        );
+        setFocusRequest((request) => request + 1);
+    });
+
     const isNewEmptyChat =
         turns.length === 0 &&
         viewSubagent === null &&
@@ -850,11 +869,7 @@ export function ChatPanel({
             worktree,
         ],
     );
-    const hasAgents = turns.some((turn) =>
-        turn.steps?.some(
-            (step) => step.kind === 'tool' && step.agent !== undefined,
-        ),
-    );
+    const hasAgents = runningSubagentCount > 0;
     const composer = (
         <>
             {!voice.isActive && reply?.key === selectionKey && (
@@ -1029,6 +1044,8 @@ export function ChatPanel({
                             onPermission={answerPermission}
                             projectName={projectName}
                             waiting={waitingPrompts}
+                            onRemoveWaiting={removeWaiting}
+                            onRestoreWaiting={restoreWaiting}
                             runningSubagentCount={runningSubagentCount}
                         />
                     )}

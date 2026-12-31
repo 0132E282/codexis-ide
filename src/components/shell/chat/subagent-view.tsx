@@ -41,7 +41,7 @@ export function SubagentView({
                 {backLabel}
             </button>
             {call?.kind === 'tool' && (
-                <div className="rounded-lg border bg-card px-3 py-2">
+                <div className="rounded-[0.75rem] border bg-card px-3 py-2">
                     <p className="font-semibold">
                         {call.name}{' '}
                         <span className="font-normal text-muted-foreground">

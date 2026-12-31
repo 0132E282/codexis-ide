@@ -29,11 +29,16 @@ import type {
 } from '@/lib/ide';
 import type { ToolEntry } from '@/lib/ide-tools';
 import { t } from '@/lib/i18n';
+import { isImeEvent } from '@/lib/ime-event';
 import { cn } from '@/lib/utils';
 import {
     CHAT_PASTE_FILE_THRESHOLD,
     CHAT_PROMPT_MAX_LENGTH,
 } from '@/lib/limits';
+
+const TEXTAREA_BOX =
+    'whitespace-pre-wrap break-words px-1 py-1.5 text-sm leading-5 [overflow-wrap:anywhere]';
+const COMMAND_PATTERN = /^\/[\w:-]+/;
 
 export { MODES, pastedPaths };
 export type { Attachment };
@@ -136,6 +141,7 @@ export const Composer = memo(function Composer({
         onChange(completed(entry));
         setActiveSuggestion(0);
     };
+    const overlay = useRef<HTMLDivElement>(null);
     const input = useRef<HTMLTextAreaElement>(null);
     const previousFocusRequest = useRef(focusRequest ?? 0);
 
@@ -147,6 +153,12 @@ export const Composer = memo(function Composer({
             input.current?.focus();
         }
     }, [focusRequest]);
+
+    const shownValue =
+        voice.interim === ''
+            ? value
+            : `${value}${value === '' || /\s$/.test(value) ? '' : ' '}${voice.interim}`;
+    const command = COMMAND_PATTERN.exec(shownValue)?.[0] ?? null;
 
     return (
         <form
@@ -233,110 +245,141 @@ export const Composer = memo(function Composer({
                         onPick={pick}
                     />
                 )}
-                <textarea
-                    ref={input}
-                    value={
-                        voice.interim === ''
-                            ? value
-                            : `${value}${value === '' || /\s$/.test(value) ? '' : ' '}${voice.interim}`
-                    }
-                    maxLength={CHAT_PROMPT_MAX_LENGTH}
-                    onChange={(event) => {
-                        onChange(event.target.value);
-                        setActiveSuggestion(0);
-                        setDismissed(false);
-                    }}
-                    onPaste={(event) => {
-                        const { clipboardData } = event;
-                        const files = pastedFiles(clipboardData);
-                        const pastedText = clipboardData.getData('text/plain');
-                        const paths = pastedPaths(pastedText);
-                        const reference = referenceForPaste(pastedText);
+                <div className="relative">
+                    {command !== null && (
+                        <div
+                            ref={overlay}
+                            aria-hidden="true"
+                            className={cn(
+                                TEXTAREA_BOX,
+                                'absolute inset-0 overflow-hidden',
+                            )}
+                        >
+                            <span className="text-primary">{command}</span>
+                            {shownValue.slice(command.length)}
+                        </div>
+                    )}
+                    <textarea
+                        ref={input}
+                        value={shownValue}
+                        onScroll={(event) => {
+                            if (overlay.current !== null) {
+                                overlay.current.scrollTop =
+                                    event.currentTarget.scrollTop;
+                            }
+                        }}
+                        maxLength={CHAT_PROMPT_MAX_LENGTH}
+                        onChange={(event) => {
+                            onChange(event.target.value);
+                            setActiveSuggestion(0);
+                            setDismissed(false);
+                        }}
+                        onPaste={(event) => {
+                            const { clipboardData } = event;
+                            const files = pastedFiles(clipboardData);
+                            const pastedText =
+                                clipboardData.getData('text/plain');
+                            const paths = pastedPaths(pastedText);
+                            const reference = referenceForPaste(pastedText);
 
-                        if (files.length > 0) {
-                            event.preventDefault();
-                            onPasteFiles(files);
-                        } else if (reference !== null) {
-                            event.preventDefault();
-                            onPasteReference(reference);
-                        } else if (paths.length > 0) {
-                            event.preventDefault();
-                            onPastePaths(paths);
-                        } else if (
-                            pastedText.length > CHAT_PASTE_FILE_THRESHOLD
-                        ) {
-                            event.preventDefault();
-                            onPasteFiles([
-                                new File([pastedText], 'pasted-text.txt', {
-                                    type: 'text/plain',
-                                }),
-                            ]);
-                        }
-                    }}
-                    onKeyDown={(event) => {
-                        if (
-                            busy &&
-                            event.ctrlKey &&
-                            event.key.toLowerCase() === 'c' &&
-                            event.currentTarget.selectionStart ===
-                                event.currentTarget.selectionEnd
-                        ) {
-                            event.preventDefault();
-                            onStop();
-
-                            return;
-                        }
-
-                        if (menuOpen) {
-                            if (event.key === 'ArrowDown') {
+                            if (files.length > 0) {
                                 event.preventDefault();
-                                setActiveSuggestion(
-                                    (activeSuggestion + 1) % suggestions.length,
-                                );
-
-                                return;
-                            }
-
-                            if (event.key === 'ArrowUp') {
+                                onPasteFiles(files);
+                            } else if (reference !== null) {
                                 event.preventDefault();
-                                setActiveSuggestion(
-                                    (activeSuggestion +
-                                        suggestions.length -
-                                        1) %
-                                        suggestions.length,
-                                );
-
-                                return;
-                            }
-
-                            if (event.key === 'Enter' || event.key === 'Tab') {
+                                onPasteReference(reference);
+                            } else if (paths.length > 0) {
                                 event.preventDefault();
-                                pick(suggestions[activeSuggestion]);
+                                onPastePaths(paths);
+                            } else if (
+                                pastedText.length > CHAT_PASTE_FILE_THRESHOLD
+                            ) {
+                                event.preventDefault();
+                                onPasteFiles([
+                                    new File([pastedText], 'pasted-text.txt', {
+                                        type: 'text/plain',
+                                    }),
+                                ]);
+                            }
+                        }}
+                        onKeyDown={(event) => {
+                            if (isImeEvent(event)) {
+                                return;
+                            }
+
+                            if (
+                                busy &&
+                                event.ctrlKey &&
+                                event.key.toLowerCase() === 'c' &&
+                                event.currentTarget.selectionStart ===
+                                    event.currentTarget.selectionEnd
+                            ) {
+                                event.preventDefault();
+                                onStop();
 
                                 return;
                             }
 
-                            if (event.key === 'Escape') {
-                                setDismissed(true);
+                            if (menuOpen) {
+                                if (event.key === 'ArrowDown') {
+                                    event.preventDefault();
+                                    setActiveSuggestion(
+                                        (activeSuggestion + 1) %
+                                            suggestions.length,
+                                    );
 
-                                return;
+                                    return;
+                                }
+
+                                if (event.key === 'ArrowUp') {
+                                    event.preventDefault();
+                                    setActiveSuggestion(
+                                        (activeSuggestion +
+                                            suggestions.length -
+                                            1) %
+                                            suggestions.length,
+                                    );
+
+                                    return;
+                                }
+
+                                if (
+                                    event.key === 'Enter' ||
+                                    event.key === 'Tab'
+                                ) {
+                                    event.preventDefault();
+                                    pick(suggestions[activeSuggestion]);
+
+                                    return;
+                                }
+
+                                if (event.key === 'Escape') {
+                                    setDismissed(true);
+
+                                    return;
+                                }
                             }
-                        }
 
-                        if (event.key === 'Enter' && !event.shiftKey) {
-                            event.preventDefault();
-                            event.currentTarget.form?.requestSubmit();
+                            if (event.key === 'Enter' && !event.shiftKey) {
+                                event.preventDefault();
+                                event.currentTarget.form?.requestSubmit();
+                            }
+                        }}
+                        rows={2}
+                        aria-label={t('composer.message')}
+                        placeholder={
+                            voice.listening
+                                ? t('voice_transcript.speak')
+                                : t('composer.message_the_ai_assistant')
                         }
-                    }}
-                    rows={2}
-                    aria-label={t('composer.message')}
-                    placeholder={
-                        voice.listening
-                            ? t('voice_transcript.speak')
-                            : t('composer.message_the_ai_assistant')
-                    }
-                    className="block w-full resize-none bg-transparent px-1 py-1.5 text-sm outline-none placeholder:text-muted-foreground"
-                />
+                        className={cn(
+                            TEXTAREA_BOX,
+                            'relative block w-full resize-none bg-transparent outline-none placeholder:text-muted-foreground',
+                            command !== null &&
+                                'text-transparent caret-foreground selection:bg-primary/20',
+                        )}
+                    />
+                </div>
                 <div
                     data-focus-input
                     className="@container mt-2 flex items-center gap-1"

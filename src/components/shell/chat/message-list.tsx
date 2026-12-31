@@ -22,7 +22,9 @@ export const MessageList = forwardRef<
             allow: boolean,
         ) => void;
         projectName: string;
-        waiting?: string[];
+        waiting?: { id: string; prompt: string; locked: boolean }[];
+        onRemoveWaiting?: (id: string) => void;
+        onRestoreWaiting?: (id: string) => void;
         runningSubagentCount?: number;
     }
 >(function MessageList(
@@ -37,6 +39,8 @@ export const MessageList = forwardRef<
         onPermission,
         projectName,
         waiting = [],
+        onRemoveWaiting,
+        onRestoreWaiting,
         runningSubagentCount = 0,
     },
     bottom,
@@ -79,10 +83,12 @@ export const MessageList = forwardRef<
                                             ? waiting
                                             : undefined
                                     }
+                                    onRemoveWaiting={onRemoveWaiting}
+                                    onRestoreWaiting={onRestoreWaiting}
                                     followUp={
                                         turns[index + 1]?.prompt ??
                                         (index === turns.length - 1
-                                            ? (waiting[0] ?? null)
+                                            ? (waiting[0]?.prompt ?? null)
                                             : null)
                                     }
                                     onChoose={onChoose}

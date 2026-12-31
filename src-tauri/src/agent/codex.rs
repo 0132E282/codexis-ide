@@ -6,9 +6,9 @@ use crate::connections::McpEndpoint;
 use crate::context::ContextUsage;
 
 const CODEX_CHAT_PROMPT: &str = concat!(
-    include_str!("../../../prompts/chat/role.md"),
+    chat_prompt!("role.md"),
     "\n\n",
-    include_str!("../../../prompts/chat/choices.md")
+    chat_prompt!("choices.md")
 );
 
 const CODEX_AGENT_TEAM_INSTRUCTIONS: &str = concat!(

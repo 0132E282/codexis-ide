@@ -76,6 +76,8 @@ export const shellChatVietnamese: Record<string, string> = {
     'background_tasks.done': 'Đã xong',
     'background_tasks.running': 'đang chạy',
     'chat_panel.waiting_title': 'Đang chờ xử lý ({count})',
+    'chat_panel.waiting_remove': 'Xóa khỏi hàng chờ',
+    'chat_panel.waiting_restore': 'Đưa lại vào ô nhập',
     'chat_panel.starter_review_changes': 'Review các thay đổi chưa commit',
     'chat_panel.starter_explain': 'Giải thích cấu trúc mã của {project}',
     'chat_panel.starter_checks': 'Chạy build, lint, test và sửa lỗi',

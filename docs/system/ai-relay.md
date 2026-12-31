@@ -1,6 +1,6 @@
 # Thiết kế: chuyển lượt giữa các AI (AI relay)
 
-Trạng thái: **đã triển khai (2026-11-07)**, chưa kiểm trên app thật với CLI thật (xem mục 6). Căn cứ mã `[đã kiểm]`: `src-tauri/src/relay.rs`, `commands/agent.rs`, `agent.rs` (`Event::Speaker`), `validation.rs` (`relay_message`), `prompts/chat/role.md`, `prompts/chat/relay-hop.md`, `use-agent-turns.ts`, `turn-steps.tsx`.
+Trạng thái: **đã triển khai (2026-11-07)**, chưa kiểm trên app thật với CLI thật (xem mục 6). Căn cứ mã `[đã kiểm]`: `src-tauri/src/relay.rs`, `commands/agent.rs`, `agent.rs` (`Event::Speaker`), `validation.rs` (`relay_message`), `.agents/prompts/chat/role.md`, `.agents/prompts/chat/relay-hop.md`, `use-agent-turns.ts`, `turn-steps.tsx`.
 
 ## 1. Là gì, để làm gì
 
@@ -19,7 +19,7 @@ Xem giúp hàm parse trong src/x.rs có chặn được đầu vào rỗng khôn
 ````
 
 - Chỉ khối **đầu tiên** và **đã đóng** của câu trả lời được tính; khối không đóng, hay chữ `relay:` giữa câu, không phải địa chỉ.
-- Quy ước được dạy cho Claude qua `prompts/chat/role.md` (system prompt). Codex không có system prompt trong app này, nên nó biết quy ước nhờ phần hướng dẫn trong mỗi tin hop (`prompts/chat/relay-hop.md`): Codex chỉ tự nhờ AI khác được khi đã ở trong một relay. Claude bắt đầu relay được ngay từ lượt đầu.
+- Quy ước được dạy cho Claude qua `.agents/prompts/chat/role.md` (system prompt). Codex không có system prompt trong app này, nên nó biết quy ước nhờ phần hướng dẫn trong mỗi tin hop (`.agents/prompts/chat/relay-hop.md`): Codex chỉ tự nhờ AI khác được khi đã ở trong một relay. Claude bắt đầu relay được ngay từ lượt đầu.
 - Gemini chưa phải CLI chat của app (`CliKind::AGENTS` chỉ có claude, codex): tên khác bị từ chối (`relay.unknown_target`). Khi thêm một CLI vào `AGENTS`, parser nhận luôn.
 
 ## 3. Luồng

@@ -37,8 +37,12 @@ export function turnStartedAt(id: string): number | null {
     return Number.isSafeInteger(timestamp) && timestamp > 0 ? timestamp : null;
 }
 
-const LIMIT_PATTERN =
-    /hit your .*limit|usage limit|limit reached|rate limit|hết hạn mức/i;
+export const CREDIT_LIMIT_PATTERN =
+    'out of credits|insufficient credits|add credits';
+const LIMIT_PATTERN = new RegExp(
+    `hit your .*limit|usage limit|limit reached|rate limit|${CREDIT_LIMIT_PATTERN}|hết hạn mức`,
+    'i',
+);
 const MAX_LIMIT_ANSWER_CHARACTERS = 200;
 
 export function isLimitError(text: string): boolean {

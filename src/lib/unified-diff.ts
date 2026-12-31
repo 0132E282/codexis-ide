@@ -160,3 +160,32 @@ export function unifiedDiff(before: string, after: string): DiffRow[] {
 
     return rows;
 }
+
+export function countDiffLines(before: string, after: string) {
+    let added = 0;
+    let removed = 0;
+
+    for (const row of unifiedDiff(before, after)) {
+        if (row.kind === '+') {
+            added += 1;
+        } else if (row.kind === '-') {
+            removed += 1;
+        }
+    }
+
+    return { added, removed };
+}
+
+export function sumLineCounts(
+    items: { added: number | null; removed: number | null }[],
+) {
+    let added = 0;
+    let removed = 0;
+
+    for (const item of items) {
+        added += item.added ?? 0;
+        removed += item.removed ?? 0;
+    }
+
+    return { added, removed };
+}

@@ -686,6 +686,14 @@ export function ChatGrid({
                                                             member.workspace,
                                                         )
                                                     }
+                                                    root={member.workspace}
+                                                    onOpenChanges={
+                                                        codeDetachedRoots.includes(
+                                                            member.workspace,
+                                                        )
+                                                            ? undefined
+                                                            : onOpenChanges
+                                                    }
                                                     railOpen={
                                                         railConversation ===
                                                         member.conversation
