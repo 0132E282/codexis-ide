@@ -9,13 +9,13 @@ import {
     House,
     MessageSquare,
     Plus,
+    Settings,
     Sparkles,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { AccountMenu } from '@/components/shell/sidebar-footer';
 import { LimitRingButton } from '@/components/shell/limit-ring-button';
 import { AvailableCliContext } from '@/hooks/use-available-cli';
-import { limitWindows } from '@/lib/limit-usage';
 import { useRunningRoots } from '@/components/shell/chat/use-chat-session';
 import type { SettingsTab } from '@/components/shell/settings-dialog';
 import type { ChatConversation, Project } from '@/lib/ide';
@@ -36,8 +36,10 @@ export function AppRail({
     isProjectsOpen,
     isGitOpen,
     isUsageOpen,
+    isSettingsOpen,
     isCompactWindow,
     github,
+    onGithubChanged,
     onOpenProjects,
     onOpenGit,
     onOpenSettings,
@@ -47,8 +49,10 @@ export function AppRail({
     isProjectsOpen: boolean;
     isGitOpen: boolean;
     isUsageOpen: boolean;
+    isSettingsOpen: boolean;
     isCompactWindow: boolean;
     github: AuthStatus | undefined;
+    onGithubChanged: () => void;
     onOpenProjects: () => void;
     onOpenGit: () => void;
     onOpenSettings: (tab: SettingsTab) => void;
@@ -103,29 +107,37 @@ export function AppRail({
                 >
                     <ChartColumn aria-hidden="true" />
                 </Button>
+                <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label={t('sidebar.app_settings')}
+                    aria-current={isSettingsOpen ? 'page' : undefined}
+                    title={t('sidebar.app_settings')}
+                    onClick={() => onOpenSettings('chat')}
+                    className={getRailButtonClass(isSettingsOpen)}
+                >
+                    <Settings aria-hidden="true" />
+                </Button>
             </div>
-            <div className="mt-auto flex flex-col items-center gap-1 pb-2">
+            <div className="mt-auto flex flex-col items-center gap-1.5 pb-2">
                 {available?.showQuotaRings &&
                     (['claude', 'codex', 'antigravity'] as const).map(
-                        (cli) => {
-                        if (!available[cli]) return null;
-                        const limits = available.limits[cli];
-                        const { session, week } = limitWindows(limits);
-                        if (!session && !week) return null;
-                        return (
-                            <LimitRingButton
-                                key={cli}
-                                cli={cli}
-                                limits={limits}
-                                onClick={onOpenUsage}
-                            />
-                        );
-                    })}
+                        (cli) =>
+                            available[cli] && (
+                                <LimitRingButton
+                                    key={cli}
+                                    cli={cli}
+                                    limits={available.limits[cli]}
+                                    onClick={onOpenUsage}
+                                />
+                            ),
+                    )}
             </div>
-            <div className="flex w-full justify-center border-t border-sidebar-border pt-2">
+            <div className="flex w-8 justify-center border-t border-sidebar-border pt-2">
                 <AccountMenu
                     github={github}
-                    onOpenSettings={onOpenSettings}
+                    onGithubChanged={onGithubChanged}
                     showAvatar
                 />
             </div>

@@ -60,6 +60,8 @@ export const shellChatEnglish: Record<string, string> = {
     'inert_button.not_available_in_the':
         'Not available in the IDE: no AI assistant yet.',
     'limit_usage.session': 'Session',
+    'limit_usage.month': 'Month',
+    'limit_usage.month_model': 'Month ({model})',
     'limit_usage.week': 'Week',
     'limit_usage.week_model': 'Week ({model})',
     'limit_usage.near_limit': 'Almost out, resets at {time}',
@@ -80,6 +82,19 @@ export const shellChatEnglish: Record<string, string> = {
     'chat_panel.waiting_title': 'Waiting to be handled ({count})',
     'chat_panel.waiting_remove': 'Remove from queue',
     'chat_panel.waiting_restore': 'Move back to input',
+    'chat_panel.suggestion_try': 'Try',
+    'chat_panel.suggestion_previous': 'Previous suggestion',
+    'chat_panel.suggestion_next': 'Next suggestion',
+    'chat_panel.suggestion_review': 'Review changes',
+    'chat_panel.suggestion_review_hint': 'Find issues in uncommitted changes.',
+    'chat_panel.suggestion_explain': 'Explore the codebase',
+    'chat_panel.suggestion_explain_hint': 'Learn how {project} is organized.',
+    'chat_panel.suggestion_checks': 'Check the project',
+    'chat_panel.suggestion_checks_hint':
+        'Run build, lint and tests to fix errors.',
+    'chat_panel.suggestion_instructions': 'Guide your agent',
+    'chat_panel.suggestion_instructions_hint':
+        'Improve instructions for your AI assistant.',
     'chat_panel.starter_review_changes': 'Review my uncommitted changes',
     'chat_panel.starter_explain': 'Explain the code structure of {project}',
     'chat_panel.starter_checks': 'Run build, lint and tests, then fix errors',

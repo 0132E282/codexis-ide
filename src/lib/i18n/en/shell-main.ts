@@ -297,14 +297,16 @@ export const shellMainEnglish: Record<string, string> = {
     'storage.cleaned': 'Deleted {count} items.',
     'storage_section.save_plans': 'Save plans to the project',
     'storage_section.save_plans_hint':
-        'When on, the plan of the AI is also saved as a file in the project folder.',
-    'storage_section.plans_dir': 'Plan folder (inside the project)',
-    'storage_section.warnings': 'Data size warnings',
+        'Save an extra copy of each AI plan as a file in the project.',
+    'storage_section.plans_dir': 'Path relative to the project',
+    'storage_section.open_folder': 'Open folder',
+    'storage_section.no_project': 'Select a project to open its plans folder.',
+    'storage_section.warnings': 'Storage warnings',
     'storage_section.warnings_hint':
-        'Reminds you to clean logs, pictures and plans when they take too much space.',
-    'storage_section.multiplier': 'Threshold factor',
+        'Get a reminder to clean up logs, images and plans when they exceed the threshold.',
+    'storage_section.multiplier': 'Warning multiplier',
     'storage_section.multiplier_hint':
-        'Above 1 warns later, below 1 warns earlier.',
+        '1× uses the default threshold. Choose 2× to double it.',
     'activity.file_event_log_failed': 'Could not log the edit of {path}.',
     'activity.plan_saved': 'Plan saved to the project: {path}',
     'activity.plan_save_failed':
@@ -347,6 +349,9 @@ export const shellMainEnglish: Record<string, string> = {
     'manage_accounts_page.in_use': 'In use',
     'manage_accounts_page.item': 'Item',
     'manage_accounts_page.limit_reached': 'Limit reached',
+    'manage_accounts_page.choose_google':
+        'Choose a different Google account in your browser, then paste the authorization code into Codexis.',
+    'manage_accounts_page.duplicate_google': 'Duplicate Google account',
     'manage_accounts_page.open_the_name_sign':
         'Open the {name} sign-in page in the browser. Once signed in, Codexis reads the account details automatically.',
     'manage_accounts_page.reconnect': 'Reconnect',
@@ -454,9 +459,11 @@ export const shellMainEnglish: Record<string, string> = {
     'sidebar.app_settings': 'App settings',
     'sidebar.sign_in_with_github': 'Sign in with GitHub',
     'sidebar.switch_account': 'Sign in with another account',
+    'sidebar.set_default_cli': 'Set default',
+    'sidebar.default_cli_saved': '{provider} is now the default for new chats',
+    'sidebar.open_statistics': 'AI statistics',
     'sidebar.statistics': 'Statistics',
     'sidebar.limit_window': '{limit} {percent}%',
-    'sidebar.limit_window_missing': '{limit}: no data',
     'sidebar.limit_loading': '{provider}: reading usage limit',
     'sidebar.limit_unavailable': '{provider}: usage limit unavailable',
     'sidebar_toggle.collapse_sidebar': 'Collapse sidebar',
@@ -503,7 +510,8 @@ export const shellMainEnglish: Record<string, string> = {
     'usage_limits.refresh': 'Read the limits again',
     'usage_limits.add_account': 'Add account',
     'usage_limits.add_account_for': 'Add {name} account',
-    'usage_limits.no_accounts': 'No Claude Code or Codex account is signed in.',
+    'usage_limits.no_accounts':
+        'No Claude Code, Codex or Antigravity account is signed in.',
     'usage_limits.account_actions': 'Account actions',
     'usage_limits.use_for_new_agents': 'Use for new agents',
     'usage_limits.manage_accounts': 'Manage accounts',

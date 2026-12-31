@@ -247,13 +247,13 @@ export function ProjectRow({
                             disabled={busy}
                             aria-label={settingsSummary}
                             title={settingsSummary}
-                            className={`ml-1 gap-1.5 text-muted-foreground ${display === 'settings' ? 'max-w-32 min-w-0 gap-1 px-1 text-xs' : 'shrink-0'}`}
+                            className={`ml-1 gap-1.5 text-muted-foreground ${display === 'settings' ? 'max-w-full min-w-0 gap-1 px-1 text-xs' : 'shrink-0'}`}
                         >
                             <Settings2 aria-hidden="true" />
                             <span
                                 className={
                                     display === 'settings'
-                                        ? 'max-w-24 truncate'
+                                        ? 'truncate'
                                         : compact
                                           ? 'hidden @[22rem]:inline'
                                           : undefined

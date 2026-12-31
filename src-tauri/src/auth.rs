@@ -17,7 +17,7 @@ pub use antigravity::AntigravityAuth;
 pub use claude::{ClaudeAuth, LimitUsage};
 pub use codex::CodexAuth;
 pub use gemini::GeminiAuth;
-pub use github::{GithubAuth, GithubProfile};
+pub use github::{GithubAccount, GithubAuth, GithubProfile};
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]

@@ -15,10 +15,12 @@ import { isImeEvent } from '@/lib/ime-event';
 
 export function LoginCodeDialog({
     url,
+    hint,
     onSubmit,
     onCancel,
 }: {
     url: string;
+    hint?: string;
     onSubmit: (code: string) => Promise<void>;
     onCancel: () => void;
 }) {
@@ -47,6 +49,9 @@ export function LoginCodeDialog({
                         {t('login_code_dialog.description')}
                     </DialogDescription>
                 </DialogHeader>
+                {hint && (
+                    <p className="text-sm text-muted-foreground">{hint}</p>
+                )}
                 <a
                     href={url}
                     target="_blank"

@@ -13,9 +13,14 @@ import type { ComponentType } from 'react';
 import { Button } from '@/components/ui/button';
 import { RowActionsMenu } from '@/components/tables/row-actions-menu';
 import { readLimits, type LimitCli } from '@/hooks/use-active-limits';
-import { ClaudeIcon, CodexIcon } from '@/icons';
+import { AntigravityIcon, ClaudeIcon, CodexIcon } from '@/icons';
 import { errorText } from '@/lib/ide';
-import { ideAuth, type AuthStatus, type LimitUsage } from '@/lib/ide-auth';
+import {
+    ideAuth,
+    type AuthStatus,
+    type LimitUsage,
+    type QuotaRingCli,
+} from '@/lib/ide-auth';
 import { ideProfiles } from '@/lib/ide-profiles';
 import { CLI_PLANS } from '@/lib/ide-settings';
 import {
@@ -31,7 +36,7 @@ export type ChosenPlans = Record<LimitCli, string> | null;
 
 type QuotaAccount = {
     key: string;
-    cli: LimitCli;
+    cli: QuotaRingCli;
     profileId: number;
     login: string;
     reportedPlan: string | null;
@@ -44,14 +49,19 @@ type QuotaAccount = {
 const CLAUDE_USAGE_URL = 'https://claude.ai/settings/usage';
 
 const PROVIDERS: Record<
-    LimitCli,
+    QuotaRingCli,
     { label: string; Icon: ComponentType<{ className?: string }>; home: string }
 > = {
     claude: { label: 'Claude Code', Icon: ClaudeIcon, home: '~/.claude' },
     codex: { label: 'Codex', Icon: CodexIcon, home: '~/.codex' },
+    antigravity: {
+        label: 'Antigravity',
+        Icon: AntigravityIcon,
+        home: '~/.gemini/antigravity-cli',
+    },
 };
 
-const QUOTA_CLIS = ['claude', 'codex'] as const;
+const QUOTA_CLIS = ['claude', 'codex', 'antigravity'] as const;
 const DEFAULT_PROFILE = 0;
 const HIDE_EMAILS_KEY = 'codexis.usage.hide_emails';
 
@@ -82,6 +92,10 @@ function planBadge(account: QuotaAccount, plans: ChosenPlans): string | null {
         return account.reportedPlan.toUpperCase();
     }
 
+    if (account.cli === 'antigravity') {
+        return null;
+    }
+
     const chosen = plans?.[account.cli] ?? '';
 
     return (
@@ -91,13 +105,13 @@ function planBadge(account: QuotaAccount, plans: ChosenPlans): string | null {
 }
 
 const patchAccount = (
-    accounts: QuotaAccount[] | null,
+    accounts: QuotaAccount[],
     key: string,
     changes: Partial<QuotaAccount>,
 ) =>
-    accounts?.map((account) =>
+    accounts.map((account) =>
         account.key === key ? { ...account, ...changes } : account,
-    ) ?? null;
+    );
 
 const reportedPlanOf = (status: AuthStatus | null): string | null => {
     const label = translateError('auth.detail.plan');
@@ -267,8 +281,11 @@ function AccountCard({
                 </p>
             ) : (
                 <ul className="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)_3rem_auto] gap-x-3 gap-y-2">
-                    {limits.map((limit) => (
-                        <LimitRow key={limit.label} limit={limit} />
+                    {limits.map((limit, index) => (
+                        <LimitRow
+                            key={`${limit.label}:${index}`}
+                            limit={limit}
+                        />
                     ))}
                 </ul>
             )}
@@ -292,75 +309,88 @@ export function QuotaSection({
     onManage,
 }: {
     plans: ChosenPlans;
-    onManage: (cli: LimitCli) => void;
+    onManage: (cli: QuotaRingCli) => void;
 }) {
-    const [accounts, setAccounts] = useState<QuotaAccount[] | null>(null);
-    const [failure, setFailure] = useState<string | null>(null);
+    const [groups, setGroups] = useState<
+        Partial<Record<QuotaRingCli, QuotaAccount[]>>
+    >({});
+    const [failures, setFailures] = useState<
+        Partial<Record<QuotaRingCli, string | null>>
+    >({});
     const [isEmailHidden, setIsEmailHidden] = useState(readHideEmails);
     const [reload, setReload] = useState(0);
     const [actionFailure, setActionFailure] = useState<string | null>(null);
 
+    const patch = useCallback(
+        (account: QuotaAccount, changes: Partial<QuotaAccount>) => {
+            setGroups((current) => ({
+                ...current,
+                [account.cli]: patchAccount(
+                    current[account.cli] ?? [],
+                    account.key,
+                    changes,
+                ),
+            }));
+        },
+        [],
+    );
+
     useEffect(() => {
         let cancelled = false;
-        const isFresh = reload > 0;
-        const setLimitsOf = (key: string, limits: LimitUsage[] | null) =>
-            setAccounts((current) => patchAccount(current, key, { limits }));
+        for (const cli of QUOTA_CLIS) {
+            ideAuth
+                .accounts(cli, cli === 'antigravity')
+                .then((entries) => {
+                    if (cancelled) {
+                        return;
+                    }
 
-        ideProfiles
-            .list()
-            .then(async (profiles) => {
-                const candidates = profiles.filter(
-                    (profile) =>
-                        profile.cli === 'claude' || profile.cli === 'codex',
-                );
-                const entries = await Promise.all(
-                    candidates.map(async (profile) => ({
-                        profile,
-                        cli: profile.cli as LimitCli,
-                        status: await ideAuth
-                            .statusProfile(profile.cli as LimitCli, profile.id)
-                            .catch(() => null),
-                    })),
-                );
+                    const next = entries
+                        .filter(
+                            ({ status }) => status === null || status.loggedIn,
+                        )
+                        .map(({ profile, status, limits }): QuotaAccount => ({
+                            key: `${cli}:${profile.id}`,
+                            cli,
+                            profileId: profile.id,
+                            login: status?.account ?? profile.name,
+                            reportedPlan: reportedPlanOf(status),
+                            active: profile.active,
+                            limits: cli === 'antigravity' ? limits : undefined,
+                            isRefreshing: false,
+                            refreshFailure: null,
+                        }));
 
-                if (cancelled) {
-                    return;
-                }
+                    setFailures((current) => ({ ...current, [cli]: null }));
+                    setGroups((current) => ({ ...current, [cli]: next }));
 
-                const next = entries
-                    .filter(({ status }) => status === null || status.loggedIn)
-                    .map(({ profile, cli, status }): QuotaAccount => ({
-                        key: `${cli}:${profile.id}`,
-                        cli,
-                        profileId: profile.id,
-                        login: status?.account ?? profile.name,
-                        reportedPlan: reportedPlanOf(status),
-                        active: profile.active,
-                        limits: undefined,
-                        isRefreshing: false,
-                        refreshFailure: null,
-                    }));
+                    if (cli === 'antigravity') {
+                        return;
+                    }
 
-                setFailure(null);
-                setAccounts(next);
-
-                for (const account of next) {
-                    readLimits(account.cli, account.profileId, isFresh).then(
-                        (limits) =>
-                            !cancelled && setLimitsOf(account.key, limits),
-                        () => !cancelled && setLimitsOf(account.key, null),
-                    );
-                }
-            })
-            .catch(
-                (caught: unknown) =>
-                    !cancelled && setFailure(errorText(caught)),
-            );
+                    for (const account of next) {
+                        readLimits(cli, account.profileId, reload > 0).then(
+                            (limits) =>
+                                !cancelled && patch(account, { limits }),
+                            () =>
+                                !cancelled && patch(account, { limits: null }),
+                        );
+                    }
+                })
+                .catch((caught: unknown) => {
+                    if (!cancelled) {
+                        setFailures((current) => ({
+                            ...current,
+                            [cli]: errorText(caught),
+                        }));
+                    }
+                });
+        }
 
         return () => {
             cancelled = true;
         };
-    }, [reload]);
+    }, [reload, patch]);
 
     const toggleEmails = () =>
         setIsEmailHidden((current) => {
@@ -369,22 +399,32 @@ export function QuotaSection({
             return !current;
         });
 
-    const refreshAccount = useCallback((target: QuotaAccount) => {
-        const patch = (changes: Partial<QuotaAccount>) =>
-            setAccounts((current) =>
-                patchAccount(current, target.key, changes),
+    const refreshAccount = useCallback(
+        (target: QuotaAccount) => {
+            patch(target, { isRefreshing: true, refreshFailure: null });
+            const request =
+                target.cli === 'antigravity'
+                    ? ideAuth
+                          .accounts(target.cli, true)
+                          .then(
+                              (entries) =>
+                                  entries.find(
+                                      ({ profile }) =>
+                                          profile.id === target.profileId,
+                                  )?.limits ?? null,
+                          )
+                    : readLimits(target.cli, target.profileId, true);
+            request.then(
+                (limits) => patch(target, { limits, isRefreshing: false }),
+                (caught: unknown) =>
+                    patch(target, {
+                        isRefreshing: false,
+                        refreshFailure: errorText(caught),
+                    }),
             );
-
-        patch({ isRefreshing: true, refreshFailure: null });
-        readLimits(target.cli, target.profileId, true).then(
-            (limits) => patch({ limits, isRefreshing: false }),
-            (caught: unknown) =>
-                patch({
-                    isRefreshing: false,
-                    refreshFailure: errorText(caught),
-                }),
-        );
-    }, []);
+        },
+        [patch],
+    );
 
     const use = useCallback((account: QuotaAccount) => {
         setActionFailure(null);
@@ -394,10 +434,16 @@ export function QuotaSection({
             .catch((caught: unknown) => setActionFailure(errorText(caught)));
     }, []);
 
+    const isLoading = QUOTA_CLIS.some((cli) => !groups[cli] && !failures[cli]);
+    const hasAccounts = QUOTA_CLIS.some((cli) => groups[cli]?.length);
     const blocks = QUOTA_CLIS.map((cli) => ({
         cli,
-        accounts: (accounts ?? []).filter((account) => account.cli === cli),
-    })).filter((block) => block.accounts.length > 0);
+        accounts: groups[cli] ?? [],
+    })).filter(
+        (block) =>
+            block.accounts.length > 0 ||
+            (hasAccounts && block.cli === 'antigravity' && groups.antigravity),
+    );
 
     return (
         <section
@@ -433,42 +479,51 @@ export function QuotaSection({
                     <RefreshCw aria-hidden="true" className="size-3.5" />
                 </Button>
             </div>
-            {failure !== null && (
-                <p role="alert" className="text-sm text-destructive">
-                    {failure}
-                </p>
+            {QUOTA_CLIS.map(
+                (cli) =>
+                    failures[cli] && (
+                        <p
+                            key={cli}
+                            role="alert"
+                            className="text-sm text-destructive"
+                        >
+                            {PROVIDERS[cli].label} · {failures[cli]}
+                        </p>
+                    ),
             )}
             {actionFailure !== null && (
                 <p role="alert" className="text-sm text-destructive">
                     {actionFailure}
                 </p>
             )}
-            {accounts === null && failure === null && (
+            {isLoading && (
                 <p className="text-xs text-muted-foreground">
                     {t('usage_page.loading')}
                 </p>
             )}
-            {accounts !== null && blocks.length === 0 && (
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed px-3 py-3 text-sm text-muted-foreground">
-                    {t('usage_limits.no_accounts')}
-                    <div className="flex gap-2">
-                        {QUOTA_CLIS.map((cli) => (
-                            <Button
-                                key={cli}
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                onClick={() => onManage(cli)}
-                            >
-                                <Plus aria-hidden="true" />
-                                {t('usage_limits.add_account_for', {
-                                    name: PROVIDERS[cli].label,
-                                })}
-                            </Button>
-                        ))}
+            {!isLoading &&
+                !hasAccounts &&
+                !Object.values(failures).some(Boolean) && (
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed px-3 py-3 text-sm text-muted-foreground">
+                        {t('usage_limits.no_accounts')}
+                        <div className="flex flex-wrap gap-2">
+                            {QUOTA_CLIS.map((cli) => (
+                                <Button
+                                    key={cli}
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => onManage(cli)}
+                                >
+                                    <Plus aria-hidden="true" />
+                                    {t('usage_limits.add_account_for', {
+                                        name: PROVIDERS[cli].label,
+                                    })}
+                                </Button>
+                            ))}
+                        </div>
                     </div>
-                </div>
-            )}
+                )}
             {blocks.map(({ cli, accounts: ofCli }) => {
                 const { Icon, label } = PROVIDERS[cli];
 

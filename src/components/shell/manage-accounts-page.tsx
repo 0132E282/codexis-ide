@@ -126,6 +126,7 @@ export function ManageAccountsPage({
         {},
     );
     const requested = useRef(new Set<number>());
+    const unfinishedProfile = useRef<number | null>(null);
     const [detailId, setDetailId] = useState<number | null>(null);
     const [addOpen, setAddOpen] = useState(false);
     const [code, setCode] = useState<string | null>(null);
@@ -147,6 +148,15 @@ export function ManageAccountsPage({
                             ideAuth.statusProfile(cli, profile.id),
                         ),
                     );
+                    if (
+                        mine.some(
+                            (profile, index) =>
+                                profile.id === unfinishedProfile.current &&
+                                read[index].loggedIn,
+                        )
+                    ) {
+                        unfinishedProfile.current = null;
+                    }
                     const used = !hasUsage(cli)
                         ? []
                         : await Promise.all(
@@ -256,22 +266,49 @@ export function ManageAccountsPage({
         setCodeLogin(null);
     };
 
-    const add = () =>
-        run(
-            ideProfiles
-                .add(cli, `Tài khoản ${profiles.length + 1}`)
-                .then(async (all) => {
-                    const created = all
-                        .filter((profile) => profile.cli === cli)
-                        .at(-1);
-
-                    setAddOpen(false);
-
-                    if (created !== undefined) {
-                        await login(created.id);
-                    }
-                }),
+    const addAccount = async () => {
+        const pending = profiles.find(
+            (profile) =>
+                cli === 'antigravity' &&
+                profile.id === unfinishedProfile.current &&
+                !profile.active &&
+                !statuses[profile.id]?.loggedIn,
         );
+        if (
+            pending &&
+            !(await ideAuth.statusProfile(cli, pending.id)).loggedIn
+        ) {
+            setAddOpen(false);
+            return login(pending.id);
+        }
+
+        const all = await ideProfiles.add(
+            cli,
+            `Tài khoản ${profiles.length + 1}`,
+        );
+        const mine = all.filter((profile) => profile.cli === cli);
+        const created = mine.at(-1);
+        setAddOpen(false);
+
+        if (created !== undefined) {
+            if (cli === 'antigravity') {
+                unfinishedProfile.current = created.id;
+                setProfiles(mine);
+            }
+            await login(created.id);
+        }
+    };
+
+    const duplicateProfiles = new Set<number>();
+    if (cli === 'antigravity') {
+        const emails = new Set<string>();
+        for (const [id, status] of Object.entries(statuses)) {
+            const email = status.account?.trim().toLowerCase();
+            if (!status.loggedIn || !email) continue;
+            if (emails.has(email)) duplicateProfiles.add(Number(id));
+            emails.add(email);
+        }
+    }
 
     return (
         <div className="flex flex-col gap-4">
@@ -293,6 +330,7 @@ export function ManageAccountsPage({
                 <Button
                     type="button"
                     size="sm"
+                    disabled={busy}
                     onClick={() => setAddOpen(true)}
                 >
                     <Plus aria-hidden="true" />
@@ -327,6 +365,9 @@ export function ManageAccountsPage({
                             {profiles.map((profile) => {
                                 const status = statuses[profile.id];
                                 const isAdded = profile.id !== DEFAULT_PROFILE;
+                                const isDuplicate = duplicateProfiles.has(
+                                    profile.id,
+                                );
                                 const canUse =
                                     !profile.active && status?.loggedIn;
 
@@ -407,6 +448,12 @@ export function ManageAccountsPage({
                                                 t(
                                                     'manage_accounts_page.cli_not_installed',
                                                 )
+                                            ) : isDuplicate ? (
+                                                <span className="text-destructive">
+                                                    {t(
+                                                        'manage_accounts_page.duplicate_google',
+                                                    )}
+                                                </span>
                                             ) : status.loggedIn ? (
                                                 <span className="inline-flex items-center gap-1.5">
                                                     <span
@@ -450,7 +497,8 @@ export function ManageAccountsPage({
                                         <td className="px-2 py-2 whitespace-nowrap">
                                             <div className="flex items-center justify-end gap-1">
                                                 {status?.installed &&
-                                                    !status.loggedIn && (
+                                                    (!status.loggedIn ||
+                                                        isDuplicate) && (
                                                         <Button
                                                             type="button"
                                                             size="sm"
@@ -570,6 +618,7 @@ export function ManageAccountsPage({
             {codeLogin !== null && (
                 <LoginCodeDialog
                     url={codeLogin.url}
+                    hint={t('manage_accounts_page.choose_google')}
                     onSubmit={submitCode}
                     onCancel={cancelCode}
                 />
@@ -665,15 +714,20 @@ export function ManageAccountsPage({
                             className="flex flex-col gap-3 pt-3"
                         >
                             <p className="text-muted-foreground">
-                                {t('manage_accounts_page.open_the_name_sign', {
-                                    name: PROVIDER[cli],
-                                })}
+                                {cli === 'antigravity'
+                                    ? t('manage_accounts_page.choose_google')
+                                    : t(
+                                          'manage_accounts_page.open_the_name_sign',
+                                          {
+                                              name: PROVIDER[cli],
+                                          },
+                                      )}
                             </p>
                             <Button
                                 type="button"
                                 className="self-start"
                                 disabled={busy}
-                                onClick={add}
+                                onClick={() => run(addAccount())}
                             >
                                 {t('manage_accounts_page.sign_in_with_name', {
                                     name: PROVIDER[cli],

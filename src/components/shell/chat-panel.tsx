@@ -393,7 +393,13 @@ export function ChatPanel({
     const fallback = available?.fallback;
     useEffect(() => {
         const saved = available?.defaultCli;
-        if (saved === 'claude' || saved === 'codex') defaultCli.current = saved;
+        if (
+            saved === 'claude' ||
+            saved === 'codex' ||
+            saved === 'antigravity'
+        ) {
+            defaultCli.current = saved;
+        }
     }, [available]);
     useEffect(() => {
         if (
@@ -849,6 +855,7 @@ export function ChatPanel({
         ],
     );
     const hasAgents = runningSubagentCount > 0;
+    const projectControls = isNewEmptyChat ? null : composerControls;
     const composer = (
         <>
             {!voice.isActive && reply?.key === selectionKey && (
@@ -869,10 +876,10 @@ export function ChatPanel({
                 project={null}
                 onClearProject={clearNoProject}
                 topControls={
-                    composerControls === null && !hasAgents ? null : (
+                    projectControls === null && !hasAgents ? null : (
                         <div className="flex min-w-0 items-center">
                             <div className="min-w-0 flex-1">
-                                {composerControls}
+                                {projectControls}
                             </div>
                             <AgentMap
                                 turns={turns}
@@ -999,6 +1006,7 @@ export function ChatPanel({
                 <ProjectRootContext.Provider value={root}>
                     {isNewEmptyChat ? (
                         <StartScreen
+                            projectSelector={composerControls}
                             root={root}
                             projectName={projectName}
                             isActive={acceptsRemote}

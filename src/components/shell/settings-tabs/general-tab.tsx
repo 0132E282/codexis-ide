@@ -28,12 +28,16 @@ export function GeneralTab({
                     onChange={(value) =>
                         onChange({
                             ...settings,
-                            defaultCli: value === 'codex' ? 'codex' : 'claude',
+                            defaultCli:
+                                value === 'codex' || value === 'antigravity'
+                                    ? value
+                                    : 'claude',
                         })
                     }
                 >
                     <option value="claude">Claude</option>
                     <option value="codex">Codex</option>
+                    <option value="antigravity">Antigravity</option>
                 </IconSelect>
             </SettingsRow>
             <SettingsRow

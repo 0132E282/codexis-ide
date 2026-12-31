@@ -350,13 +350,13 @@ export const TurnView = memo(function TurnView({
                 <AccountPicker turn={turn} onSwitchAccount={onSwitchAccount} />
             )}
             {pendingPrompts !== undefined && pendingPrompts.length > 0 && (
-                <div role="status" className="space-y-2">
+                <div role="status" className="space-y-3">
                     {pendingPrompts.map((item) => (
                         <div
                             key={item.id}
-                            className="ml-auto flex w-fit max-w-full items-center gap-1"
+                            className="flex min-w-0 items-end justify-end gap-2"
                         >
-                            <div className="flex shrink-0 items-center opacity-60 transition-opacity focus-within:opacity-100 hover:opacity-100">
+                            <div className="mb-1 flex shrink-0 items-center rounded-full border bg-card p-0.5 text-muted-foreground">
                                 {[
                                     {
                                         Icon: Undo2,
@@ -374,6 +374,7 @@ export const TurnView = memo(function TurnView({
                                         type="button"
                                         variant="ghost"
                                         size="icon-xs"
+                                        className="rounded-full"
                                         disabled={item.locked}
                                         aria-label={label}
                                         title={label}
@@ -383,7 +384,7 @@ export const TurnView = memo(function TurnView({
                                     </Button>
                                 ))}
                             </div>
-                            <UserMessage prompt={item.prompt} />
+                            <UserMessage prompt={item.prompt} queued />
                         </div>
                     ))}
                     <p className="text-right text-xs text-muted-foreground">

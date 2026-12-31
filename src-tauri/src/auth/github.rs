@@ -17,6 +17,12 @@ const MAX_AVATAR_BYTES: usize = 200_000;
 
 pub struct GithubAuth;
 
+#[derive(Debug, Serialize)]
+pub struct GithubAccount {
+    pub login: String,
+    pub active: bool,
+}
+
 /// Public profile of the signed-in GitHub account, read through the `gh` CLI: no token ever reaches the app.
 #[derive(Debug, Serialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "camelCase")]
@@ -59,12 +65,15 @@ impl AuthTool for GithubAuth {
 
     fn read_sign_in(&self, output: &Output, _environment: &[(&'static str, String)]) -> SignIn {
         let text = combined_text(output);
-        let logged_in = output.status.success();
+        let account = parse_accounts(&text)
+            .into_iter()
+            .find(|account| account.active)
+            .map(|account| account.login);
 
         SignIn {
-            logged_in,
-            account: github_account(&text).filter(|_| logged_in),
-            details: github_details(&text, logged_in),
+            logged_in: account.is_some(),
+            details: github_details(&text, account.as_deref()),
+            account,
         }
     }
 
@@ -109,6 +118,58 @@ impl AuthTool for GithubAuth {
 }
 
 impl GithubAuth {
+    pub fn accounts(
+        &self,
+        environment: &[(&'static str, String)],
+    ) -> Result<Vec<GithubAccount>, String> {
+        let program = locate(self.kind().program()).ok_or("auth.gh_missing")?;
+        let output = command(&program, environment)
+            .args(self.status_args())
+            .output()
+            .map_err(|_| "auth.gh_failed".to_string())?;
+        // A single expired login makes gh return 1 and print all accounts on stderr.
+        let text = combined_text(&output);
+        let accounts = parse_accounts(&text);
+        if !output.status.success()
+            && accounts.is_empty()
+            && !text.contains("not logged into")
+            && !text.contains("Failed to log in")
+        {
+            return Err("auth.status_failed".to_string());
+        }
+        Ok(accounts)
+    }
+
+    pub fn switch_account(
+        &self,
+        environment: &[(&'static str, String)],
+        login: &str,
+    ) -> Result<(), String> {
+        if !self
+            .accounts(environment)?
+            .iter()
+            .any(|account| account.login == login)
+        {
+            return Err("auth.github_signed_out".to_string());
+        }
+        let program = locate(self.kind().program()).ok_or("auth.gh_missing")?;
+        let output = command(&program, environment)
+            .args([
+                "auth",
+                "switch",
+                "--hostname",
+                "github.com",
+                "--user",
+                login,
+            ])
+            .output()
+            .map_err(|_| "auth.gh_failed".to_string())?;
+        if !output.status.success() {
+            return Err("auth.gh_failed".to_string());
+        }
+        Ok(())
+    }
+
     /// Reads the profile of the GitHub account `gh` is signed in with (`gh api user`) and downloads its avatar.
     ///
     /// # Errors
@@ -205,25 +266,40 @@ fn base64_encode(bytes: &[u8]) -> String {
 }
 
 /// Account and protocol from `gh auth status`; its token line is left out on purpose.
-fn github_details(text: &str, logged_in: bool) -> Vec<Detail> {
+fn github_details(text: &str, account: Option<&str>) -> Vec<Detail> {
     let protocol = text
         .split_once("Git operations protocol:")
         .and_then(|(_, rest)| rest.lines().next());
 
-    logged_in
-        .then(|| github_account(text))
-        .flatten()
-        .and_then(|account| detail("auth.detail.account", &account))
+    account
+        .and_then(|login| detail("auth.detail.account", login))
         .into_iter()
         .chain(protocol.and_then(|value| detail("auth.detail.git_protocol", value)))
         .collect()
 }
 
-/// Account name in a line such as `Logged in to github.com account octocat (keyring)`.
-fn github_account(text: &str) -> Option<String> {
-    let (_, rest) = text.split_once(" account ")?;
-
-    rest.split_whitespace().next().map(str::to_string)
+/// Only successful login headers carry a usable account; ignore token and scope lines.
+fn parse_accounts(text: &str) -> Vec<GithubAccount> {
+    let mut accounts = Vec::new();
+    let mut current = None;
+    for line in text.lines() {
+        if let Some((_, header)) = line.split_once("Logged in to github.com account ") {
+            if let Some(login) = header.split_whitespace().next() {
+                accounts.push(GithubAccount {
+                    login: login.to_string(),
+                    active: accounts.is_empty(),
+                });
+                current = accounts.last_mut();
+            }
+        } else if line.contains("Failed to log in") {
+            current = None;
+        } else if let Some((_, active)) = line.split_once("Active account:") {
+            if let Some(account) = current.take() {
+                account.active = active.trim() == "true";
+            }
+        }
+    }
+    accounts
 }
 
 /// The one-time code of GitHub's device flow, shaped `XXXX-XXXX`.

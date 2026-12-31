@@ -505,11 +505,13 @@ const fieldTerms = (field: SettingsFieldSearch) => [
 ];
 
 export function SettingsPage({
+    activeRoot,
     tab,
     onTabChange,
     onClose,
     onOpenOnboarding,
 }: {
+    activeRoot: string | null;
     tab: SettingsTab;
     onTabChange: (tab: SettingsTab) => void;
     onClose: () => void;
@@ -719,16 +721,6 @@ export function SettingsPage({
                     }
                 >
                     <div className="flex flex-col gap-2 px-1">
-                        <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            className="-ml-2 w-fit text-muted-foreground"
-                            onClick={closeSettings}
-                        >
-                            <ArrowLeft aria-hidden="true" />
-                            {t('common.back')}
-                        </Button>
                         <h1 className="flex items-center gap-2.5 text-lg font-semibold">
                             <Settings
                                 aria-hidden="true"
@@ -942,6 +934,7 @@ export function SettingsPage({
                                 className={TAB_CONTENT_CLASS}
                             >
                                 <StorageSection
+                                    activeRoot={activeRoot}
                                     settings={draft}
                                     onChange={setDraft}
                                 />

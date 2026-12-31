@@ -1,15 +1,26 @@
-import { EllipsisVertical, Github, Settings } from 'lucide-react';
-import { useState } from 'react';
+import { EllipsisVertical, Github, Plus, RefreshCw } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { toast } from 'sonner';
 import { AssistantAvatar } from '@/components/ai-chat/assistant-avatar';
-import type { SettingsTab } from '@/components/shell/settings-dialog';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import {
     DropdownMenu,
     DropdownMenuContent,
     DropdownMenuItem,
+    DropdownMenuRadioGroup,
+    DropdownMenuRadioItem,
+    DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import type { AuthStatus } from '@/lib/ide-auth';
+import { errorText } from '@/lib/ide';
+import { ideAuth, type AuthStatus, type GithubAccount } from '@/lib/ide-auth';
 import { t } from '@/lib/i18n';
 
 function GithubAvatar({ account }: { account: string | null }) {
@@ -39,63 +50,234 @@ function GithubAvatar({ account }: { account: string | null }) {
 
 export function AccountMenu({
     github,
-    onOpenSettings,
+    onGithubChanged,
     showAvatar = false,
-    side = 'top',
+    side = 'right',
 }: {
     github: AuthStatus | undefined;
-    onOpenSettings: (tab: SettingsTab) => void;
+    onGithubChanged: () => void;
     showAvatar?: boolean;
-    side?: 'top' | 'bottom';
+    side?: 'top' | 'bottom' | 'right';
 }) {
+    const [isOpen, setIsOpen] = useState(false);
+    const [isBusy, setIsBusy] = useState(false);
+    const [accountList, setAccountList] = useState<
+        GithubAccount[] | 'loading' | 'failed'
+    >('loading');
+    const [pendingLogin, setPendingLogin] = useState<{
+        code: string;
+        previousLogin?: string;
+    } | null>(null);
+    const accounts = Array.isArray(accountList)
+        ? accountList
+        : github?.loggedIn && github.account
+          ? [{ login: github.account, active: true }]
+          : [];
+    const activeLogin = accounts.find((account) => account.active)?.login;
+    const shouldLoad = isOpen && accountList === 'loading';
+
+    useEffect(() => {
+        if (!shouldLoad && !pendingLogin) {
+            return;
+        }
+
+        let cancelled = false;
+        let timer: number;
+        const readAccounts = async () => {
+            try {
+                const next = await ideAuth.githubAccounts();
+
+                if (cancelled) {
+                    return;
+                }
+
+                const current = next.find((account) => account.active)?.login;
+                if (
+                    pendingLogin &&
+                    (!current || current === pendingLogin.previousLogin)
+                ) {
+                    timer = window.setTimeout(readAccounts, 3000);
+                    return;
+                }
+
+                setAccountList(next);
+                if (pendingLogin) {
+                    setPendingLogin(null);
+                    onGithubChanged();
+                }
+            } catch (caught) {
+                if (!cancelled) {
+                    setAccountList('failed');
+                    if (pendingLogin) {
+                        toast.error(errorText(caught));
+                    }
+                }
+            }
+        };
+
+        void readAccounts();
+        return () => {
+            cancelled = true;
+            window.clearTimeout(timer);
+        };
+    }, [shouldLoad, pendingLogin, onGithubChanged]);
+
+    const selectAccount = async (login?: string) => {
+        if (login && login === activeLogin) {
+            return;
+        }
+
+        setIsBusy(true);
+        try {
+            if (login) {
+                await ideAuth.switchGithubAccount(login);
+                onGithubChanged();
+            } else {
+                const code = await ideAuth.login('github');
+                if (code) {
+                    setPendingLogin({ code, previousLogin: activeLogin });
+                } else {
+                    onGithubChanged();
+                }
+            }
+        } catch (caught) {
+            toast.error(errorText(caught));
+        } finally {
+            setIsBusy(false);
+        }
+    };
+
     return (
-        <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-                <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={t('app.account_menu')}
-                    title={t('app.account_menu')}
-                    className="rounded-full text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
-                >
-                    {showAvatar ? (
-                        github?.loggedIn ? (
-                            <GithubAvatar account={github.account ?? null} />
+        <>
+            <DropdownMenu
+                open={isOpen}
+                onOpenChange={(open) => {
+                    if (open) {
+                        setAccountList('loading');
+                    }
+                    setIsOpen(open);
+                }}
+            >
+                <DropdownMenuTrigger asChild>
+                    <Button
+                        type="button"
+                        disabled={isBusy}
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={t('app.account_menu')}
+                        title={t('app.account_menu')}
+                        className="rounded-full text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
+                    >
+                        {showAvatar ? (
+                            github?.loggedIn ? (
+                                <GithubAvatar
+                                    key={github.account}
+                                    account={github.account ?? null}
+                                />
+                            ) : (
+                                <AssistantAvatar />
+                            )
                         ) : (
-                            <AssistantAvatar />
-                        )
+                            <EllipsisVertical aria-hidden="true" />
+                        )}
+                    </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                    align="end"
+                    side={side}
+                    sideOffset={8}
+                    collisionPadding={8}
+                    className="w-72 max-w-[calc(100vw-4rem)] rounded-xl p-1.5 shadow-lg"
+                >
+                    {accounts.length > 0 && (
+                        <>
+                            <DropdownMenuRadioGroup
+                                className="space-y-1"
+                                value={activeLogin ?? ''}
+                                onValueChange={selectAccount}
+                            >
+                                {accounts.map(({ login }) => (
+                                    <DropdownMenuRadioItem
+                                        key={login}
+                                        value={login}
+                                        title={login}
+                                        className="gap-3 rounded-lg py-2 pr-9 pl-2 font-medium data-[state=checked]:bg-primary/10 [&>span:first-child]:right-3 [&>span:first-child]:left-auto [&>span:first-child]:text-primary"
+                                    >
+                                        <GithubAvatar account={login} />
+                                        <span className="truncate">
+                                            {login}
+                                        </span>
+                                    </DropdownMenuRadioItem>
+                                ))}
+                            </DropdownMenuRadioGroup>
+                            <DropdownMenuSeparator />
+                        </>
+                    )}
+                    {accountList === 'loading' ? (
+                        <DropdownMenuItem disabled>
+                            {t('common.loading')}
+                        </DropdownMenuItem>
+                    ) : accountList === 'failed' ? (
+                        <>
+                            <p
+                                role="alert"
+                                className="px-3 py-2 text-xs text-muted-foreground"
+                            >
+                                {t('errors.auth.status_failed')}
+                            </p>
+                            <DropdownMenuItem
+                                onSelect={(event) => {
+                                    event.preventDefault();
+                                    setAccountList('loading');
+                                }}
+                            >
+                                <RefreshCw aria-hidden="true" />
+                                {t('inline_ask.retry')}
+                            </DropdownMenuItem>
+                        </>
                     ) : (
-                        <EllipsisVertical aria-hidden="true" />
+                        <DropdownMenuItem
+                            className="gap-3 rounded-lg px-3 py-2 font-medium"
+                            onSelect={() => void selectAccount()}
+                        >
+                            <Plus aria-hidden="true" />
+                            <span className="truncate">
+                                {accounts.length > 0
+                                    ? t('usage_limits.add_account')
+                                    : t('sidebar.sign_in_with_github')}
+                            </span>
+                            <Github
+                                aria-hidden="true"
+                                className="ml-auto size-5"
+                            />
+                        </DropdownMenuItem>
                     )}
-                </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" side={side}>
-                {github?.loggedIn && (
-                    <DropdownMenuItem disabled>
-                        <Github aria-hidden="true" />
-                        {t('sidebar.github_signed_in', {
-                            account: github.account ?? t('accounts.signed_in'),
-                        })}
-                    </DropdownMenuItem>
-                )}
-                <DropdownMenuItem onSelect={() => onOpenSettings('chat')}>
-                    <Settings aria-hidden="true" />
-                    {t('sidebar.app_settings')}
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => onOpenSettings('accounts')}>
-                    <Github aria-hidden="true" />
-                    {t(
-                        github?.loggedIn
-                            ? 'sidebar.switch_account'
-                            : 'sidebar.sign_in_with_github',
-                    )}
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => onOpenSettings('chat')}>
-                    <Settings aria-hidden="true" />
-                    {t('common.chat_settings')}
-                </DropdownMenuItem>
-            </DropdownMenuContent>
-        </DropdownMenu>
+                </DropdownMenuContent>
+            </DropdownMenu>
+            {pendingLogin && (
+                <Dialog
+                    open
+                    onOpenChange={() => {
+                        setPendingLogin(null);
+                        onGithubChanged();
+                    }}
+                >
+                    <DialogContent>
+                        <DialogHeader>
+                            <DialogTitle>
+                                {t('sidebar.sign_in_with_github')}
+                            </DialogTitle>
+                            <DialogDescription>
+                                {t('common.enter_the_code')}{' '}
+                                <code className="select-all font-mono font-semibold">
+                                    {pendingLogin.code}
+                                </code>{' '}
+                                {t('common.at_github_com_login')}
+                            </DialogDescription>
+                        </DialogHeader>
+                    </DialogContent>
+                </Dialog>
+            )}
+        </>
     );
 }

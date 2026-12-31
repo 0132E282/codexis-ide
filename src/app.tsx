@@ -1565,9 +1565,10 @@ export default function App() {
     }, [activeRoot, activeState.activeFile]);
 
     // * Desktop reserves a sidebar column; narrow windows float it over the work area.
+    const isSidebarHidden = settingsTab !== null || usageOpen;
     const sidebarOverlay = isNarrowWindow;
     const sidebarOverlayOpen =
-        sidebarOverlay && !sidebarCollapsed && !usageOpen;
+        sidebarOverlay && !sidebarCollapsed && !isSidebarHidden;
 
     // * Escape folds the floating sidebar.
     useEffect(() => {
@@ -1600,7 +1601,7 @@ export default function App() {
         <header
             data-testid="app-titlebar"
             data-tauri-drag-region
-            className="flex h-12 shrink-0 bg-sidebar/90 text-sidebar-foreground"
+            className="flex h-12 shrink-0 border-b border-sidebar-border bg-sidebar text-sidebar-foreground"
         >
             <div
                 data-tauri-drag-region
@@ -1826,6 +1827,8 @@ export default function App() {
                         settingsTab === null && !usageOpen && gitWorkspaceOpen
                     }
                     isUsageOpen={settingsTab === null && usageOpen}
+                    isSettingsOpen={settingsTab !== null}
+                    onGithubChanged={auth.refresh}
                     github={auth.statuses?.find(
                         (status) => status.provider === 'github',
                     )}
@@ -1857,13 +1860,15 @@ export default function App() {
                 />
                 <div
                     data-testid="workspace-frame"
-                    className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden rounded-xl border border-border bg-background"
+                    className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden border-l border-sidebar-border bg-background"
                 >
                     {/* * The sidebar stays mounted at the width the user dragged it to; `inert` keeps the folded one out of focus. */}
                     <div
                         style={{
                             width:
-                                usageOpen || sidebarCollapsed || sidebarOverlay
+                                isSidebarHidden ||
+                                sidebarCollapsed ||
+                                sidebarOverlay
                                     ? 0
                                     : sidebarColumnWidth,
                         }}
@@ -1888,10 +1893,12 @@ export default function App() {
                             />
                         )}
                         <div
-                            inert={usageOpen || sidebarCollapsed}
+                            inert={isSidebarHidden || sidebarCollapsed}
                             style={{
                                 width: sidebarColumnWidth,
-                                visibility: usageOpen ? 'hidden' : undefined,
+                                visibility: isSidebarHidden
+                                    ? 'hidden'
+                                    : undefined,
                                 translate:
                                     sidebarCollapsed && isNarrowWindow
                                         ? 'calc(-100% - 3rem) 0'
@@ -2048,6 +2055,7 @@ export default function App() {
                             {settingsTab !== null ? (
                                 <Suspense fallback={null}>
                                     <SettingsPage
+                                        activeRoot={activeRoot}
                                         tab={settingsTab}
                                         onTabChange={setSettingsTab}
                                         onClose={() => setSettingsTab(null)}

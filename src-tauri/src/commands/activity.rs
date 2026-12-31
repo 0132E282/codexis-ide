@@ -10,6 +10,7 @@ use crate::settings::SettingsStore;
 use crate::workspace::Workspace;
 use serde::Serialize;
 use std::path::Path;
+use std::process::Command;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 /// Event sent when a file event could not be stored: `{path, action, error}` (`error` is an `errors.*` key). The edit itself was done.
@@ -104,6 +105,43 @@ fn save_session_plan(
         title: saved.title,
         record_id,
     })
+}
+
+#[tauri::command]
+pub async fn open_plans_folder(
+    state: State<'_, AppState>,
+    root: String,
+    path: String,
+) -> Result<(), String> {
+    const FAILED: &str = "settings.open_plans_folder_failed";
+    let workspace = state.workspace_for(Some(&root))?;
+    let relative = plan_project::checked_plans_dir(&path).ok_or("settings.bad_plans_dir")?;
+    super::blocking(FAILED, move || {
+        let folder = workspace
+            .existing_directory(&relative)
+            .map_err(|error| match error {
+                crate::workspace::WorkspaceError::NotFound => FAILED,
+                _ => error.message(),
+            })?;
+        #[cfg(target_os = "macos")]
+        let result = Command::new("open")
+            .args(["-a", "Finder"])
+            .arg(folder)
+            .status();
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        let result = Command::new("xdg-open").arg(folder).status();
+        #[cfg(not(target_os = "windows"))]
+        if !result.is_ok_and(|status| status.success()) {
+            return Err(FAILED.to_string());
+        }
+        #[cfg(target_os = "windows")]
+        Command::new("explorer.exe")
+            .arg(folder)
+            .spawn()
+            .map_err(|_| FAILED)?;
+        Ok(())
+    })
+    .await
 }
 
 /// Saves the plan the AI wrote in `session` as a file of the project, on the person's request (even when the setting `savePlansToProject` is off). The folder is the setting `plansDir`; a file that exists is never overwritten (the name gets `-2`, `-3`...).

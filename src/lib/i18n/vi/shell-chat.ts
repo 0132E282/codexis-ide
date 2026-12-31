@@ -58,6 +58,8 @@ export const shellChatVietnamese: Record<string, string> = {
     'inert_button.not_available_in_the':
         'Chưa có trong IDE: chưa có trợ lý AI.',
     'limit_usage.session': 'Phiên',
+    'limit_usage.month': 'Tháng',
+    'limit_usage.month_model': 'Tháng ({model})',
     'limit_usage.week': 'Tuần',
     'limit_usage.week_model': 'Tuần ({model})',
     'limit_usage.near_limit': 'Sắp hết hạn mức, đặt lại lúc {time}',
@@ -78,6 +80,19 @@ export const shellChatVietnamese: Record<string, string> = {
     'chat_panel.waiting_title': 'Đang chờ xử lý ({count})',
     'chat_panel.waiting_remove': 'Xóa khỏi hàng chờ',
     'chat_panel.waiting_restore': 'Đưa lại vào ô nhập',
+    'chat_panel.suggestion_try': 'Thử',
+    'chat_panel.suggestion_previous': 'Gợi ý trước',
+    'chat_panel.suggestion_next': 'Gợi ý tiếp theo',
+    'chat_panel.suggestion_review': 'Rà soát thay đổi',
+    'chat_panel.suggestion_review_hint':
+        'Tìm lỗi trong các thay đổi chưa commit.',
+    'chat_panel.suggestion_explain': 'Khám phá mã nguồn',
+    'chat_panel.suggestion_explain_hint': 'Tìm hiểu cấu trúc của {project}.',
+    'chat_panel.suggestion_checks': 'Kiểm tra dự án',
+    'chat_panel.suggestion_checks_hint': 'Chạy build, lint và test để sửa lỗi.',
+    'chat_panel.suggestion_instructions': 'Hướng dẫn cho agent',
+    'chat_panel.suggestion_instructions_hint':
+        'Cải thiện chỉ dẫn để AI làm việc đúng ý.',
     'chat_panel.starter_review_changes': 'Review các thay đổi chưa commit',
     'chat_panel.starter_explain': 'Giải thích cấu trúc mã của {project}',
     'chat_panel.starter_checks': 'Chạy build, lint, test và sửa lỗi',

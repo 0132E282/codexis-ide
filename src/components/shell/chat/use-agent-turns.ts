@@ -30,9 +30,7 @@ import {
     useFallbackEnabled,
 } from '@/components/shell/chat/limit-fallback';
 import type { ClaudeLaunch } from '@/components/shell/chat/limit-fallback';
-import {
-    selectRetryAccount,
-} from '@/components/shell/chat/account-retry';
+import { selectRetryAccount } from '@/components/shell/chat/account-retry';
 import { useStableCallback } from '@/components/shell/chat/use-stable-callback';
 import {
     createRunId,
@@ -121,7 +119,11 @@ type RunSession = {
     conversation: MutableRefObject<number | null>;
 };
 
-type Handover = { launch: ClaudeLaunch; bound: RunSession };
+type Handover = {
+    launch: ClaudeLaunch;
+    bound: RunSession;
+    remaining: AgentCli[];
+};
 
 function readTurns(bound: RunSession): Turn[] {
     let turns: Turn[] = [];
@@ -224,6 +226,7 @@ export function useAgentTurns({
     const before = useRef(new Map<string, Map<string, string>>());
     const isFallbackEnabled = useFallbackEnabled();
     const launches = useRef(new Map<string, ClaudeLaunch>());
+    const handoverRemaining = useRef(new Map<string, AgentCli[]>());
     const limitedRuns = useRef(new Set<string>());
     const takeOver = useRef<
         ((finished: Turn, handover: Handover) => void) | null
@@ -537,12 +540,22 @@ export function useAgentTurns({
                     break;
                 case 'error':
                     // * A relayed hop speaks after the chat's own AI answered: it is not taken over.
+                    const isHandover = isHandoverTurn(
+                        drafts.current.get(runId) ?? { steps: [] },
+                    );
                     if (
-                        runCli === 'claude' &&
-                        isClaudeLimit(payload) &&
-                        !drafts.current
-                            .get(runId)
-                            ?.steps?.some((step) => step.kind === 'speaker')
+                        (runCli === 'claude' || isHandover) &&
+                        (isClaudeLimit(payload) ||
+                            /agent\.(command_missing|command_failed)|connect(?:ion)? failed|failed to connect|network error/i.test(
+                                payload,
+                            )) &&
+                        drafts.current.get(runId)?.answer === '' &&
+                        (isHandover ||
+                            !drafts.current
+                                .get(runId)
+                                ?.steps?.some(
+                                    (step) => step.kind === 'speaker',
+                                ))
                     ) {
                         limitedRuns.current.add(runId);
                     }
@@ -614,20 +627,30 @@ export function useAgentTurns({
                     }
 
                     const launch = launches.current.get(runId);
-                    const isTakenOver =
+                    const remaining = handoverRemaining.current.get(runId) ?? [
+                        'codex',
+                        'antigravity',
+                    ];
+                    handoverRemaining.current.delete(runId);
+                    const canTakeOver =
                         limitedRuns.current.delete(runId) &&
-                        isFallbackEnabled.current;
+                        isFallbackEnabled.current &&
+                        finished?.answer === '';
 
                     launches.current.delete(runId);
 
                     if (finished !== undefined) {
-                        void complete(finished, bound, isTakenOver).finally(
+                        void complete(finished, bound, canTakeOver).finally(
                             () => releaseRun(runId),
                         );
                         drafts.current.delete(runId);
 
-                        if (isTakenOver && launch !== undefined) {
-                            takeOver.current?.(finished, { launch, bound });
+                        if (canTakeOver && launch !== undefined) {
+                            takeOver.current?.(finished, {
+                                launch,
+                                bound,
+                                remaining,
+                            });
                         }
                     } else {
                         releaseRun(runId);
@@ -683,8 +706,11 @@ export function useAgentTurns({
                     : [{ kind: 'speaker', cli: target, handover: true }],
         };
 
-        if (target === 'claude') {
+        if (target === 'claude' || handover !== undefined) {
             launches.current.set(id, { ...place, mode });
+        }
+        if (handover !== undefined) {
+            handoverRemaining.current.set(id, handover.remaining);
         }
 
         runs.current.set(id, target);
@@ -956,16 +982,19 @@ export function useAgentTurns({
 
     useEffect(() => {
         flushQueue.current = flush;
-        takeOver.current = (finished, handover) =>
+        takeOver.current = (finished, handover) => {
+            const [target, ...remaining] = handover.remaining;
+            if (target === undefined) return;
             startTurn(
                 finished.prompt,
-                'codex',
+                target,
                 [],
                 false,
                 [],
                 replyContexts.current.get(finished.id),
-                handover,
+                { ...handover, remaining },
             );
+        };
 
         if (queued.current.some(isStale)) {
             keepQueue(queued.current.filter((item) => !isStale(item)));
@@ -1065,6 +1094,7 @@ export function useAgentTurns({
                                       worktree,
                                   },
                                   bound: sessionBinding,
+                                  remaining: ['antigravity'],
                               }
                             : undefined,
                     );

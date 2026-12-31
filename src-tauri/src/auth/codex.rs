@@ -119,6 +119,8 @@ fn app_server_response(
 }
 
 fn codex_limits(response: &Value) -> Option<Vec<LimitUsage>> {
+    const MINUTES_PER_DAY: i64 = 24 * 60;
+
     let rate_limits = response
         .get("rateLimitsByLimitId")
         .and_then(Value::as_object)
@@ -132,7 +134,15 @@ fn codex_limits(response: &Value) -> Option<Vec<LimitUsage>> {
             let duration = window.get("windowDurationMins").and_then(Value::as_i64);
             let label = match duration {
                 Some(minutes) if minutes <= 5 * 60 => "Current session".to_string(),
-                Some(minutes) if minutes >= 24 * 60 => "Current week (all models)".to_string(),
+                Some(minutes)
+                    if minutes % MINUTES_PER_DAY == 0
+                        && (28..=31).contains(&(minutes / MINUTES_PER_DAY)) =>
+                {
+                    "Current month (all models)".to_string()
+                }
+                Some(minutes) if minutes >= MINUTES_PER_DAY => {
+                    "Current week (all models)".to_string()
+                }
                 Some(minutes) => format!("{minutes}-minute limit"),
                 None => fallback_label.to_string(),
             };

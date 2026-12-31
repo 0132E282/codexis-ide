@@ -16,7 +16,7 @@ export type ChatSettings = {
     voice: string;
     customInstructions: string;
     /** Empty = ask each time. */
-    defaultCli: '' | 'claude' | 'codex';
+    defaultCli: '' | 'claude' | 'codex' | 'antigravity';
     claudeModel: string;
     codexModel: string;
     /** Subscription plan of each CLI, shown in the statistics; empty = not chosen. */
@@ -275,6 +275,11 @@ const withSpeechDefaults = (settings: ChatSettings): ChatSettings => ({
 export const SETTINGS_SAVED_EVENT = 'codexis-settings-saved';
 
 export const ideSettings = {
+    openPlansFolder: (root: string, path: string) =>
+        invoke<void>('open_plans_folder', {
+            root,
+            path: path.trim() || DEFAULT_PLANS_DIR,
+        }),
     get: async () =>
         withSpeechDefaults(await invoke<ChatSettings>('settings_get')),
     save: async (settings: ChatSettings) => {

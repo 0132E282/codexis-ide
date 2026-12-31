@@ -1,4 +1,14 @@
+import { ChartColumn, Star } from 'lucide-react';
 import type { ComponentType } from 'react';
+import { toast } from 'sonner';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { errorText } from '@/lib/ide';
+import { ideSettings } from '@/lib/ide-settings';
 import { Button } from '@/components/ui/button';
 import { AntigravityIcon, ClaudeIcon, CodexIcon } from '@/icons';
 import type { LimitUsage, QuotaRingCli } from '@/lib/ide-auth';
@@ -7,8 +17,6 @@ import {
     limitLabel,
     limitLevel,
     limitWindows,
-    SESSION_LABEL,
-    WEEK_LABEL,
 } from '@/lib/limit-usage';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
@@ -35,9 +43,9 @@ const LEVEL_STROKES = {
     danger: 'stroke-red-500',
 };
 
-const SESSION_RADIUS = 14.5;
-const WEEK_RADIUS = 11;
-const STROKE_WIDTH = 2;
+const OUTER_RADIUS = 15;
+const RING_SPACING = 2.75;
+const STROKE_WIDTH = 1.5;
 
 function LimitArc({
     radius,
@@ -45,11 +53,11 @@ function LimitArc({
     stroke,
 }: {
     radius: number;
-    limit: LimitUsage | null;
+    limit: LimitUsage;
     stroke: string;
 }) {
     const circumference = 2 * Math.PI * radius;
-    const percent = Math.min(100, Math.max(0, limit?.percent ?? 0));
+    const percent = Math.min(100, Math.max(0, limit.percent));
     const level = limitLevel(percent);
 
     return (
@@ -60,9 +68,9 @@ function LimitArc({
                 r={radius}
                 fill="none"
                 strokeWidth={STROKE_WIDTH}
-                className="stroke-muted-foreground/25"
+                className="stroke-muted-foreground/20"
             />
-            {limit !== null && percent > 0 && (
+            {percent > 0 && (
                 <circle
                     cx="16"
                     cy="16"
@@ -82,13 +90,7 @@ function LimitArc({
     );
 }
 
-const describeWindow = (fallbackLabel: string, limit: LimitUsage | null) => {
-    if (limit === null) {
-        return t('sidebar.limit_window_missing', {
-            limit: limitLabel(fallbackLabel),
-        });
-    }
-
+const describeWindow = (limit: LimitUsage): string => {
     const used = t('sidebar.limit_window', {
         limit: limitLabel(limit.label),
         percent: limit.percent,
@@ -97,23 +99,6 @@ const describeWindow = (fallbackLabel: string, limit: LimitUsage | null) => {
     return limit.resets === null
         ? used
         : `${used} · ${formatResetTitle(limit.resets)}`;
-};
-
-const describe = (
-    label: string,
-    limits: LimitUsage[] | null | undefined,
-    session: LimitUsage | null,
-    week: LimitUsage | null,
-): string => {
-    if (limits === undefined) {
-        return t('sidebar.limit_loading', { provider: label });
-    }
-
-    if (session === null && week === null) {
-        return t('sidebar.limit_unavailable', { provider: label });
-    }
-
-    return `${label} · ${describeWindow(SESSION_LABEL, session)} / ${describeWindow(WEEK_LABEL, week)}`;
 };
 
 export function LimitRingButton({
@@ -126,38 +111,70 @@ export function LimitRingButton({
     onClick: () => void;
 }) {
     const { label, Icon, stroke } = PROVIDERS[cli];
-    const { session, week } = limitWindows(limits);
-    const description = describe(label, limits, session, week);
+    const { session, week, month } = limitWindows(limits);
+    const windows = [session, week, month].filter((limit) => limit !== null);
+
+    if (windows.length === 0) {
+        return null;
+    }
+
+    const description = `${label} · ${windows.map(describeWindow).join(' / ')}`;
+
+    const setDefaultCli = async () => {
+        try {
+            await ideSettings.update({ defaultCli: cli });
+            toast.success(t('sidebar.default_cli_saved', { provider: label }));
+        } catch (caught) {
+            toast.error(errorText(caught));
+        }
+    };
 
     return (
-        <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label={description}
-            title={description}
-            onClick={onClick}
-            className="relative rounded-lg text-muted-foreground transition-colors duration-150 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground motion-reduce:transition-none"
-        >
-            <svg
-                aria-hidden="true"
-                viewBox="0 0 32 32"
-                className="absolute inset-0 m-auto size-8 -rotate-90"
-            >
-                <LimitArc
-                    radius={SESSION_RADIUS}
-                    limit={session}
-                    stroke={stroke}
-                />
-                <LimitArc radius={WEEK_RADIUS} limit={week} stroke={stroke} />
-            </svg>
-            <Icon
-                aria-hidden
-                className={cn(
-                    'relative size-3.5 transition-opacity duration-150 motion-reduce:transition-none',
-                    session === null && week === null && 'opacity-60',
-                )}
-            />
-        </Button>
+        <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+                <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label={description}
+                    title={description}
+                    className="relative rounded-full text-muted-foreground transition-colors duration-150 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-[state=open]:bg-sidebar-accent motion-reduce:transition-none"
+                >
+                    <svg
+                        aria-hidden="true"
+                        viewBox="0 0 32 32"
+                        className="absolute inset-0 m-auto size-8 -rotate-90"
+                    >
+                        {windows.map((limit, index) => (
+                            <LimitArc
+                                key={limit.label}
+                                radius={OUTER_RADIUS - index * RING_SPACING}
+                                limit={limit}
+                                stroke={stroke}
+                            />
+                        ))}
+                    </svg>
+                    <Icon
+                        aria-hidden
+                        className={cn(
+                            'relative',
+                            windows.length === 1 && 'size-4.5',
+                            windows.length === 2 && 'size-4',
+                            windows.length === 3 && 'size-3.5',
+                        )}
+                    />
+                </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent side="right" align="end" sideOffset={8}>
+                <DropdownMenuItem onSelect={setDefaultCli}>
+                    <Star aria-hidden="true" />
+                    {t('sidebar.set_default_cli')}
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={onClick}>
+                    <ChartColumn aria-hidden="true" />
+                    {t('sidebar.open_statistics')}
+                </DropdownMenuItem>
+            </DropdownMenuContent>
+        </DropdownMenu>
     );
 }

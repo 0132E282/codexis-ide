@@ -55,8 +55,8 @@ export function ChatStartUsage({
     const limits = available?.limits[cli];
 
     const provider = cli === 'claude' ? 'Claude' : 'Codex';
-    const { session, week } = limitWindows(limits);
-    const windows = [session, week].filter(
+    const { session, week, month } = limitWindows(limits);
+    const windows = [session, week, month].filter(
         (limit): limit is LimitUsage => limit !== null,
     );
 

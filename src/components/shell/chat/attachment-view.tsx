@@ -47,7 +47,7 @@ export function AttachmentView({ path, name }: { path: string; name: string }) {
                 src={source}
                 alt={name}
                 title={name}
-                className="size-20 rounded-lg border object-cover"
+                className="h-20 w-32 max-w-full rounded-lg border bg-card object-contain"
             />
         );
     }

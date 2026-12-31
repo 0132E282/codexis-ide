@@ -164,6 +164,8 @@ export const shellSettingsVietnamese: Record<string, string> = {
     'errors.settings.invalid': 'Cài đặt không hợp lệ.',
     'errors.settings.save_failed': 'Không lưu được cài đặt.',
     'errors.settings.load_failed': 'Không đọc được cài đặt đã lưu.',
+    'errors.settings.open_plans_folder_failed':
+        'Không mở được thư mục. Hãy kiểm tra đường dẫn và đảm bảo thư mục đã tồn tại trong dự án.',
     'errors.settings.bad_plans_dir':
         'Thư mục plan phải là đường dẫn tương đối nằm trong dự án.',
     'errors.activity.load_failed': 'Không đọc được nhật ký hoạt động đã lưu.',
@@ -336,7 +338,7 @@ export const shellSettingsVietnamese: Record<string, string> = {
         'Tùy chỉnh giao diện của Codexis IDE và trình soạn thảo mã trên thiết bị của bạn.',
     'settings_dialog.files': 'Tệp & thư mục',
     'settings_dialog.files_description':
-        'Nơi lưu plan và khi nào dữ liệu đã lưu quá lớn.',
+        'Chọn nơi lưu plan và ngưỡng cảnh báo dung lượng.',
     'settings_dialog.terminal': 'Terminal',
     'settings_dialog.terminal_description':
         'Cách chữ hiển thị trong các khung terminal.',

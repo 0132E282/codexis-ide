@@ -63,7 +63,9 @@ export function WorkspaceShortcuts({
     onOpenTerminal,
     onOpenChanges,
     onFindFile,
+    className,
 }: {
+    className?: string;
     onOpenTerminal?: () => void;
     onOpenChanges?: () => void;
     onFindFile?: () => void;
@@ -72,6 +74,7 @@ export function WorkspaceShortcuts({
         <>
             {onOpenTerminal && (
                 <ActionButton
+                    className={className}
                     icon={Terminal}
                     label={t('workspace_pane.mobile_terminal')}
                     keys={[MODIFIER, 'T']}
@@ -81,6 +84,7 @@ export function WorkspaceShortcuts({
             )}
             {onOpenChanges && (
                 <ActionButton
+                    className={className}
                     icon={Files}
                     label={t('workspace_pane.mobile_changes')}
                     keys={[MODIFIER, SHIFT, 'G']}
@@ -90,6 +94,7 @@ export function WorkspaceShortcuts({
             )}
             {onFindFile && (
                 <ActionButton
+                    className={className}
                     icon={Search}
                     label={t('quick_open.find_file')}
                     keys={[MODIFIER, 'P']}
@@ -104,13 +109,16 @@ export function WorkspaceShortcuts({
 export function StarterButtons({
     starters,
     onPick,
+    className,
 }: {
+    className?: string;
     starters: DeveloperStarter[];
     onPick: (text: string) => void;
 }) {
     return starters.map(({ text, icon }) => (
         <ActionButton
             key={text}
+            className={className}
             icon={icon}
             label={text}
             onClick={() => onPick(text)}

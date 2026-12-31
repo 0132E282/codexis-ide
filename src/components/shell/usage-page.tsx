@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import type { LimitCli } from '@/hooks/use-active-limits';
+import type { QuotaRingCli } from '@/lib/ide-auth';
 import { errorText } from '@/lib/ide';
 import { ideSettings } from '@/lib/ide-settings';
 import { DEFAULT_MODEL_PRICES, type ModelPrice } from '@/lib/model-pricing';
@@ -40,7 +40,7 @@ export function UsagePage() {
     const [prices, setPrices] = useState<ModelPrice[]>(DEFAULT_MODEL_PRICES);
     const [showQuotaRings, setShowQuotaRings] = useState<boolean | null>(null);
     const [settingsFailure, setSettingsFailure] = useState<string | null>(null);
-    const [managing, setManaging] = useState<LimitCli | null>(null);
+    const [managing, setManaging] = useState<QuotaRingCli | null>(null);
     const [history, setHistory] = useState<DailyUsage[] | null>(null);
     const [historyFailure, setHistoryFailure] = useState<string | null>(null);
     const [sessionLogs, setSessionLogs] = useState<SessionLogUsage[] | null>(

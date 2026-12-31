@@ -395,6 +395,13 @@ impl Workspace {
         self.access(&Guarded).existing_file(path)
     }
 
+    /// Resolves a folder under the same policy used when writing a file inside it.
+    pub(crate) fn existing_directory(&self, path: &str) -> Result<PathBuf> {
+        let relative = self.allowed_relative(path)?;
+        self.access(&Guarded)
+            .parent_directory(&format!("{relative}/x"))
+    }
+
     pub fn allowed_relative(&self, path: &str) -> Result<String> {
         self.access(&Guarded).allowed_relative(path)
     }

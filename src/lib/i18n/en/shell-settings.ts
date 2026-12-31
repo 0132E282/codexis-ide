@@ -169,6 +169,8 @@ export const shellSettingsEnglish: Record<string, string> = {
     'errors.settings.invalid': 'The settings are not valid.',
     'errors.settings.save_failed': 'Could not save the settings.',
     'errors.settings.load_failed': 'Could not read the saved settings.',
+    'errors.settings.open_plans_folder_failed':
+        'Could not open the folder. Check the path and make sure the folder exists inside the project.',
     'errors.settings.bad_plans_dir':
         'The plans folder must be a relative path inside the project.',
     'errors.activity.load_failed': 'Could not read the saved activity.',
@@ -351,7 +353,7 @@ export const shellSettingsEnglish: Record<string, string> = {
         'Customize how Codexis IDE and its code editor look on your device.',
     'settings_dialog.files': 'Files & Folders',
     'settings_dialog.files_description':
-        'Where plans are saved and when stored data gets too large.',
+        'Choose where to save plans and when to show storage warnings.',
     'settings_dialog.terminal': 'Terminal',
     'settings_dialog.terminal_description':
         'How text looks in the terminal panels.',

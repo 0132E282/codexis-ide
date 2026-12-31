@@ -2,6 +2,11 @@ import { translateError } from '@/lib/i18n';
 import type { Profile } from '@/lib/ide-profiles';
 import { invoke } from '@/lib/invoke';
 
+export type GithubAccount = {
+    login: string;
+    active: boolean;
+};
+
 export type AuthProvider =
     'claude' | 'codex' | 'gemini' | 'antigravity' | 'github';
 
@@ -114,6 +119,9 @@ export const ideAuth = {
         invoke<LimitUsage[] | null>('codex_usage_profile', { profile }),
     /** Profile of the GitHub account `gh` is signed in with (login, name, email, avatar). */
     githubProfile: () => invoke<GithubProfile>('github_profile'),
+    githubAccounts: () => invoke<GithubAccount[]>('github_accounts'),
+    switchGithubAccount: (login: string) =>
+        invoke<void>('github_switch_account', { login }),
     /** Starts the tool's own login (opens the browser); GitHub resolves with the one-time code to type there, Antigravity with its sign-in URL (then asks for the code through `submitCode`). */
     login: (provider: AuthProvider, profile?: number) =>
         invoke<string | null>('auth_login', { provider, profile }),

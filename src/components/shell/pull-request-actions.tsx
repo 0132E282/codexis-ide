@@ -83,7 +83,7 @@ async function getAiCli() {
     const settings = await ideSettings.get();
     const cliName = settings.defaultCli || 'claude';
     const model =
-        cliName === 'codex' ? settings.codexModel : settings.claudeModel;
+        cliName === 'antigravity' ? null : settings[`${cliName}Model`];
 
     return { cliName, model: model || null };
 }

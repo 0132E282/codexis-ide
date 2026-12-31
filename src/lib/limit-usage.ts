@@ -137,37 +137,47 @@ export const limitColor = (percent: number): string =>
         normal: 'bg-green-500',
     })[limitLevel(percent)];
 
-/** The names the backend gives the session and weekly windows. */
+/** The names the backend gives the session, weekly and monthly windows. */
 export const SESSION_LABEL = 'Current session';
 export const WEEK_LABEL = 'Current week (all models)';
+
+const MONTH_LABEL = 'Current month (all models)';
 
 export const LIMIT_LABELS: Record<string, string> = {
     [SESSION_LABEL]: 'limit_usage.session',
     [WEEK_LABEL]: 'limit_usage.week',
+    [MONTH_LABEL]: 'limit_usage.month',
 };
 
-/**
- * The short (session) and weekly windows of a plan, picked by the label the backend gives each window:
- * Codex names them from `windowDurationMins` (at most 5 hours: "Current session", at least a day: "Current week (all models)"), Claude prints the same names in `/usage`.
- * The weekly window is the all-models one; without it, the most used model-specific week ("Current week (Sonnet)").
- */
-export const limitWindows = (
-    limits: LimitUsage[] | null | undefined,
-): { session: LimitUsage | null; week: LimitUsage | null } => {
+/** Prefer the all-models quota, otherwise show the most used model. */
+const selectWindow = (
+    limits: LimitUsage[],
+    period: 'Current week' | 'Current month',
+    allModels: string,
+): LimitUsage | null => {
+    let highest: LimitUsage | null = null;
+
+    for (const limit of limits) {
+        if (limit.label === allModels) return limit;
+
+        if (
+            limit.label.startsWith(period) &&
+            (highest === null || limit.percent > highest.percent)
+        ) {
+            highest = limit;
+        }
+    }
+
+    return highest;
+};
+
+export const limitWindows = (limits: LimitUsage[] | null | undefined) => {
     const all = limits ?? [];
-    const weeks = all.filter((limit) => limit.label.startsWith('Current week'));
 
     return {
         session: all.find((limit) => limit.label === SESSION_LABEL) ?? null,
-        week:
-            weeks.find((limit) => limit.label === WEEK_LABEL) ??
-            weeks.reduce<LimitUsage | null>(
-                (most, limit) =>
-                    most === null || limit.percent > most.percent
-                        ? limit
-                        : most,
-                null,
-            ),
+        week: selectWindow(all, 'Current week', WEEK_LABEL),
+        month: selectWindow(all, 'Current month', MONTH_LABEL),
     };
 };
 
@@ -177,6 +187,12 @@ export const limitLabel = (label: string): string => {
 
     if (key !== undefined) {
         return t(key);
+    }
+
+    const monthlyModel = /^Current month \((.+)\)$/.exec(label)?.[1];
+
+    if (monthlyModel) {
+        return t('limit_usage.month_model', { model: monthlyModel });
     }
 
     const model = /^Current week \((.+)\)$/.exec(label)?.[1];

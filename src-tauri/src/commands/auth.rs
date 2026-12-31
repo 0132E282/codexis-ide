@@ -3,7 +3,8 @@ pub mod availability;
 
 use super::blocking;
 use crate::auth::{
-    self, AuthTool, ClaudeAuth, CodexAuth, GithubAuth, GithubProfile, LimitUsage, ProviderStatus,
+    self, AuthTool, ClaudeAuth, CodexAuth, GithubAccount, GithubAuth, GithubProfile, LimitUsage,
+    ProviderStatus,
 };
 use crate::cli::{CliKind, Environment};
 use crate::profiles::{self, ProfileStore};
@@ -42,6 +43,24 @@ pub async fn auth_status_profile(
             .auth()
             .ok_or("auth.unsupported")?
             .status(&environment))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn github_accounts(app: AppHandle) -> Result<Vec<GithubAccount>, String> {
+    blocking("auth.status_failed", move || {
+        let environment = profile_environment(&app, CliKind::Github, profiles::DEFAULT_PROFILE)?;
+        GithubAuth.accounts(&environment)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn github_switch_account(app: AppHandle, login: String) -> Result<(), String> {
+    blocking("auth.gh_failed", move || {
+        let environment = profile_environment(&app, CliKind::Github, profiles::DEFAULT_PROFILE)?;
+        GithubAuth.switch_account(&environment, &login)
     })
     .await
 }

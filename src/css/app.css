@@ -89,7 +89,6 @@
     --chart-3: #737373;
     --chart-4: #999999;
     --chart-5: #b8b8b8;
-    --radius: 4px;
     --sidebar: #eeeeee;
     --sidebar-foreground: #262626;
     --sidebar-primary: #c96f48;
@@ -181,7 +180,7 @@ html.no-transitions *::after {
     margin-left: 4px;
     padding: 2px 10px;
     border: 1px solid var(--border, #d4d4d8);
-    border-radius: 6px;
+    border-radius: var(--radius-sm);
     background: var(--popover, #fff);
     color: var(--popover-foreground, #111);
     font-size: 12px;
@@ -308,7 +307,7 @@ html.no-transitions *::after {
     max-width: 28rem;
     padding: 0.5rem 0.75rem;
     border: 1px solid var(--border);
-    border-radius: var(--radius);
+    border-radius: var(--radius-lg);
     background-color: var(--popover);
     color: var(--popover-foreground);
     font-size: 12px;

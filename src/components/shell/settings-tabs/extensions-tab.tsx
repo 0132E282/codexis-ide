@@ -1,4 +1,9 @@
-import { Fragment, useCallback, useEffect, useState } from 'react';
+import { Blocks, ChevronDown } from 'lucide-react';
+import csharpLogo from 'material-icon-theme/icons/csharp.svg';
+import phpLogo from 'material-icon-theme/icons/php.svg';
+import rustLogo from 'material-icon-theme/icons/rust.svg';
+import tailwindLogo from 'material-icon-theme/icons/tailwindcss.svg';
+import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -15,9 +20,17 @@ import type {
     ServerState,
 } from '@/lib/ide-language-server';
 import { cn } from '@/lib/utils';
+import { SettingsCard } from './settings-layout';
+
+const SERVER_LOGOS = new Map([
+    ['rust-analyzer', rustLogo],
+    ['intelephense', phpLogo],
+    ['tailwindcss', tailwindLogo],
+    ['csharp-ls', csharpLogo],
+]);
 
 const SELECT_CLASS =
-    'h-8 rounded-sm border border-input bg-card px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring';
+    'h-8 min-w-0 max-w-full rounded-sm border border-input bg-card px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
 const SOURCES: ServerSourceSetting[] = ['auto', 'vscode', 'path', 'download'];
 const EXTENSION_ROOTS: ExtensionRoot[] = [
@@ -155,7 +168,7 @@ function ServerDetail({
                         </select>
                     </Field>
                 )}
-                <span className="ml-auto flex items-center gap-2">
+                <span className="ml-auto flex flex-wrap items-center justify-end gap-2">
                     {info.canDownload && (
                         <Button
                             type="button"
@@ -417,77 +430,59 @@ export function ExtensionsTab() {
             <p className="text-xs text-muted-foreground">
                 {t('extensions_tab.intro')}
             </p>
-            <div className="overflow-x-auto rounded-md border text-xs">
-                <table className="w-full text-left">
-                    <thead className="bg-muted/50 text-muted-foreground">
-                        <tr>
-                            <th className="px-2 py-1.5 font-medium">
-                                {t('extensions_tab.language')}
-                            </th>
-                            <th className="px-2 py-1.5 font-medium">
-                                {t('extensions_tab.server')}
-                            </th>
-                            <th className="w-full px-2 py-1.5 font-medium">
-                                {t('extensions_tab.source_in_use')}
-                            </th>
-                            <th className="px-2 py-1.5 font-medium">
-                                {t('extensions_tab.state')}
-                            </th>
-                            <th className="px-2 py-1.5 font-medium">
-                                {t('extensions_tab.enabled')}
-                            </th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {servers.map((info) => {
-                            const candidate = selectedCandidate(info);
-                            const open = openId === info.id;
+            <div className="@container">
+                <div className="grid items-start gap-3 @2xl:grid-cols-2">
+                    {servers.map((info) => {
+                        const candidate = selectedCandidate(info);
+                        const logo = SERVER_LOGOS.get(info.id);
+                        const open = openId === info.id;
+                        const detailId = `extensions-${info.id}-details`;
 
-                            return (
-                                <Fragment key={info.id}>
-                                    <tr
-                                        className="cursor-pointer border-t transition-colors duration-150 hover:bg-muted/30 motion-reduce:transition-none"
+                        return (
+                            <SettingsCard
+                                key={info.id}
+                                className="min-w-0 [overflow-wrap:anywhere]"
+                            >
+                                <div className="relative">
+                                    <button
+                                        type="button"
+                                        aria-expanded={open}
+                                        aria-controls={
+                                            open ? detailId : undefined
+                                        }
                                         onClick={() =>
                                             setOpenId(open ? null : info.id)
                                         }
+                                        className="flex w-full flex-col gap-3 rounded-lg p-4 text-left transition-colors hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none"
                                     >
-                                        <td className="px-2 py-1.5">
-                                            {info.languages.join(', ')}
-                                        </td>
-                                        <td className="px-2 py-1.5">
-                                            <button
-                                                type="button"
-                                                aria-expanded={open}
-                                                className="text-left font-medium whitespace-nowrap underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                                            >
-                                                {info.name}
-                                            </button>
-                                        </td>
-                                        <td className="px-2 py-1.5">
-                                            {candidate === null ? (
-                                                <Badge variant="outline">
-                                                    {t(
-                                                        'extensions_tab.not_installed',
-                                                    )}
-                                                </Badge>
+                                        <span className="flex w-full items-center gap-2 pr-12">
+                                            {logo ? (
+                                                <img
+                                                    src={logo}
+                                                    alt=""
+                                                    className="size-6 shrink-0"
+                                                />
                                             ) : (
-                                                <span className="flex flex-wrap items-center gap-2">
-                                                    <Badge variant="secondary">
-                                                        {originLabel(
-                                                            candidate.origin,
-                                                        )}
-                                                    </Badge>
-                                                    <span>
-                                                        {candidate.label}
-                                                        {candidate.version !==
-                                                        null
-                                                            ? ` ${candidate.version}`
-                                                            : ''}
-                                                    </span>
-                                                </span>
+                                                <Blocks
+                                                    aria-hidden="true"
+                                                    className="size-6 shrink-0 text-muted-foreground"
+                                                />
                                             )}
-                                        </td>
-                                        <td className="px-2 py-1.5">
+                                            <span className="text-sm font-semibold">
+                                                {info.name}
+                                            </span>
+                                            <ChevronDown
+                                                aria-hidden="true"
+                                                className={cn(
+                                                    'ml-auto size-4 shrink-0 text-muted-foreground motion-safe:transition-transform',
+                                                    open && 'rotate-180',
+                                                )}
+                                            />
+                                        </span>
+                                        <span className="text-xs text-muted-foreground">
+                                            {info.languages.join(', ')}
+                                        </span>
+                                        <span className="flex w-full flex-wrap items-center gap-2 text-xs">
                                             <Badge
                                                 variant={
                                                     STATE_VARIANT[info.state]
@@ -497,82 +492,98 @@ export function ExtensionsTab() {
                                                     `extensions_tab.state_${info.state}`,
                                                 )}
                                             </Badge>
-                                        </td>
-                                        <td
-                                            className="px-2 py-1.5"
-                                            onClick={(event) =>
-                                                event.stopPropagation()
+                                            {candidate ? (
+                                                <>
+                                                    <Badge variant="outline">
+                                                        {originLabel(
+                                                            candidate.origin,
+                                                        )}
+                                                    </Badge>
+                                                    <span className="text-muted-foreground">
+                                                        {candidate.label}
+                                                        {candidate.version !==
+                                                        null
+                                                            ? ` ${candidate.version}`
+                                                            : ''}
+                                                    </span>
+                                                </>
+                                            ) : (
+                                                info.state !== 'missing' && (
+                                                    <Badge variant="outline">
+                                                        {t(
+                                                            'extensions_tab.not_installed',
+                                                        )}
+                                                    </Badge>
+                                                )
+                                            )}
+                                        </span>
+                                    </button>
+                                    <Switch
+                                        className="absolute top-7 right-4 -translate-y-1/2"
+                                        aria-label={t(
+                                            'extensions_tab.enable_server',
+                                            { name: info.name },
+                                        )}
+                                        checked={info.enabled}
+                                        disabled={busyId === info.id}
+                                        onCheckedChange={(checked) =>
+                                            void toggle(info, checked)
+                                        }
+                                    />
+                                </div>
+                                {open && (
+                                    <div id={detailId}>
+                                        <ServerDetail
+                                            info={info}
+                                            busy={busyId === info.id}
+                                            onConfigure={(
+                                                source,
+                                                extensionRoot,
+                                            ) =>
+                                                void configure(
+                                                    info,
+                                                    info.enabled,
+                                                    source,
+                                                    extensionRoot,
+                                                )
                                             }
-                                        >
-                                            <Switch
-                                                aria-label={t(
-                                                    'extensions_tab.enable_server',
-                                                    { name: info.name },
-                                                )}
-                                                checked={info.enabled}
-                                                disabled={busyId === info.id}
-                                                onCheckedChange={(checked) =>
-                                                    void toggle(info, checked)
-                                                }
-                                            />
-                                        </td>
-                                    </tr>
-                                    {open && (
-                                        <tr className="border-t bg-muted/20">
-                                            <td colSpan={5}>
-                                                <ServerDetail
-                                                    info={info}
-                                                    busy={busyId === info.id}
-                                                    onConfigure={(
-                                                        source,
-                                                        extensionRoot,
-                                                    ) =>
-                                                        void configure(
-                                                            info,
-                                                            info.enabled,
-                                                            source,
-                                                            extensionRoot,
-                                                        )
-                                                    }
-                                                    onRestart={() =>
-                                                        void run(info, () =>
-                                                            ideLanguageServer.restart(
-                                                                null,
-                                                                info.id,
-                                                            ),
-                                                        )
-                                                    }
-                                                    onInstall={() =>
-                                                        void run(info, () =>
-                                                            ideLanguageServer.install(
-                                                                info.id,
-                                                            ),
-                                                        )
-                                                    }
-                                                    onUninstall={() =>
-                                                        void run(info, () =>
-                                                            ideLanguageServer.uninstall(
-                                                                info.id,
-                                                            ),
-                                                        )
-                                                    }
-                                                    onStop={() =>
-                                                        void run(info, () =>
-                                                            ideLanguageServer.stop(
-                                                                null,
-                                                                info.id,
-                                                            ),
-                                                        )
-                                                    }
-                                                />
-                                            </td>
-                                        </tr>
-                                    )}
-                                </Fragment>
-                            );
-                        })}
-                    </tbody>
-                </table>
+                                            onRestart={() =>
+                                                void run(info, () =>
+                                                    ideLanguageServer.restart(
+                                                        null,
+                                                        info.id,
+                                                    ),
+                                                )
+                                            }
+                                            onInstall={() =>
+                                                void run(info, () =>
+                                                    ideLanguageServer.install(
+                                                        info.id,
+                                                    ),
+                                                )
+                                            }
+                                            onUninstall={() =>
+                                                void run(info, () =>
+                                                    ideLanguageServer.uninstall(
+                                                        info.id,
+                                                    ),
+                                                )
+                                            }
+                                            onStop={() =>
+                                                void run(info, () =>
+                                                    ideLanguageServer.stop(
+                                                        null,
+                                                        info.id,
+                                                    ),
+                                                )
+                                            }
+                                        />
+                                    </div>
+                                )}
+                            </SettingsCard>
+                        );
+                    })}
+                </div>
             </div>
         </div>
     );
