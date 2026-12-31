@@ -38,6 +38,10 @@ import { useFullscreen } from '@/hooks/use-fullscreen';
 import { useActivityEvents } from '@/hooks/use-activity-events';
 import { useFileDropGuard } from '@/hooks/use-file-drop-guard';
 import { FRESH, usePaneState } from '@/hooks/use-pane-state';
+import {
+    AvailableCliContext,
+    useAvailableCli,
+} from '@/hooks/use-available-cli';
 import { canChat, useAuthStatus } from '@/hooks/use-auth-status';
 import { useResizableWidth } from '@/hooks/use-resizable-width';
 import { useWorkspace } from '@/hooks/use-workspace';
@@ -407,6 +411,7 @@ export default function App() {
     }, []);
     // * Sign-in of the AI CLIs and GitHub: the app stays behind the login screen until one AI CLI is signed in.
     const auth = useAuthStatus(false);
+    const availableCli = useAvailableCli(auth.statuses, auth.refresh);
 
     // * The split screen spans projects, so it is one list for the whole app, kept in the backend with each chat's tile: read at start, read again after each change (it brings the titles). It is shown from two chats on; a saved one is shown again at start.
     const [groups, setGroups] = useState<GridMember[][]>([]);
@@ -1800,7 +1805,7 @@ export default function App() {
     );
 
     // * fixed inset-0, not h-screen: in native fullscreen 100vh can be taller than the visible area (the notch inset) and push the bottom of the layout off the screen.
-    return (
+    const layout = (
         <div className="fixed inset-0 flex flex-col overflow-hidden bg-background text-sm text-foreground">
             {appTitlebar}
             <div className="relative flex min-h-0 flex-1 overflow-clip">
@@ -2439,5 +2444,10 @@ export default function App() {
             </div>
             <UpdateBanner />
         </div>
+    );
+    return (
+        <AvailableCliContext.Provider value={availableCli}>
+            {layout}
+        </AvailableCliContext.Provider>
     );
 }

@@ -1,3 +1,4 @@
+import { useContext } from 'react';
 import {
     Activity,
     ChartColumn,
@@ -13,8 +14,8 @@ import {
 import { Button } from '@/components/ui/button';
 import { AccountMenu } from '@/components/shell/sidebar-footer';
 import { LimitRingButton } from '@/components/shell/limit-ring-button';
-import { useActiveLimits } from '@/hooks/use-active-limits';
-import { useShowQuotaRings } from '@/hooks/use-show-quota-rings';
+import { AvailableCliContext } from '@/hooks/use-available-cli';
+import { limitWindows } from '@/lib/limit-usage';
 import { useRunningRoots } from '@/components/shell/chat/use-chat-session';
 import type { SettingsTab } from '@/components/shell/settings-dialog';
 import type { ChatConversation, Project } from '@/lib/ide';
@@ -53,8 +54,7 @@ export function AppRail({
     onOpenSettings: (tab: SettingsTab) => void;
     onOpenUsage: () => void;
 }) {
-    const showQuotaRings = useShowQuotaRings();
-    const limits = useActiveLimits(showQuotaRings);
+    const available = useContext(AvailableCliContext);
 
     return (
         <nav
@@ -105,20 +105,22 @@ export function AppRail({
                 </Button>
             </div>
             <div className="mt-auto flex flex-col items-center gap-1 pb-2">
-                {showQuotaRings && (
-                    <>
-                        <LimitRingButton
-                            cli="claude"
-                            limits={limits.claude}
-                            onClick={onOpenUsage}
-                        />
-                        <LimitRingButton
-                            cli="codex"
-                            limits={limits.codex}
-                            onClick={onOpenUsage}
-                        />
-                    </>
-                )}
+                {available?.showQuotaRings &&
+                    (['claude', 'codex', 'antigravity'] as const).map(
+                        (cli) => {
+                        if (!available[cli]) return null;
+                        const limits = available.limits[cli];
+                        const { session, week } = limitWindows(limits);
+                        if (!session && !week) return null;
+                        return (
+                            <LimitRingButton
+                                key={cli}
+                                cli={cli}
+                                limits={limits}
+                                onClick={onOpenUsage}
+                            />
+                        );
+                    })}
             </div>
             <div className="flex w-full justify-center border-t border-sidebar-border pt-2">
                 <AccountMenu

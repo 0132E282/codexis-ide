@@ -85,6 +85,7 @@ pub fn run() {
     logging::init();
 
     tauri::Builder::default()
+        .manage(commands::auth::availability::LoginSnapshot::default())
         .menu(app_menu::build)
         .on_menu_event(|app, event| app_menu::handle_event(app, &event))
         .on_window_event(|window, event| {
@@ -144,6 +145,7 @@ pub fn run() {
             commands::files::open_in_vscode,
             commands::terminal::terminal_open,
             commands::terminal::terminal_write,
+            commands::terminal::terminal_insert_path,
             commands::terminal::terminal_resize,
             commands::terminal::terminal_close,
             commands::terminal::terminal_snapshot,
@@ -226,6 +228,10 @@ pub fn run() {
             commands::attachments::attachment_read,
             commands::attachments::chat_image_read,
             commands::auth::auth_status,
+            commands::auth::availability::cli_availability,
+            commands::auth::accounts::cli_accounts,
+            commands::auth::accounts::cli_retry_candidate,
+            commands::auth::accounts::cli_apply_candidate,
             commands::auth::auth_status_profile,
             commands::auth::github_profile,
             commands::auth::claude_usage_profile,

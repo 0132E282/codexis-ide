@@ -90,6 +90,10 @@ impl ProfileStore {
             return DEFAULT_PROFILE;
         };
 
+        Self::read_active_id(&connection, cli).unwrap_or(DEFAULT_PROFILE)
+    }
+
+    fn read_active_id(connection: &Connection, cli: &str) -> Result<i64, ProfileError> {
         connection
             .query_row(
                 "SELECT a.profile_id FROM active_profiles a
@@ -99,9 +103,8 @@ impl ProfileStore {
                 |row| row.get(0),
             )
             .optional()
-            .ok()
-            .flatten()
-            .unwrap_or(DEFAULT_PROFILE)
+            .map(|id| id.unwrap_or(DEFAULT_PROFILE))
+            .map_err(|_| ProfileError::Failed)
     }
 
     /// Every profile of every CLI, the default one first in each.
@@ -112,10 +115,17 @@ impl ProfileStore {
         let mut profiles = Vec::new();
 
         for kind in CliKind::ALL {
+            profiles.extend(self.list_for(kind)?);
+        }
+        Ok(profiles)
+    }
+
+    pub(crate) fn list_for(&self, kind: CliKind) -> Result<Vec<Profile>, ProfileError> {
             let cli = kind.name();
-            let active = self.active_id(cli);
+            let connection = self.lock()?;
+            let active = Self::read_active_id(&connection, cli)?;
             let rows = sql::list_ordered(
-                &*self.lock()?,
+                &connection,
                 "profiles",
                 &["id", "name"],
                 Condition::all().add(same("cli", cli)),
@@ -124,20 +134,18 @@ impl ProfileStore {
             )
             .map_err(|_| ProfileError::Failed)?;
 
-            profiles.push(Profile {
+            let mut profiles = vec![Profile {
                 id: DEFAULT_PROFILE,
                 cli: cli.to_string(),
                 name: DEFAULT_NAME.to_string(),
                 active: active == DEFAULT_PROFILE,
-            });
+            }];
             profiles.extend(rows.into_iter().map(|(id, name)| Profile {
                 id,
                 cli: cli.to_string(),
                 name,
                 active: id == active,
             }));
-        }
-
         Ok(profiles)
     }
 
@@ -274,13 +282,52 @@ impl ProfileStore {
         Self::variable(cli)?;
         self.environment(cli, id)?;
 
+        Self::write_active_id(&*self.lock()?, cli, id)
+    }
+
+    /// Recheck both profiles under the same lock as manual selection and deletion.
+    pub(crate) fn select_if_active(
+        &self,
+        cli: &str,
+        expected: i64,
+        selected: i64,
+    ) -> Result<bool, ProfileError> {
+        Self::variable(cli)?;
+        let connection = self.lock()?;
+        if Self::read_active_id(&connection, cli)? != expected || selected == expected {
+            return Ok(false);
+        }
+        Self::validate_profile(&connection, cli, selected)?;
+        Self::write_active_id(&connection, cli, selected)?;
+        Ok(true)
+    }
+
+    fn write_active_id(connection: &Connection, cli: &str, id: i64) -> Result<(), ProfileError> {
         sql::upsert(
-            &*self.lock()?,
+            connection,
             "active_profiles",
             &["cli"],
             vec![("cli", cli.into()), ("profile_id", id.into())],
         )
         .map_err(|_| ProfileError::Failed)?;
+
+        Ok(())
+    }
+
+    fn validate_profile(connection: &Connection, cli: &str, id: i64) -> Result<(), ProfileError> {
+        if id == DEFAULT_PROFILE { return Ok(()); }
+        let exists = sql::query_first(
+            connection,
+            Query::select()
+                .column(Alias::new("id"))
+                .from(Alias::new("profiles"))
+                .and_where(same("id", id))
+                .and_where(same("cli", cli)),
+            |row| row.get::<_, i64>(0),
+        )
+        .map_err(|_| ProfileError::Failed)?;
+
+        exists.ok_or(ProfileError::NotFound)?;
 
         Ok(())
     }
@@ -300,18 +347,7 @@ impl ProfileStore {
             return Ok(Vec::new());
         }
 
-        let exists = sql::query_first(
-            &*self.lock()?,
-            Query::select()
-                .column(Alias::new("id"))
-                .from(Alias::new("profiles"))
-                .and_where(same("id", id))
-                .and_where(same("cli", cli)),
-            |row| row.get::<_, i64>(0),
-        )
-        .map_err(|_| ProfileError::Failed)?;
-
-        exists.ok_or(ProfileError::NotFound)?;
+        Self::validate_profile(&*self.lock()?, cli, id)?;
 
         let folder = self.folder(cli, id);
 

@@ -1,8 +1,7 @@
 import type { ComponentType } from 'react';
 import { Button } from '@/components/ui/button';
-import type { LimitCli } from '@/hooks/use-active-limits';
-import { ClaudeIcon, CodexIcon } from '@/icons';
-import type { LimitUsage } from '@/lib/ide-auth';
+import { AntigravityIcon, ClaudeIcon, CodexIcon } from '@/icons';
+import type { LimitUsage, QuotaRingCli } from '@/lib/ide-auth';
 import {
     formatResetTitle,
     limitLabel,
@@ -15,7 +14,7 @@ import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
 const PROVIDERS: Record<
-    LimitCli,
+    QuotaRingCli,
     {
         label: string;
         Icon: ComponentType<{ className?: string; 'aria-hidden'?: boolean }>;
@@ -24,6 +23,11 @@ const PROVIDERS: Record<
 > = {
     claude: { label: 'Claude', Icon: ClaudeIcon, stroke: 'stroke-primary' },
     codex: { label: 'Codex', Icon: CodexIcon, stroke: 'stroke-foreground' },
+    antigravity: {
+        label: 'Antigravity',
+        Icon: AntigravityIcon,
+        stroke: 'stroke-chart-3',
+    },
 };
 
 const LEVEL_STROKES = {
@@ -117,7 +121,7 @@ export function LimitRingButton({
     limits,
     onClick,
 }: {
-    cli: LimitCli;
+    cli: QuotaRingCli;
     limits: LimitUsage[] | null | undefined;
     onClick: () => void;
 }) {

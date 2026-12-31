@@ -443,9 +443,9 @@ export const TurnSteps = memo(function TurnSteps({
                 (step) =>
                     step.kind !== 'tool' ||
                     step.agent === undefined ||
-                    isAgentRunning(step.agent),
+                    (running && isAgentRunning(step.agent)),
             ),
-        [result, steps],
+        [result, running, steps],
     );
     const workingFiles = running ? activeFilePaths(steps) : [];
     const runningTools = running

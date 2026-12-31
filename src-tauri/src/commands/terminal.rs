@@ -37,6 +37,36 @@ pub fn terminal_write(terminals: State<Terminals>, id: String, data: String) -> 
         .map_err(|error| error.to_string())
 }
 
+// A drop inserts one word, never Enter or terminal control sequences.
+fn path_input(path: &str) -> Result<String, &'static str> {
+    if path.is_empty() || path.chars().any(char::is_control) {
+        return Err("workspace.bad_path");
+    }
+    if cfg!(windows) {
+        // cmd.exe expands environment variables even inside double quotes.
+        if path.contains(['"', '%', '!']) {
+            return Err("workspace.bad_path");
+        }
+        return Ok(format!("\"{path}\" "));
+    }
+    if path
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || b"_@%+=:,./-".contains(&byte))
+    {
+        return Ok(format!("{path} "));
+    }
+    Ok(format!("'{}' ", path.replace('\'', "'\\''")))
+}
+
+#[tauri::command]
+pub fn terminal_insert_path(
+    terminals: State<Terminals>,
+    id: String,
+    path: String,
+) -> Result<(), String> {
+    terminal_write(terminals, id, path_input(&path)?)
+}
+
 #[tauri::command]
 pub fn terminal_resize(
     terminals: State<Terminals>,

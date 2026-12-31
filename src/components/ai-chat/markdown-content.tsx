@@ -1,5 +1,5 @@
 import { Children, isValidElement, memo, useMemo } from 'react';
-import type { ReactNode } from 'react';
+import type { MouseEvent, ReactNode } from 'react';
 import ReactMarkdown, {
     defaultUrlTransform,
     type Options,
@@ -8,6 +8,7 @@ import type { Components, ExtraProps } from 'react-markdown';
 import rehypeRaw from 'rehype-raw';
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
 import remarkGfm from 'remark-gfm';
+import { toast } from 'sonner';
 import { LocalImage, isLocalImagePath } from '@/components/ai-chat/chat-image';
 import { ChoiceCard } from '@/components/ai-chat/choice-card';
 import type { ChoiceHandlers } from '@/components/ai-chat/choice-card';
@@ -17,9 +18,26 @@ import { FileBlock } from '@/components/ai-chat/file-card';
 import { parseChoices } from '@/lib/choices-parser';
 import { parseDiff } from '@/lib/diff-parser';
 import type { DiffRow } from '@/lib/diff-parser';
+import { errorText, ide } from '@/lib/ide';
 import { cn } from '@/lib/utils';
 
 const ALLOWED_URL = /^(https?:|mailto:)/i;
+
+function openExternalLink(event: MouseEvent<HTMLAnchorElement>) {
+    const url = event.currentTarget.getAttribute('href');
+    if (
+        !url ||
+        !/^https?:\/\//i.test(url) ||
+        !('__TAURI_INTERNALS__' in window)
+    ) {
+        return;
+    }
+
+    event.preventDefault();
+    void ide
+        .browserOpenExternal(url)
+        .catch((error) => toast.error(errorText(error)));
+}
 
 /** * Only http/https/mailto links survive; anything else (relative, javascript:, data:, irc:...) is dropped. */
 function transformUrl(url: string, key: string): string {
@@ -173,6 +191,7 @@ const baseComponents: Components = {
             target="_blank"
             rel="noreferrer noopener"
             {...props}
+            onClick={openExternalLink}
         />
     ),
     // * Remote images would auto-load (tracking/leaks): show the alt text as a plain link instead.
@@ -182,6 +201,7 @@ const baseComponents: Components = {
         ) : typeof src === 'string' && src !== '' ? (
             <a
                 href={src}
+                onClick={openExternalLink}
                 target="_blank"
                 rel="noreferrer noopener"
                 className="font-medium break-all text-primary underline underline-offset-2 hover:opacity-80"

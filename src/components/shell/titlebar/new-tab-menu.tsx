@@ -15,15 +15,15 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { t } from '@/lib/i18n';
 
+const NEW_TAB_PANELS = PANEL_CHOICES.filter((choice) => choice.id !== 'files');
+
 export function NewTabMenu({
     hasProject,
-    needsProject,
     onNewTerminal,
     onNewChat,
     onOpenPanel,
 }: {
     hasProject: boolean;
-    needsProject: string | undefined;
     onNewTerminal: () => void;
     onNewChat: () => void;
     onOpenPanel: (panel: PanelChoice) => void;
@@ -46,7 +46,11 @@ export function NewTabMenu({
             <DropdownMenuContent align="start" className="min-w-56">
                 <DropdownMenuItem
                     disabled={!hasProject}
-                    title={needsProject}
+                    title={
+                        hasProject
+                            ? undefined
+                            : t('titlebar_tabs.needs_project')
+                    }
                     onSelect={onNewTerminal}
                 >
                     <SquareTerminal aria-hidden="true" />
@@ -61,12 +65,10 @@ export function NewTabMenu({
                     </DropdownMenuShortcut>
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
-                {PANEL_CHOICES.map((choice) => (
+                {NEW_TAB_PANELS.map((choice) => (
                     <DropdownMenuItem
                         key={choice.id}
                         data-testid={`titlebar-panel-${choice.id}`}
-                        disabled={!hasProject && choice.id === 'files'}
-                        title={choice.id === 'files' ? needsProject : undefined}
                         onSelect={() => onOpenPanel(choice.id)}
                     >
                         <choice.icon aria-hidden="true" />

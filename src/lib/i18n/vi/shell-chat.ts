@@ -97,7 +97,7 @@ export const shellChatVietnamese: Record<string, string> = {
     'chat_panel.starter_instructions': 'Cải thiện hướng dẫn cho agent',
     'model_menu.choose_ai_and_model': 'Chọn AI và model',
     'model_menu.agent_team_requires_claude':
-        'Chọn Claude hoặc Codex để dùng subagent',
+        'Chọn Claude, Codex hoặc Antigravity để dùng subagent',
     'model_menu.agent_team_shared': 'Được quản lý bởi cài đặt chat chung',
     'reasoning_effort.choose': 'Chọn mức suy nghĩ',
     'reasoning_effort.current': 'Suy nghĩ: {level}',
@@ -121,9 +121,12 @@ export const shellChatVietnamese: Record<string, string> = {
     'project_row.ai_access': 'Dự án AI được phép truy cập',
     'project_row.choose_working_projects': 'Chọn dự án đang làm',
     'project_row.codex_subagents': 'Subagent Codex',
+    'project_row.antigravity_subagents': 'Subagent Antigravity',
     'project_row.claude_agent_team': 'Claude agent team',
     'project_row.enable_codex_subagents':
         'Codex chính chịu trách nhiệm coding; subagent hỗ trợ khảo sát có giới hạn',
+    'project_row.enable_antigravity_subagents':
+        'Antigravity chính chịu trách nhiệm điều phối; subagent hỗ trợ tác vụ song song',
     'project_row.enable_claude_agent_team':
         'Bật subagent của Claude cho lượt này',
     'project_row.no_other_projects_yet':

@@ -221,6 +221,8 @@ pub struct ChatSettings {
     pub claude_playwright_mcp: bool,
     /// Chat turns of the Claude CLI may read project information through the IDE MCP server; off by default.
     pub claude_ide_mcp: bool,
+    /// Chat turns of the Antigravity CLI may delegate work to subagents; on by default.
+    pub antigravity_subagents: bool,
 }
 
 impl Default for ChatSettings {
@@ -263,6 +265,7 @@ impl Default for ChatSettings {
             show_quota_rings: true,
             claude_playwright_mcp: false,
             claude_ide_mcp: false,
+            antigravity_subagents: true,
         }
     }
 }
@@ -581,8 +584,12 @@ impl SettingsStore {
             .connection
             .lock()
             .map_err(|_| SettingsError::LoadFailed)?;
+        Self::read(&connection)
+    }
+
+    fn read(connection: &Connection) -> Result<ChatSettings, SettingsError> {
         let value: Option<String> =
-            sql::find_by_key(&connection, "settings", &["value"], "key", KEY, |row| {
+            sql::find_by_key(connection, "settings", &["value"], "key", KEY, |row| {
                 row.get(0)
             })
             .map_err(|_| SettingsError::LoadFailed)?;
@@ -602,16 +609,43 @@ impl SettingsStore {
     /// # Errors
     /// Fails on invalid values or when the row cannot be written.
     pub fn save(&self, settings: &ChatSettings) -> Result<(), SettingsError> {
-        settings.validate()?;
-
-        let json = serde_json::to_string(settings).map_err(|_| SettingsError::SaveFailed)?;
         let connection = self
             .connection
             .lock()
             .map_err(|_| SettingsError::SaveFailed)?;
+        Self::write(&connection, settings)
+    }
+
+    /// Read the latest preferences and change only the unavailable default under one lock.
+    pub(crate) fn resolve_default_cli(
+        &self,
+        fallback: Option<&str>,
+    ) -> Result<(String, bool), SettingsError> {
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| SettingsError::LoadFailed)?;
+        let mut settings = Self::read(&connection)?;
+        let current = match settings.default_cli.as_str() {
+            "" => "claude",
+            cli => cli,
+        };
+        if let Some(next) =
+            fallback.filter(|next| *next != current && matches!(current, "claude" | "codex"))
+        {
+            settings.default_cli = next.to_owned();
+            Self::write(&connection, &settings)?;
+            return Ok((settings.default_cli, true));
+        }
+        Ok((current.to_owned(), false))
+    }
+
+    fn write(connection: &Connection, settings: &ChatSettings) -> Result<(), SettingsError> {
+        settings.validate()?;
+        let json = serde_json::to_string(settings).map_err(|_| SettingsError::SaveFailed)?;
 
         sql::upsert(
-            &connection,
+            connection,
             "settings",
             &["key"],
             vec![("key", Value::from(KEY)), ("value", Value::from(json))],

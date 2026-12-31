@@ -248,6 +248,8 @@ export const ide = {
         invoke<void>('terminal_open', { id, columns, rows, root }),
     terminalWrite: (id: string, data: string) =>
         invoke<void>('terminal_write', { id, data }),
+    terminalInsertPath: (id: string, path: string) =>
+        invoke<void>('terminal_insert_path', { id, path }),
     terminalResize: (id: string, columns: number, rows: number) =>
         invoke<void>('terminal_resize', { id, columns, rows }),
     terminalClose: (id: string) => invoke<void>('terminal_close', { id }),
@@ -272,7 +274,7 @@ export const ide = {
         model: string | null,
         /** Selected CLI's execution mode; null keeps its own settings. */
         mode: string | null,
-        /** Enables subagents for this turn in Claude or Codex. */
+        /** Enables subagents for this turn in Claude, Codex or Antigravity. */
         agentTeam: boolean,
         /** Folder of the project the turn runs in (its `root`). */
         root?: string,

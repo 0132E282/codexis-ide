@@ -1,4 +1,5 @@
 import { translateError } from '@/lib/i18n';
+import type { Profile } from '@/lib/ide-profiles';
 import { invoke } from '@/lib/invoke';
 
 export type AuthProvider =
@@ -32,6 +33,35 @@ export type LimitUsage = {
     resets: string | null;
 };
 
+export type LimitCli = 'claude' | 'codex';
+
+export type QuotaRingCli = LimitCli | 'antigravity';
+
+export type CliAccount = {
+    profile: Profile;
+    status: AuthStatus | null;
+    limits: LimitUsage[] | null;
+    available: boolean;
+};
+
+type RetryCandidate = {
+    action: 'switch' | 'retry';
+    expectedActive: number;
+    selected: number;
+    tried: number[];
+};
+
+export type CliAvailability = {
+    claude: boolean;
+    codex: boolean;
+    antigravity: boolean;
+    limits: Record<QuotaRingCli, LimitUsage[] | null>;
+    fallback: LimitCli | null;
+    quotaFallback: LimitCli | null;
+    defaultCli: string;
+    defaultChanged: boolean;
+};
+
 /** The detail labels come from the backend as keys. */
 function translated(status: AuthStatus): AuthStatus {
     return {
@@ -44,6 +74,30 @@ function translated(status: AuthStatus): AuthStatus {
 }
 
 export const ideAuth = {
+    accounts: (cli: AuthProvider | null, includeLimits: boolean, alternativesOnly = false) =>
+        invoke<CliAccount[]>('cli_accounts', {cli, includeLimits, alternativesOnly}).then((accounts) =>
+            accounts.map((account) => ({
+                ...account,
+                status: account.status && translated(account.status),
+            })),
+        ),
+    retryCandidate: (request: {
+        cli: QuotaRingCli;
+        error: string;
+        tried: number[];
+        hasRelay: boolean;
+        hasToolsOrFollowups: boolean;
+    }) => invoke<RetryCandidate | null>('cli_retry_candidate', request),
+    applyCandidate: (
+        cli: QuotaRingCli,
+        { expectedActive, selected }: RetryCandidate,
+    ) =>
+        invoke<boolean>('cli_apply_candidate', {
+            cli,
+            expectedActive,
+            selected,
+        }),
+    availability: () => invoke<CliAvailability>('cli_availability'),
     /** Sign-in state of every tool; the AI CLIs are read under their active account. */
     status: () =>
         invoke<AuthStatus[]>('auth_status').then((all) => all.map(translated)),

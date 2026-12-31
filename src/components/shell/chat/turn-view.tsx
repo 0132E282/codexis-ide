@@ -1,7 +1,6 @@
 import { CircleX, Repeat, Reply, Sparkles, Undo2, X } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
-import { ideProfiles } from '@/lib/ide-profiles';
-import { ideAuth } from '@/lib/ide-auth';
+import { ideAuth, type CliAccount } from '@/lib/ide-auth';
 import { Button } from '@/components/ui/button';
 import { Marker, MarkerContent, MarkerIcon } from '@/components/ui/marker';
 import {
@@ -103,7 +102,7 @@ function AccountPicker({
 }) {
     const [open, setOpen] = useState(false);
     const [accounts, setAccounts] = useState<
-        { id: number; name: string; available: boolean }[]
+        CliAccount[]
     >([]);
     const [selected, setSelected] = useState('');
     const [error, setError] = useState(false);
@@ -113,33 +112,10 @@ function AccountPicker({
         if (turn.cli === 'ollama' || turn.cli === 'openclaw') return;
         const cli = turn.cli;
         try {
-            const profiles = (await ideProfiles.list()).filter(
-                (profile) => profile.cli === cli && !profile.active,
-            );
-            const options = await Promise.all(
-                profiles.map(async (profile) => {
-                    const status = await ideAuth.statusProfile(cli, profile.id);
-                    const limits =
-                        cli === 'claude'
-                            ? await ideAuth.claudeUsage(profile.id)
-                            : cli === 'codex'
-                              ? await ideAuth.codexUsage(profile.id)
-                              : null;
-                    return {
-                        id: profile.id,
-                        name: profile.name,
-                        available:
-                            status.installed &&
-                            status.loggedIn &&
-                            limits !== null &&
-                            limits.length > 0 &&
-                            limits.every((limit) => limit.percent < 100),
-                    };
-                }),
-            );
+            const options = await ideAuth.accounts(cli, true, true);
             setAccounts(options);
             setSelected(
-                String(options.find((account) => account.available)?.id ?? ''),
+                String(options.find((account) => account.available)?.profile.id ?? ''),
             );
         } catch (caught) {
             console.error(caught);
@@ -173,10 +149,10 @@ function AccountPicker({
                             : 'turn_view.choose_account',
                     )}
                 </option>
-                {accounts.map((account) => (
-                    <option key={account.id} value={account.id}>
-                        {account.name}
-                        {account.available ? ' ✓' : ''}
+                {accounts.map(({profile, available}) => (
+                    <option key={profile.id} value={profile.id}>
+                        {profile.name}
+                        {available ? ' ✓' : ''}
                     </option>
                 ))}
             </select>
@@ -378,9 +354,9 @@ export const TurnView = memo(function TurnView({
                     {pendingPrompts.map((item) => (
                         <div
                             key={item.id}
-                            className="flex items-center justify-end gap-1"
+                            className="ml-auto flex w-fit max-w-full items-center gap-1"
                         >
-                            <div className="flex items-center opacity-60 transition-opacity focus-within:opacity-100 hover:opacity-100">
+                            <div className="flex shrink-0 items-center opacity-60 transition-opacity focus-within:opacity-100 hover:opacity-100">
                                 {[
                                     {
                                         Icon: Undo2,

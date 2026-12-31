@@ -35,7 +35,6 @@ import { useVoiceConversation } from '@/hooks/use-voice-conversation';
 import { cn } from '@/lib/utils';
 import { useResizableWidth } from '@/hooks/use-resizable-width';
 import { markChatActive } from '@/hooks/use-voice-preferences';
-import { readLimits } from '@/hooks/use-active-limits';
 import { findChoices } from '@/lib/choices-parser';
 import { pickFiles } from '@/lib/ide';
 import { loadChatExtraRoots, saveChatExtraRoots } from '@/lib/chat-extra-roots';
@@ -48,9 +47,7 @@ import type {
     Subagent,
 } from '@/lib/ide';
 import { ideSettings, SETTINGS_SAVED_EVENT } from '@/lib/ide-settings';
-import { ideAuth } from '@/lib/ide-auth';
-import { ideProfiles } from '@/lib/ide-profiles';
-import { SESSION_LABEL, WEEK_LABEL } from '@/lib/limit-usage';
+import { AvailableCliContext } from '@/hooks/use-available-cli';
 import { t } from '@/lib/i18n';
 import { getChatSelection, setChatSelection } from '@/lib/workbench-tabs';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
@@ -175,6 +172,8 @@ export function ChatPanel({
     );
 
     const [ownWorktree, setWorktree] = useState(false);
+    const [defaultAntigravitySubagents, setDefaultAntigravitySubagents] =
+        useState(true);
     const defaultCli = useRef<AgentCli>('claude');
     const defaultWorktree = useRef(false);
     const restoredConversationCli = useRef(
@@ -201,6 +200,9 @@ export function ChatPanel({
                 .then((settings) => {
                     defaultCli.current = settings.defaultCli || 'claude';
                     defaultWorktree.current = settings.defaultWorktree;
+                    setDefaultAntigravitySubagents(
+                        settings.antigravitySubagents,
+                    );
 
                     if (
                         isInitialLoad &&
@@ -298,7 +300,10 @@ export function ChatPanel({
     const modes = sharedOptions?.modes ?? savedModes;
     const mode = modes[cli];
     const agentTeam =
-        sharedOptions?.agentTeam ?? ownAgentTeam ?? cli === 'codex';
+        sharedOptions?.agentTeam ??
+        ownAgentTeam ??
+        (cli === 'codex' ||
+            (cli === 'antigravity' && defaultAntigravitySubagents));
     const extraRoots = sharedOptions?.extraRoots ?? ownExtraRoots;
     const worktree = sharedOptions?.worktree ?? ownWorktree;
     const selectedModel = models[cli] ?? null;
@@ -384,80 +389,54 @@ export function ChatPanel({
         onReset: attachmentState.reset,
     });
     const { turns, busy, context, subagents } = session;
-    const loadedWorkspace = session.workspace.current;
+    const available = useContext(AvailableCliContext);
+    const fallback = available?.fallback;
+    useEffect(() => {
+        const saved = available?.defaultCli;
+        if (saved === 'claude' || saved === 'codex') defaultCli.current = saved;
+    }, [available]);
+    useEffect(() => {
+        if (
+            busy ||
+            !fallback ||
+            cli === fallback ||
+            (cli !== 'claude' && cli !== 'codex')
+        )
+            return;
+        setCli(fallback);
+        setChatSelection(
+            root,
+            session.conversation.current,
+            fallback,
+            models[fallback] ?? null,
+        );
+    }, [busy, fallback, cli, setCli, root, session.conversation, models]);
+    const quotaFallback = available?.quotaFallback;
     const loadedConversation = session.conversation.current;
     useEffect(() => {
         if (
-            openConversation !== null ||
-            turns.length > 0 ||
-            busy ||
-            loadedWorkspace === null ||
-            loadedConversation === null ||
-            getChatSelection(root, loadedConversation) !== undefined
-        )
-            return;
-        let active = true;
-        const chooseAvailable = async () => {
-            const settings = await ideSettings.get();
-            const current = settings.defaultCli || 'claude';
-            if (current !== 'claude' && current !== 'codex') return;
-            const alternative = current === 'claude' ? 'codex' : 'claude';
-            const [profiles, statuses] = await Promise.all([
-                ideProfiles.list(),
-                ideAuth.status(),
-            ]);
-            const status = statuses.find(
-                (entry) => entry.provider === alternative,
-            );
-            if (!status?.installed || !status.loggedIn) return;
-            const profileId = (provider: 'claude' | 'codex') =>
-                profiles.find(
-                    (profile) => profile.cli === provider && profile.active,
-                )?.id ?? 0;
-            const [currentLimits, alternativeLimits] = await Promise.all([
-                readLimits(current, profileId(current)),
-                readLimits(alternative, profileId(alternative)),
-            ]);
-            const findLimit = (limits: typeof currentLimits, label: string) =>
-                limits?.find((limit) => limit.label === label)?.percent;
-            const currentSession = findLimit(currentLimits, SESSION_LABEL);
-            const currentWeek = findLimit(currentLimits, WEEK_LABEL);
-            const alternativeSession = findLimit(
-                alternativeLimits,
-                SESSION_LABEL,
-            );
-            const alternativeWeek = findLimit(alternativeLimits, WEEK_LABEL);
-            if (
-                active &&
-                !userSelectedCli.current &&
-                !restoredConversationCli.current &&
-                (currentSession === 100 || currentWeek === 100) &&
-                alternativeSession !== undefined &&
-                alternativeSession >= 0 &&
-                alternativeSession < 100 &&
-                alternativeWeek !== undefined &&
-                alternativeWeek >= 0 &&
-                alternativeWeek < 100
-            ) {
-                setSelectionState((selection) =>
-                    selection.key === selectionKey && selection.cli === current
-                        ? { ...selection, cli: alternative }
-                        : selection,
-                );
-            }
-        };
-        void chooseAvailable().catch(() => undefined);
-        return () => {
-            active = false;
-        };
+            quotaFallback &&
+            cli === available?.defaultCli &&
+            openConversation === null &&
+            turns.length === 0 &&
+            !busy &&
+            loadedConversation !== null &&
+            !userSelectedCli.current &&
+            !restoredConversationCli.current &&
+            !getChatSelection(root, loadedConversation)
+        ) {
+            setCli(quotaFallback);
+        }
     }, [
+        quotaFallback,
+        available?.defaultCli,
+        cli,
         openConversation,
-        selectionKey,
         turns.length,
         busy,
-        root,
-        loadedWorkspace,
         loadedConversation,
+        root,
+        setCli,
     ]);
     const runningSubagentCount = subagents.filter(
         (agent) => !agent.done,

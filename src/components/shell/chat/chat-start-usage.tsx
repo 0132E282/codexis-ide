@@ -1,8 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useContext } from 'react';
+import { AvailableCliContext } from '@/hooks/use-available-cli';
 import type { LimitCli } from '@/hooks/use-active-limits';
-import { readLimits } from '@/hooks/use-active-limits';
 import type { LimitUsage } from '@/lib/ide-auth';
-import { ideProfiles } from '@/lib/ide-profiles';
 import {
     formatResetShort,
     limitColor,
@@ -51,38 +50,9 @@ export function ChatStartUsage({
     cli: LimitCli;
     compact?: boolean;
 }) {
-    const [limits, setLimits] = useState<LimitUsage[] | null>();
-
-    useEffect(() => {
-        let isActive = true;
-        setLimits(undefined);
-
-        const load = async () => {
-            try {
-                const profiles = await ideProfiles.list();
-                const profile =
-                    profiles.find(
-                        (candidate) =>
-                            candidate.cli === cli && candidate.active,
-                    )?.id ?? 0;
-                const currentLimits = await readLimits(cli, profile);
-
-                if (isActive) {
-                    setLimits(currentLimits);
-                }
-            } catch {
-                if (isActive) {
-                    setLimits(null);
-                }
-            }
-        };
-
-        void load();
-
-        return () => {
-            isActive = false;
-        };
-    }, [cli]);
+    const available = useContext(AvailableCliContext);
+    if (available && !available[cli]) return null;
+    const limits = available?.limits[cli];
 
     const provider = cli === 'claude' ? 'Claude' : 'Codex';
     const { session, week } = limitWindows(limits);

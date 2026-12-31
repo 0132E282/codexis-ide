@@ -79,6 +79,8 @@ export type ChatSettings = {
     claudePlaywrightMcp: boolean;
     /** Chat turns of the Claude CLI may read project information through the IDE MCP server. */
     claudeIdeMcp: boolean;
+    /** Chat turns of the Antigravity CLI may delegate work to subagents. */
+    antigravitySubagents: boolean;
 };
 
 export const EDITOR_FONT_FAMILIES = [
@@ -172,6 +174,7 @@ export const defaultChatSettings: ChatSettings = {
     showQuotaRings: true,
     claudePlaywrightMcp: false,
     claudeIdeMcp: false,
+    antigravitySubagents: true,
 };
 
 const inRange = (value: unknown, min: number, max: number): value is number =>
@@ -265,6 +268,7 @@ const withSpeechDefaults = (settings: ChatSettings): ChatSettings => ({
     showQuotaRings: settings.showQuotaRings !== false,
     claudePlaywrightMcp: settings.claudePlaywrightMcp === true,
     claudeIdeMcp: settings.claudeIdeMcp === true,
+    antigravitySubagents: settings.antigravitySubagents !== false,
 });
 
 /** Raised on `window` after settings are saved, so a reader (the speech output) can pick the new ones up. */

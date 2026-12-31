@@ -82,7 +82,8 @@ export function ProjectRow({
     const settingsLabel = t('project_row.settings');
     const settingsSummary =
         modes.length > 0 ? `${settingsLabel} · ${modeLabel}` : settingsLabel;
-    const canUseAgentTeam = cli === 'claude' || cli === 'codex';
+    const canUseAgentTeam =
+        cli === 'claude' || cli === 'codex' || cli === 'antigravity';
     const [projectSearch, setProjectSearch] = useState('');
     const projectNeedle = projectSearch.trim().toLowerCase();
     const extraRootSet = new Set(extraRoots);
@@ -293,14 +294,18 @@ export function ProjectRow({
                                 title={t(
                                     cli === 'codex'
                                         ? 'project_row.enable_codex_subagents'
-                                        : 'project_row.enable_claude_agent_team',
+                                        : cli === 'antigravity'
+                                          ? 'project_row.enable_antigravity_subagents'
+                                          : 'project_row.enable_claude_agent_team',
                                 )}
                             >
                                 <Users aria-hidden="true" />
                                 {t(
                                     cli === 'codex'
                                         ? 'project_row.codex_subagents'
-                                        : 'project_row.claude_agent_team',
+                                        : cli === 'antigravity'
+                                          ? 'project_row.antigravity_subagents'
+                                          : 'project_row.claude_agent_team',
                                 )}
                             </DropdownMenuCheckboxItem>
                         )}

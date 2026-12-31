@@ -3,18 +3,12 @@ import '@xterm/xterm/css/xterm.css';
 import { Columns2, SquareTerminal, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { TREE_PATH_MIME } from '@/components/code-viewer/constants';
+import { createTerminalStream } from '@/lib/terminal-stream';
 import { ide, onTerminalData, onTerminalExit } from '@/lib/ide';
 import { ideSettings, SETTINGS_SAVED_EVENT } from '@/lib/ide-settings';
 import { useConfirm } from '@/hooks/use-confirm';
 import { cn } from '@/lib/utils';
 import { t, translateError } from '@/lib/i18n';
-
-/** `path` as one shell word: left as is when it is plain, otherwise in single quotes. */
-function shellQuote(path: string): string {
-    return /^[\w@%+=:,./-]+$/.test(path)
-        ? path
-        : `'${path.replaceAll("'", "'\\''")}'`;
-}
 
 const THEME = {
     dark: { background: '#101010', foreground: '#f2f2f2' },
@@ -154,20 +148,13 @@ export function ShellTerminal({
             fit.fit();
             refit.current = fitNow;
 
-            // * A shell taken over keeps printing while its screen is rebuilt: what arrives meanwhile waits for the snapshot.
-            let waiting: { data: string; end?: number }[] | null =
-                adoptedId === undefined ? null : [];
+            const stream = createTerminalStream(
+                adoptedId !== undefined,
+                (text) => instance.write(text),
+            );
             const stops = await Promise.all([
                 onTerminalData((event) => {
-                    if (event.id !== sessionId) {
-                        return;
-                    }
-
-                    if (waiting === null) {
-                        instance.write(event.data);
-                    } else {
-                        waiting.push(event);
-                    }
+                    if (event.id === sessionId) stream.receive(event);
                 }),
                 onTerminalExit((id) => {
                     if (id === sessionId) {
@@ -179,14 +166,9 @@ export function ShellTerminal({
                 }),
             ]);
 
-            // * Each write waits for the one before it: separate invokes may reach the shell out of order, and typing (an IME sends several chunks per key) would come out scrambled or short.
-            let writes: Promise<unknown> = Promise.resolve();
-            const sendInput = (data: string) => {
-                writes = writes
-                    .then(() => ide.terminalWrite(sessionId, data))
-                    .catch(() => undefined);
-            };
-            const input = instance.onData(sendInput);
+            const input = instance.onData((data) =>
+                stream.enqueue(() => ide.terminalWrite(sessionId, data)),
+            );
             const observer = new ResizeObserver(fitNow);
 
             observer.observe(element);
@@ -207,7 +189,7 @@ export function ShellTerminal({
                 }
 
                 event.preventDefault();
-                sendInput(`${shellQuote(path)} `);
+                stream.enqueue(() => ide.terminalInsertPath(sessionId, path));
                 instance.focus();
             };
 
@@ -242,17 +224,7 @@ export function ShellTerminal({
                         return;
                     }
 
-                    instance.write(snapshot.data);
-
-                    // * Chunks the snapshot already holds are not written twice.
-                    waiting
-                        ?.filter(
-                            (event) =>
-                                event.end === undefined ||
-                                event.end > snapshot.end,
-                        )
-                        .forEach((event) => instance.write(event.data));
-                    waiting = null;
+                    stream.restore(snapshot);
                     liveShells.set(terminalId, sessionId);
                     fitNow();
                     instance.focus();
@@ -264,7 +236,7 @@ export function ShellTerminal({
                     }
 
                     // * The shell is gone (it ended in between): this terminal starts a new one.
-                    waiting = null;
+                    stream.discardPending();
                     sessionId = nextSessionId();
                 }
             }

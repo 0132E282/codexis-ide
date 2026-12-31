@@ -2,8 +2,8 @@
 //! The token lives in the system keyring and is never read; the account email is the one the CLI itself logged at its last sign-in.
 //! A signed-out `agy -p <prompt>` prints `Authentication required. Please visit the URL to log in:` followed by the URL, then waits for the sign-in.
 
-use super::{AuthTool, SignIn};
-use crate::cli::{locate, CliKind};
+use super::{AuthTool, LimitUsage, SignIn};
+use crate::cli::{command, locate, CliKind};
 use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -195,6 +195,94 @@ impl AuthTool for AntigravityAuth {
     fn logout(&self, _environment: &[(&'static str, String)]) -> Result<(), String> {
         Err("auth.logout_unsupported".to_string())
     }
+}
+
+impl AntigravityAuth {
+    /// Plan usage of an Antigravity account, read from `agy usage --json` under `environment`; `None` when the CLI is missing or prints nothing readable.
+    pub fn usage(&self, environment: &[(&'static str, String)]) -> Option<Vec<LimitUsage>> {
+        let program = locate(self.kind().program())?;
+        let output = command(&program, environment)
+            .current_dir(std::env::temp_dir())
+            .args(["usage", "--json"])
+            .output()
+            .ok()?;
+
+        if !output.status.success() {
+            return None;
+        }
+
+        let limits = parse_usage(&String::from_utf8_lossy(&output.stdout));
+
+        (!limits.is_empty()).then_some(limits)
+    }
+}
+
+fn parse_usage(stdout: &str) -> Vec<LimitUsage> {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(stdout) else {
+        return Vec::new();
+    };
+
+    if value["status"].as_str() != Some("SUCCESS") {
+        return Vec::new();
+    }
+
+    let Some(groups) = value["command"]["data"]["groups"].as_array() else {
+        return Vec::new();
+    };
+    let single_group = groups.len() == 1;
+    let mut limits = Vec::new();
+
+    for group in groups {
+        let group_name = group["name"].as_str().unwrap_or_default().trim();
+        let Some(buckets) = group["buckets"].as_array() else {
+            continue;
+        };
+
+        for bucket in buckets {
+            let Some(remaining) = bucket["remaining_fraction"]
+                .as_f64()
+                .filter(|fraction| fraction.is_finite())
+            else {
+                continue;
+            };
+            let label = match bucket["window"].as_str() {
+                Some("weekly") if single_group || group_name.is_empty() => {
+                    "Current week (all models)".to_string()
+                }
+                Some("weekly") => format!("Current week ({group_name})"),
+                Some("session") => "Current session".to_string(),
+                _ => {
+                    let non_empty = |field: &str| {
+                        bucket[field]
+                            .as_str()
+                            .map(str::trim)
+                            .filter(|text| !text.is_empty())
+                    };
+                    let Some(fallback) = non_empty("name")
+                        .or_else(|| non_empty("id"))
+                        .or_else(|| (!group_name.is_empty()).then_some(group_name))
+                    else {
+                        continue;
+                    };
+
+                    fallback.to_string()
+                }
+            };
+            let percent = ((1.0 - remaining.clamp(0.0, 1.0)) * 100.0).round() as u8;
+            let resets = bucket["reset_time"]
+                .as_str()
+                .filter(|time| !time.is_empty())
+                .map(str::to_string);
+
+            limits.push(LimitUsage {
+                label,
+                percent,
+                resets,
+            });
+        }
+    }
+
+    limits
 }
 
 /// What the reader thread learned from the output of a sign-in process.

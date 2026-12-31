@@ -32,15 +32,21 @@ import {
 import type { ClaudeLaunch } from '@/components/shell/chat/limit-fallback';
 import {
     selectRetryAccount,
-    isExpiredSession,
 } from '@/components/shell/chat/account-retry';
 import { useStableCallback } from '@/components/shell/chat/use-stable-callback';
-import { errorText, ide, onAgentEvent, onRemoteSend } from '@/lib/ide';
+import {
+    createRunId,
+    registerRun,
+    releaseRun,
+    stopConversationRuns,
+} from '@/components/shell/chat/agent-runs';
+import { errorText, ide, onRemoteSend } from '@/lib/ide';
 import { noteAgentFileEdit } from '@/lib/workbench-tabs';
 import { ideProfiles } from '@/lib/ide-profiles';
 import { ideUsage } from '@/lib/ide-usage';
 import type {
     AgentCli,
+    AgentEvent,
     ClaudeReasoningEffort,
     ChangedFile,
     CodexReasoningEffort,
@@ -214,7 +220,6 @@ export function useAgentTurns({
         }
     };
     const release = useStableCallback(releaseSteered);
-    const counter = useRef(0);
     const readChanges = useStableCallback(() => ide.localChanges(root));
     const before = useRef(new Map<string, Map<string, string>>());
     const isFallbackEnabled = useFallbackEnabled();
@@ -271,10 +276,11 @@ export function useAgentTurns({
             const model = turnModels.current.get(id) ?? null;
             turnModels.current.delete(id);
             const retry = retries.current.get(id);
-            const canRetry =
+            const canSwitch =
                 retry !== undefined &&
                 !isTakenOver &&
-                isExpiredSession(finished.error);
+                !!finished.error &&
+                (cli === 'claude' || cli === 'codex' || cli === 'antigravity');
             const workspace = bound.workspace.current;
             const conversation = bound.conversation.current;
             const isCurrent = () =>
@@ -282,7 +288,7 @@ export function useAgentTurns({
                 workspace === bound.workspace.current &&
                 conversation === bound.conversation.current;
 
-            if (!canRetry) runSessions.current.delete(id);
+            if (!canSwitch) runSessions.current.delete(id);
             else
                 bound.setTurns((turns) =>
                     turns.map((turn) =>
@@ -291,8 +297,8 @@ export function useAgentTurns({
                 );
             persist(finished, bound);
             const limited = await recordUsage(finished, model);
-            const accounts =
-                canRetry && isCurrent()
+            const candidate =
+                canSwitch && isCurrent()
                     ? await selectRetryAccount(
                           finished,
                           accountChains.current.get(id) ?? [],
@@ -303,28 +309,29 @@ export function useAgentTurns({
                       })
                     : null;
 
-            const shouldRetry = accounts !== null && isCurrent();
+            const switched = candidate !== null && isCurrent();
             retries.current.delete(id);
             runSessions.current.delete(id);
 
-            if (canRetry)
+            if (canSwitch)
                 bound.setTurns((turns) =>
                     turns.map((turn) =>
                         turn.id === id ? { ...turn, running: false } : turn,
                     ),
                 );
 
-            if (shouldRetry && retry) {
+            if (switched && retry) {
                 delete bound.sessions.current[cli];
-                retry(accounts);
+                if (candidate.action === 'retry') retry(candidate.tried);
+                else flushQueue.current?.(bound);
             } else if (!limited && !isTakenOver) {
                 flushQueue.current?.(bound);
             }
         },
     );
 
-    useEffect(() => {
-        const stop = onAgentEvent(({ runId, kind, text: payload }) => {
+    const handleAgentEvent = useStableCallback(
+        ({ runId, kind, text: payload }: AgentEvent) => {
             const runCli = runs.current.get(runId);
 
             if (runCli === undefined) {
@@ -614,23 +621,24 @@ export function useAgentTurns({
                     launches.current.delete(runId);
 
                     if (finished !== undefined) {
-                        void complete(finished, bound, isTakenOver);
+                        void complete(finished, bound, isTakenOver).finally(
+                            () => releaseRun(runId),
+                        );
                         drafts.current.delete(runId);
 
                         if (isTakenOver && launch !== undefined) {
                             takeOver.current?.(finished, { launch, bound });
                         }
                     } else {
+                        releaseRun(runId);
                         retries.current.delete(runId);
                         runSessions.current.delete(runId);
                         flushQueue.current?.(bound);
                     }
                 }
             }
-        });
-
-        return () => void stop.then((unlisten) => unlisten());
-    }, [complete, readChanges, isFallbackEnabled, release]);
+        },
+    );
 
     const startTurn = function startTurn(
         prompt: string,
@@ -658,7 +666,7 @@ export function useAgentTurns({
 
         setSubagents([]);
 
-        const id = `run-${Date.now().toString(36)}-${counter.current++}`;
+        const id = createRunId();
         if (replyContext !== undefined)
             replyContexts.current.set(id, replyContext);
         const turn: Turn = {
@@ -719,8 +727,24 @@ export function useAgentTurns({
                 .catch(() => undefined);
         }
         persist(turn, bound);
-        void Promise.resolve()
+        let sent = false;
+        void registerRun(id, {
+            conversation,
+            handle: handleAgentEvent,
+            stop: () => {
+                retries.current.delete(id);
+                if (!runs.current.has(id)) return;
+                if (!sent) {
+                    handleAgentEvent({ runId: id, kind: 'done', text: '' });
+                    return;
+                }
+                void ide
+                    .agentStop(id)
+                    .catch((caught) => console.error(errorText(caught)));
+            },
+        })
             .then(() => {
+                if (!runs.current.has(id)) return;
                 // * A takeover starts a new thread: the history is in its prompt, and no earlier thread's choices come with it.
                 const session =
                     handover === undefined
@@ -743,6 +767,7 @@ export function useAgentTurns({
                     .filter(Boolean)
                     .join('\n');
 
+                sent = true;
                 return ide.agentSend(
                     id,
                     target,
@@ -752,7 +777,9 @@ export function useAgentTurns({
                     mode === 'default' ? null : mode,
                     // * Sub-agent roles may set their own sandbox, so a takeover runs without them.
                     handover === undefined &&
-                        (target === 'claude' || target === 'codex') &&
+                        (target === 'claude' ||
+                            target === 'codex' ||
+                            target === 'antigravity') &&
                         agentTeam,
                     place.root,
                     // * `--add-dir` grants writing, which a read-only takeover must not get.
@@ -770,7 +797,7 @@ export function useAgentTurns({
                 );
             })
             .catch((caught) => {
-                runs.current.delete(id);
+                if (!runs.current.delete(id)) return;
                 launches.current.delete(id);
                 limitedRuns.current.delete(id);
                 drafts.current.delete(id);
@@ -790,7 +817,7 @@ export function useAgentTurns({
                 setTurns((current) =>
                     current.map((item) => (item.id === id ? failed : item)),
                 );
-                void complete(failed, bound);
+                void complete(failed, bound).finally(() => releaseRun(id));
             });
     };
 
@@ -971,22 +998,9 @@ export function useAgentTurns({
         return () => void stop.then((unlisten) => unlisten());
     }, [remoteSend]);
 
-    const stopTurns = useStableCallback(() => {
-        for (const runId of runSessions.current.keys()) {
-            const bound = runSessions.current.get(runId);
-            if (
-                bound?.conversation !== conversation ||
-                bound.workspace !== workspace
-            ) {
-                continue;
-            }
-            retries.current.delete(runId);
-            if (!runs.current.has(runId)) continue;
-            ide.agentStop(runId).catch((caught) =>
-                console.error(errorText(caught)),
-            );
-        }
-    });
+    const stopTurns = useStableCallback(() =>
+        stopConversationRuns(conversation),
+    );
 
     const answerPermission = useStableCallback(
         (turn: Turn, request: PermissionRequest, allow: boolean) => {

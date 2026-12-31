@@ -1,6 +1,9 @@
+pub mod accounts;
+pub mod availability;
+
 use super::blocking;
 use crate::auth::{
-    self, ClaudeAuth, CodexAuth, GithubAuth, GithubProfile, LimitUsage, ProviderStatus,
+    self, AuthTool, ClaudeAuth, CodexAuth, GithubAuth, GithubProfile, LimitUsage, ProviderStatus,
 };
 use crate::cli::{CliKind, Environment};
 use crate::profiles::{self, ProfileStore};
@@ -12,9 +15,13 @@ pub async fn auth_status(app: AppHandle) -> Result<Vec<ProviderStatus>, String> 
     blocking("auth.status_failed", move || {
         let profiles = app.state::<ProfileStore>();
 
-        Ok(auth::status_all(|kind| {
-            profiles.active_environment(kind.name())
-        }))
+        let active = availability::active_profiles(&profiles);
+        let statuses = auth::status_all(|kind| profiles.active_environment(kind.name()));
+        if active == availability::active_profiles(&profiles) {
+            app.state::<availability::LoginSnapshot>()
+                .remember(active, &statuses);
+        }
+        Ok(statuses)
     })
     .await
 }

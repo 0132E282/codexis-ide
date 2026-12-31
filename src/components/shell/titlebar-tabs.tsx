@@ -713,6 +713,13 @@ export function TitlebarTabs({
             <ContextMenu key={`${tab.root}\n${tab.key}`}>
                 <ContextMenuTrigger asChild>{tabNode}</ContextMenuTrigger>
                 <ContextMenuContent className="w-56">
+                    <ContextMenuItem
+                        data-testid="titlebar-panel-files"
+                        onSelect={() => onOpenPanel('files')}
+                    >
+                        {t('titlebar_tabs.files_changes')}
+                    </ContextMenuItem>
+                    <ContextMenuSeparator />
                     <ContextMenuItem onSelect={() => void onClose(tab)}>
                         {t('common.close')}
                     </ContextMenuItem>
@@ -935,9 +942,6 @@ export function TitlebarTabs({
         };
     }, [panePreviewSource, projectedTarget, groups, tabs]);
     const hiddenKeySet = new Set(hiddenKeys);
-    const needsProject = hasProject
-        ? undefined
-        : t('titlebar_tabs.needs_project');
 
     return (
         <div
@@ -1066,7 +1070,6 @@ export function TitlebarTabs({
             <div className="flex shrink-0 items-center gap-0.5 px-1">
                 <NewTabMenu
                     hasProject={hasProject}
-                    needsProject={needsProject}
                     onNewTerminal={onNewTerminal}
                     onNewChat={onNewChat}
                     onOpenPanel={onOpenPanel}
